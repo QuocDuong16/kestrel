@@ -234,24 +234,30 @@ pub async fn get_media_status() -> MediaSessionInfo {
 }
 
 #[tauri::command]
-pub async fn control_media_play_pause() -> Result<(), String> {
-    tokio::task::spawn_blocking(media_play_pause)
+pub async fn control_media_play_pause(app: AppHandle) -> Result<MediaSessionInfo, String> {
+    let updated = tokio::task::spawn_blocking(media_play_pause)
         .await
-        .map_err(|err| format!("media play/pause task failed: {err}"))?
+        .map_err(|err| format!("media play/pause task failed: {err}"))??;
+    crate::media::emit_media_snapshot(&app, &updated);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub async fn control_media_next() -> Result<(), String> {
-    tokio::task::spawn_blocking(media_next)
+pub async fn control_media_next(app: AppHandle) -> Result<MediaSessionInfo, String> {
+    let updated = tokio::task::spawn_blocking(media_next)
         .await
-        .map_err(|err| format!("media next task failed: {err}"))?
+        .map_err(|err| format!("media next task failed: {err}"))??;
+    crate::media::emit_media_snapshot(&app, &updated);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub async fn control_media_previous() -> Result<(), String> {
-    tokio::task::spawn_blocking(media_previous)
+pub async fn control_media_previous(app: AppHandle) -> Result<MediaSessionInfo, String> {
+    let updated = tokio::task::spawn_blocking(media_previous)
         .await
-        .map_err(|err| format!("media previous task failed: {err}"))?
+        .map_err(|err| format!("media previous task failed: {err}"))??;
+    crate::media::emit_media_snapshot(&app, &updated);
+    Ok(updated)
 }
 
 #[tauri::command]

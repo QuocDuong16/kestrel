@@ -18,9 +18,9 @@ pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
 pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
 pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
-/// Expanded transparent window footprint giving the ~380x140px spring card room for overshoot + shadow.
-pub const EXPANDED_WINDOW_WIDTH: f64 = 420.0;
-pub const EXPANDED_WINDOW_HEIGHT: f64 = 176.0;
+/// Expanded transparent window footprint giving the ~384x158px spring card room for overshoot + shadow.
+pub const EXPANDED_WINDOW_WIDTH: f64 = 424.0;
+pub const EXPANDED_WINDOW_HEIGHT: f64 = 194.0;
 
 /// Logical offset from the top edge of the primary monitor.
 pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
@@ -42,9 +42,9 @@ pub const fn window_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
 /// Visual opaque pill dimensions inside the transparent host window (plus comfortable hover padding).
 pub const fn pill_hit_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
     match mode {
-        IslandMode::Idle => (172.0, 44.0),
-        IslandMode::Active => (268.0, 48.0),
-        IslandMode::Expanded => (392.0, 152.0),
+        IslandMode::Idle => (176.0, 48.0),
+        IslandMode::Active => (276.0, 52.0),
+        IslandMode::Expanded => (404.0, 174.0),
     }
 }
 

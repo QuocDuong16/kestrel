@@ -4,6 +4,8 @@ use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{info, warn};
 
+use crate::platform;
+
 pub const DASHBOARD_LABEL: &str = "dashboard";
 pub const DASHBOARD_NAVIGATE_EVENT: &str = "dashboard:navigate";
 
@@ -21,9 +23,7 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
     let normalized_tab = normalize_dashboard_tab(tab);
 
     if let Some(existing) = app.get_webview_window(DASHBOARD_LABEL) {
-        let _ = existing.unminimize();
-        let _ = existing.show();
-        let _ = existing.set_focus();
+        platform::bring_window_to_front(&existing);
         let _ = existing.emit(DASHBOARD_NAVIGATE_EVENT, normalized_tab);
         info!(tab = normalized_tab, "focused existing dashboard window");
         return Ok(());
@@ -58,6 +58,8 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
             info!("dashboard window destroyed; WebView resources released");
         }
     });
+
+    platform::bring_window_to_front(&window);
 
     info!(tab = normalized_tab, "created lazy dashboard window");
     Ok(())

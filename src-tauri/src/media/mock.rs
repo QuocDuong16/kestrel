@@ -17,7 +17,7 @@ pub fn query_media_session() -> MediaSessionInfo {
         .unwrap_or_default()
 }
 
-pub fn media_play_pause() -> Result<(), String> {
+pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
     if let Ok(mut guard) = mock_session().lock()
         && guard.active
     {
@@ -27,17 +27,17 @@ pub fn media_play_pause() -> Result<(), String> {
         };
     }
     debug!("media/mock: toggled play/pause");
-    Ok(())
+    Ok(query_media_session())
 }
 
-pub fn media_next() -> Result<(), String> {
+pub fn media_next() -> Result<MediaSessionInfo, String> {
     debug!("media/mock: skipped to next track");
-    Ok(())
+    Ok(query_media_session())
 }
 
-pub fn media_previous() -> Result<(), String> {
+pub fn media_previous() -> Result<MediaSessionInfo, String> {
     debug!("media/mock: skipped to previous track");
-    Ok(())
+    Ok(query_media_session())
 }
 
 #[cfg(test)]
@@ -57,6 +57,9 @@ mod tests {
                 playback_state: MediaPlaybackState::Playing,
                 can_next: true,
                 can_previous: true,
+                thumbnail_data_url: None,
+                position_seconds: Some(42),
+                duration_seconds: Some(243),
             };
         }
 
@@ -64,7 +67,8 @@ mod tests {
             query_media_session().playback_state,
             MediaPlaybackState::Playing
         );
-        assert!(media_play_pause().is_ok());
+        let toggled = media_play_pause().unwrap_or_else(|_| unreachable!());
+        assert_eq!(toggled.playback_state, MediaPlaybackState::Paused);
         assert_eq!(
             query_media_session().playback_state,
             MediaPlaybackState::Paused

@@ -2,10 +2,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   CheckCircle2,
+  Disc3,
   Download,
   FolderOpen,
   Link2,
-  Music2,
   PackageX,
   Pause,
   Pin,
@@ -50,17 +50,30 @@ import {
   type MediaSessionInfo,
   type SystemStatus,
 } from "../lib/tauri";
+import { AudioVisualizer } from "./AudioVisualizer";
 import { KestrelMark } from "./KestrelMark";
 import { ProgressRing } from "./ProgressRing";
 
 const COLLAPSED_WIDTH = 160;
 const COLLAPSED_HEIGHT = 34;
-const ACTIVE_PILL_WIDTH = 256;
+const ACTIVE_PILL_WIDTH = 264;
 const ACTIVE_PILL_HEIGHT = 38;
-const EXPANDED_WIDTH = 380;
-const EXPANDED_HEIGHT = 140;
+const EXPANDED_WIDTH = 384;
+const EXPANDED_HEIGHT = 158;
 const HOVER_CLOSE_DELAY_MS = 220;
 const TOAST_DURATION_MS = 3800;
+const OPTIMISTIC_MEDIA_LOCK_MS = 700;
+
+function formatMediaClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
 
 const ISLAND_SPRING = {
   type: "spring" as const,
@@ -98,12 +111,14 @@ export function Island() {
     EMPTY_DOWNLOADS_SNAPSHOT,
   );
   const [media, setMedia] = useState<MediaSessionInfo>(EMPTY_MEDIA_SESSION);
+  const [livePositionSec, setLivePositionSec] = useState<number | null>(null);
   const [toast, setToast] = useState<IslandToast | null>(null);
 
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevExpandedRef = useRef(false);
   const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
+  const mediaOptimisticLockUntilRef = useRef<number>(0);
 
   const primaryItem = downloads.primaryItem;
   const hasLiveDownload =
@@ -170,14 +185,76 @@ export function Island() {
     }
   }, [clearCloseTimer, pinned]);
 
-  const handleOpenDashboard = useCallback(async (tab: DashboardTab) => {
-    try {
-      await openDashboard(tab);
-    } finally {
-      setPinned(false);
-      setExpanded(false);
-    }
+  const handleOpenDashboard = useCallback(
+    async (tab: DashboardTab) => {
+      clearCloseTimer();
+      try {
+        await openDashboard(tab);
+        setPinned(false);
+        setExpanded(false);
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Could not open Dashboard",
+        });
+      }
+    },
+    [clearCloseTimer, showToast],
+  );
+
+  const applyIncomingMedia = useCallback((next: MediaSessionInfo, force = false) => {
+    setMedia((prev) => {
+      if (!force && Date.now() < mediaOptimisticLockUntilRef.current && next.active) {
+        return {
+          ...next,
+          playbackState: prev.playbackState,
+        };
+      }
+      return next;
+    });
+    setLivePositionSec(next.positionSeconds);
   }, []);
+
+  const handleMediaPlayPause = useCallback(async () => {
+    mediaOptimisticLockUntilRef.current = Date.now() + OPTIMISTIC_MEDIA_LOCK_MS;
+    setMedia((prev) => ({
+      ...prev,
+      playbackState: prev.playbackState === "playing" ? "paused" : "playing",
+    }));
+    try {
+      const updated = await controlMediaPlayPause();
+      if (updated) {
+        mediaOptimisticLockUntilRef.current = 0;
+        applyIncomingMedia(updated, true);
+      }
+    } catch (err) {
+      mediaOptimisticLockUntilRef.current = 0;
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "Media control failed",
+      });
+    }
+  }, [applyIncomingMedia, showToast]);
+
+  const handleMediaStep = useCallback(
+    async (direction: "next" | "previous") => {
+      try {
+        const updated =
+          direction === "next"
+            ? await controlMediaNext()
+            : await controlMediaPrevious();
+        if (updated) {
+          applyIncomingMedia(updated, true);
+        }
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Media skip failed",
+        });
+      }
+    },
+    [applyIncomingMedia, showToast],
+  );
 
   const handlePauseResume = useCallback(async () => {
     if (!primaryItem) {
@@ -262,7 +339,7 @@ export function Island() {
     });
     void getMediaStatus().then((nextMedia) => {
       if (active) {
-        setMedia(nextMedia);
+        applyIncomingMedia(nextMedia, true);
       }
     });
 
@@ -280,7 +357,7 @@ export function Island() {
 
     void onMediaStatus((nextMedia) => {
       if (active) {
-        setMedia(nextMedia);
+        applyIncomingMedia(nextMedia);
       }
     }).then((fn) => {
       unlistenMedia = fn;
@@ -313,7 +390,26 @@ export function Island() {
       if (unlistenMedia) unlistenMedia();
       if (unlistenHotkey) unlistenHotkey();
     };
-  }, [applyDownloadsSnapshot, clearCloseTimer]);
+  }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer]);
+
+  // Smooth 1-second local timeline progression while a media session is actively playing.
+  useEffect(() => {
+    if (
+      !media.active ||
+      media.playbackState !== "playing" ||
+      media.durationSeconds === null ||
+      media.durationSeconds <= 0
+    ) {
+      return;
+    }
+    const maxSec = media.durationSeconds;
+    const timer = window.setInterval(() => {
+      setLivePositionSec((prev) =>
+        prev === null ? null : Math.min(maxSec, prev + 1),
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [media.active, media.durationSeconds, media.playbackState]);
 
   // Sync host window bounds only when already collapsed and toggling between idle <-> active.
   // When collapsing from expanded -> collapsed, wait for Framer Motion's `onAnimationComplete`
@@ -503,7 +599,7 @@ export function Island() {
                   {primaryItem.filename}
                 </span>
                 {downloads.activeCount > 1 && (
-                  <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 tabular-nums">
+                  <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
                     +{downloads.activeCount - 1}
                   </span>
                 )}
@@ -554,37 +650,38 @@ export function Island() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.94 }}
               transition={{ duration: 0.14, ease: "easeOut" }}
-              className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-3"
+              className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-2.5"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <Music2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                {media.thumbnailDataUrl ? (
+                  <img
+                    src={media.thumbnailDataUrl}
+                    alt=""
+                    className={`h-5.5 w-5.5 shrink-0 rounded-md object-cover ring-1 transition-all duration-300 ${
+                      media.playbackState === "playing"
+                        ? "scale-100 ring-[#3b82f6]/50"
+                        : "scale-95 opacity-70 ring-white/15"
+                    }`}
+                  />
+                ) : (
+                  <span
+                    className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563eb]/35 to-[#34d399]/30 text-[#93c5fd] ring-1 ring-white/10 ${
+                      media.playbackState === "playing"
+                        ? "kestrel-vinyl-spin"
+                        : "opacity-65"
+                    }`}
+                  >
+                    <Disc3 className="h-3.5 w-3.5" />
+                  </span>
+                )}
                 <span className="truncate text-[12px] font-medium text-zinc-100">
                   {media.title || media.artist}
                 </span>
               </div>
-              <div className="flex shrink-0 items-end gap-0.5" aria-hidden="true">
-                <span
-                  className={`w-0.5 rounded-full bg-emerald-400 ${
-                    media.playbackState === "playing"
-                      ? "h-3 animate-pulse"
-                      : "h-1.5 opacity-50"
-                  }`}
-                />
-                <span
-                  className={`w-0.5 rounded-full bg-emerald-400 ${
-                    media.playbackState === "playing"
-                      ? "h-2 animate-pulse"
-                      : "h-1.5 opacity-50"
-                  }`}
-                />
-                <span
-                  className={`w-0.5 rounded-full bg-emerald-400 ${
-                    media.playbackState === "playing"
-                      ? "h-3.5 animate-pulse"
-                      : "h-1.5 opacity-50"
-                  }`}
-                />
-              </div>
+              <AudioVisualizer
+                playing={media.playbackState === "playing"}
+                size="compact"
+              />
             </motion.div>
           ) : (
             <motion.div
@@ -723,16 +820,58 @@ export function Island() {
                 </>
               ) : hasMedia ? (
                 <>
-                  <div className="flex items-center justify-between gap-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300">
-                        <Music2 className="h-4 w-4" />
-                      </div>
+                  {/* Ambient artwork aura softly bleeding inside the dark obsidian capsule */}
+                  {media.thumbnailDataUrl && (
+                    <img
+                      src={media.thumbnailDataUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -inset-4 h-[140%] w-[140%] object-cover blur-2xl transition-opacity duration-500 ${
+                        media.playbackState === "playing"
+                          ? "opacity-[0.22]"
+                          : "opacity-[0.09]"
+                      }`}
+                    />
+                  )}
+
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <motion.div
+                        animate={{
+                          scale: media.playbackState === "playing" ? 1 : 0.9,
+                          opacity: media.playbackState === "playing" ? 1 : 0.72,
+                        }}
+                        transition={{
+                          type: "spring",
+                          stiffness: 420,
+                          damping: 26,
+                        }}
+                        className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1b1c22] shadow-md"
+                      >
+                        {media.thumbnailDataUrl ? (
+                          <img
+                            src={media.thumbnailDataUrl}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2563eb]/35 via-[#1a1b22] to-[#34d399]/25 text-[#93c5fd]">
+                            <Disc3
+                              className={`h-5 w-5 ${
+                                media.playbackState === "playing"
+                                  ? "kestrel-vinyl-spin"
+                                  : ""
+                              }`}
+                            />
+                          </div>
+                        )}
+                      </motion.div>
+
                       <div className="min-w-0 leading-tight">
                         <div className="truncate text-[13px] font-semibold text-zinc-50">
                           {media.title || "Now Playing"}
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+                        <div className="mt-0.5 truncate text-[11.5px] text-zinc-400">
                           {media.artist
                             ? `${media.artist} · ${media.sourceApp}`
                             : media.sourceApp}
@@ -740,67 +879,147 @@ export function Island() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleTogglePin();
-                      }}
-                      aria-label={
-                        pinned ? "Unpin and collapse Island" : "Pin Island open"
-                      }
-                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.1] hover:text-zinc-100"
-                    >
-                      {pinned ? (
-                        <PinOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Pin className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <AudioVisualizer
+                        playing={media.playbackState === "playing"}
+                        size="expanded"
+                      />
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleTogglePin();
+                        }}
+                        aria-label={
+                          pinned
+                            ? "Unpin and collapse Island"
+                            : "Pin Island open"
+                        }
+                        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.12] hover:text-zinc-100"
+                      >
+                        {pinned ? (
+                          <PinOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Pin className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Live playback timeline bar (or calm live indicator when player omits duration) */}
+                  {media.durationSeconds !== null && media.durationSeconds > 0 ? (
+                    <div className="relative z-10 flex items-center gap-2 text-[11px] text-zinc-400 tabular-nums">
+                      <span className="w-8 shrink-0 text-left">
+                        {formatMediaClock(livePositionSec ?? media.positionSeconds ?? 0)}
+                      </span>
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.12]">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-500 ${
+                            media.playbackState === "playing"
+                              ? "bg-gradient-to-r from-[#2563eb] via-[#3b82f6] to-[#34d399]"
+                              : "bg-zinc-500"
+                          }`}
+                          style={{
+                            width: `${Math.max(
+                              2,
+                              Math.min(
+                                100,
+                                (((livePositionSec ?? media.positionSeconds ?? 0) /
+                                  media.durationSeconds) *
+                                  100),
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="w-8 shrink-0 text-right">
+                        {formatMediaClock(media.durationSeconds)}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="relative z-10 flex items-center justify-between text-[11px] text-zinc-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            media.playbackState === "playing"
+                              ? "bg-emerald-400"
+                              : "bg-zinc-500"
+                          }`}
+                        />
+                        <span>
+                          {media.playbackState === "playing"
+                            ? "Playing"
+                            : "Paused"}
+                        </span>
+                      </span>
+                      <span className="text-zinc-500">{media.sourceApp}</span>
+                    </div>
+                  )}
+
+                  <div className="relative z-10 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         disabled={!media.canPrevious}
                         onClick={(event) => {
                           event.stopPropagation();
-                          void controlMediaPrevious();
+                          void handleMediaStep("previous");
                         }}
                         aria-label="Previous track"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:bg-white/[0.12] disabled:opacity-40"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14] disabled:opacity-40"
                       >
                         <SkipBack className="h-3.5 w-3.5" />
                       </button>
+
                       <button
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          void controlMediaPlayPause();
+                          void handleMediaPlayPause();
                         }}
                         aria-label={
                           media.playbackState === "playing"
                             ? "Pause media"
                             : "Play media"
                         }
-                        className="flex h-8 w-10 cursor-pointer items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30"
+                        className="flex h-8 w-11 cursor-pointer items-center justify-center rounded-xl bg-[#2563eb] text-white transition-colors hover:bg-[#3b82f6] active:scale-95"
                       >
-                        {media.playbackState === "playing" ? (
-                          <Pause className="h-3.5 w-3.5" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5" />
-                        )}
+                        <AnimatePresence mode="wait" initial={false}>
+                          {media.playbackState === "playing" ? (
+                            <motion.span
+                              key="icon-pause"
+                              initial={{ opacity: 0, scale: 0.65 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.65 }}
+                              transition={{ duration: 0.12 }}
+                              className="flex items-center justify-center"
+                            >
+                              <Pause className="h-3.5 w-3.5 fill-current" />
+                            </motion.span>
+                          ) : (
+                            <motion.span
+                              key="icon-play"
+                              initial={{ opacity: 0, scale: 0.65 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.65 }}
+                              transition={{ duration: 0.12 }}
+                              className="flex items-center justify-center"
+                            >
+                              <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
                       </button>
+
                       <button
                         type="button"
                         disabled={!media.canNext}
                         onClick={(event) => {
                           event.stopPropagation();
-                          void controlMediaNext();
+                          void handleMediaStep("next");
                         }}
                         aria-label="Next track"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:bg-white/[0.12] disabled:opacity-40"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14] disabled:opacity-40"
                       >
                         <SkipForward className="h-3.5 w-3.5" />
                       </button>
@@ -814,7 +1033,7 @@ export function Island() {
                           void handleOpenDashboard("downloads");
                         }}
                         aria-label="Open Downloads Dashboard"
-                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.07] px-2.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.14]"
+                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.08] px-2.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.16]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Downloads</span>
@@ -826,7 +1045,7 @@ export function Island() {
                           void handleOpenDashboard("uninstaller");
                         }}
                         aria-label="Open Uninstaller Dashboard"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 transition-colors hover:bg-white/[0.12]"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14]"
                       >
                         <PackageX className="h-3.5 w-3.5" />
                       </button>
@@ -863,7 +1082,7 @@ export function Island() {
 
                     <div className="flex items-center gap-1.5">
                       {status?.platform === "linux-mock" && (
-                        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
                           Mock
                         </span>
                       )}
@@ -906,7 +1125,7 @@ export function Island() {
                         <span className="block truncate text-[12.5px] font-medium text-zinc-100">
                           Downloads
                         </span>
-                        <span className="block truncate text-[10.5px] text-zinc-500">
+                        <span className="block truncate text-[11px] text-zinc-500">
                           Queue &amp; links
                         </span>
                       </span>
@@ -927,7 +1146,7 @@ export function Island() {
                         <span className="block truncate text-[12.5px] font-medium text-zinc-100">
                           Uninstaller
                         </span>
-                        <span className="block truncate text-[10.5px] text-zinc-500">
+                        <span className="block truncate text-[11px] text-zinc-500">
                           Deep clean
                         </span>
                       </span>

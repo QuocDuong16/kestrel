@@ -40,6 +40,9 @@ export interface MediaSessionInfo {
   playbackState: MediaPlaybackState;
   canNext: boolean;
   canPrevious: boolean;
+  thumbnailDataUrl: string | null;
+  positionSeconds: number | null;
+  durationSeconds: number | null;
 }
 
 export interface RunningProcessInfo {
@@ -226,6 +229,9 @@ export const EMPTY_MEDIA_SESSION: MediaSessionInfo = {
   playbackState: "stopped",
   canNext: false,
   canPrevious: false,
+  thumbnailDataUrl: null,
+  positionSeconds: null,
+  durationSeconds: null,
 };
 
 export const EMPTY_DOWNLOADS_SNAPSHOT: DownloadsSnapshot = {
@@ -390,25 +396,25 @@ export async function onMediaStatus(
   });
 }
 
-export async function controlMediaPlayPause(): Promise<void> {
+export async function controlMediaPlayPause(): Promise<MediaSessionInfo | null> {
   if (!isTauriRuntime()) {
-    return;
+    return null;
   }
-  await invoke("control_media_play_pause");
+  return invoke<MediaSessionInfo>("control_media_play_pause");
 }
 
-export async function controlMediaNext(): Promise<void> {
+export async function controlMediaNext(): Promise<MediaSessionInfo | null> {
   if (!isTauriRuntime()) {
-    return;
+    return null;
   }
-  await invoke("control_media_next");
+  return invoke<MediaSessionInfo>("control_media_next");
 }
 
-export async function controlMediaPrevious(): Promise<void> {
+export async function controlMediaPrevious(): Promise<MediaSessionInfo | null> {
   if (!isTauriRuntime()) {
-    return;
+    return null;
   }
-  await invoke("control_media_previous");
+  return invoke<MediaSessionInfo>("control_media_previous");
 }
 
 export async function checkRunningProcesses(

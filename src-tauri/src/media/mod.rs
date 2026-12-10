@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::state::AppState;
 
 pub const MEDIA_STATUS_EVENT: &str = "media:status";
-const MEDIA_POLL_INTERVAL: Duration = Duration::from_millis(1500);
+const MEDIA_POLL_INTERVAL: Duration = Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -31,6 +31,9 @@ pub struct MediaSessionInfo {
     pub playback_state: MediaPlaybackState,
     pub can_next: bool,
     pub can_previous: bool,
+    pub thumbnail_data_url: Option<String>,
+    pub position_seconds: Option<u64>,
+    pub duration_seconds: Option<u64>,
 }
 
 impl Default for MediaSessionInfo {
@@ -43,6 +46,9 @@ impl Default for MediaSessionInfo {
             playback_state: MediaPlaybackState::Stopped,
             can_next: false,
             can_previous: false,
+            thumbnail_data_url: None,
+            position_seconds: None,
+            duration_seconds: None,
         }
     }
 }
@@ -52,8 +58,55 @@ pub use mock::{media_next, media_play_pause, media_previous, query_media_session
 #[cfg(target_os = "windows")]
 pub use win::{media_next, media_play_pause, media_previous, query_media_session};
 
+/// Encodes raw bytes into standard RFC 4648 base64 without adding an external crate dependency.
+#[cfg(any(target_os = "windows", test))]
+pub fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = *chunk.get(1).unwrap_or(&0);
+        let b2 = *chunk.get(2).unwrap_or(&0);
+
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(b2 & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Infers an image MIME type from header magic bytes (falling back to JPEG for SMTC artwork).
+#[cfg(any(target_os = "windows", test))]
+pub fn detect_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    }
+}
+
+/// Syncs `AppState` and broadcasts the latest `MediaSessionInfo` immediately to all windows.
+pub fn emit_media_snapshot(app: &AppHandle, info: &MediaSessionInfo) {
+    let state = app.state::<AppState>();
+    state.set_has_active_media(info.active && info.playback_state == MediaPlaybackState::Playing);
+    let _ = app.emit(MEDIA_STATUS_EVENT, info);
+}
+
 /// Spawns a lightweight background watcher that tracks active OS media playback (Windows SMTC)
-/// and emits `media:status` only when track/state changes.
+/// and emits `media:status` whenever track, playback state, artwork, or timeline changes.
 pub fn spawn_media_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut previous = MediaSessionInfo::default();
@@ -77,4 +130,28 @@ pub fn spawn_media_watcher(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{detect_image_mime, encode_base64};
+
+    #[test]
+    fn encodes_rfc4648_base64_vectors() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn detects_common_artwork_mime_types() {
+        assert_eq!(
+            detect_image_mime(&[0x89, b'P', b'N', b'G', 0x0d]),
+            "image/png"
+        );
+        assert_eq!(detect_image_mime(b"RIFF1234WEBPVP8 "), "image/webp");
+        assert_eq!(detect_image_mime(&[0xff, 0xd8, 0xff, 0xe0]), "image/jpeg");
+    }
 }

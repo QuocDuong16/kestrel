@@ -60,6 +60,13 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
         .map_err(|err| format!("failed to launch browser via xdg-open: {err}"))
 }
 
+/// Brings a Kestrel window to the front on non-Windows hosts.
+pub fn bring_window_to_front(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
 #[cfg(test)]
 pub fn set_mock_fullscreen(active: bool) {
     MOCK_FULLSCREEN.store(active, Ordering::Relaxed);

@@ -131,7 +131,7 @@ describe("Island", () => {
     expect(modeSpy).not.toHaveBeenCalledWith("idle");
   });
 
-  it("renders SMTC media pill and exposes Play/Pause/Next controls on hover", async () => {
+  it("renders SMTC media pill with animated visualizer, flips Play/Pause icon immediately, and opens Downloads", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
     vi.spyOn(tauriBridge, "getMediaStatus").mockResolvedValue({
       active: true,
@@ -141,9 +141,26 @@ describe("Island", () => {
       playbackState: "playing",
       canNext: true,
       canPrevious: true,
+      thumbnailDataUrl: null,
+      positionSeconds: 75,
+      durationSeconds: 243,
     });
     const playPauseSpy = vi
       .spyOn(tauriBridge, "controlMediaPlayPause")
+      .mockResolvedValue({
+        active: true,
+        title: "Midnight City",
+        artist: "M83",
+        sourceApp: "Spotify",
+        playbackState: "paused",
+        canNext: true,
+        canPrevious: true,
+        thumbnailDataUrl: null,
+        positionSeconds: 75,
+        durationSeconds: 243,
+      });
+    const openSpy = vi
+      .spyOn(tauriBridge, "openDashboard")
       .mockResolvedValue();
 
     render(<Island />);
@@ -151,14 +168,36 @@ describe("Island", () => {
     expect(await screen.findByTestId("island-media-pill")).toHaveTextContent(
       "Midnight City",
     );
+    expect(screen.getByTestId("island-audio-visualizer")).toHaveAttribute(
+      "data-playing",
+      "true",
+    );
+
     const island = screen.getByTestId("dynamic-island");
     fireEvent.mouseEnter(island);
+
+    expect(await screen.findByText("1:15")).toBeInTheDocument();
+    expect(screen.getByText("4:03")).toBeInTheDocument();
 
     const pauseMediaBtn = await screen.findByRole("button", {
       name: /pause media/i,
     });
     fireEvent.click(pauseMediaBtn);
     expect(playPauseSpy).toHaveBeenCalledTimes(1);
+
+    // Icon & accessible label flip immediately to Play media and expanded visualizer rests.
+    expect(
+      await screen.findByRole("button", { name: /play media/i }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      const visualizers = screen.getAllByTestId("island-audio-visualizer");
+      expect(visualizers.at(-1)).toHaveAttribute("data-playing", "false");
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /open downloads dashboard/i }),
+    );
+    expect(openSpy).toHaveBeenCalledWith("downloads");
   });
 
   it("queues a download immediately when a URL is dropped onto the Dynamic Island", async () => {

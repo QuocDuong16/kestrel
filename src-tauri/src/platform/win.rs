@@ -9,10 +9,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow,
-    GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    BringWindowToTop, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetDesktopWindow,
+    GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
+    SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{HSTRING, w};
 
@@ -171,4 +172,25 @@ pub fn open_external_url(url: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Reliably brings a Kestrel window (such as the lazy Dashboard) to the foreground above Chrome
+/// and other apps even when triggered from the non-activating (`WS_EX_NOACTIVATE`) Dynamic Island.
+pub fn bring_window_to_front(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_always_on_top(true);
+
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level Tauri window handle.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    let _ = window.set_focus();
+    let _ = window.set_always_on_top(false);
 }
