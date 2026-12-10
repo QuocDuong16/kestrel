@@ -1,3 +1,5 @@
+use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::WebviewWindow;
@@ -22,6 +24,23 @@ pub fn configure_island_window(window: &WebviewWindow) -> Result<(), String> {
 /// Non-Windows stub for foreground fullscreen detection.
 pub fn is_foreground_fullscreen(_own_window: &WebviewWindow) -> bool {
     MOCK_FULLSCREEN.load(Ordering::Relaxed)
+}
+
+/// Opens the containing directory using `xdg-open` on Linux.
+pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    let target = if path.is_dir() {
+        path
+    } else if let Some(parent) = path.parent().filter(|p| p.exists()) {
+        parent
+    } else {
+        return Err(format!("path does not exist: {}", path.display()));
+    };
+
+    Command::new("xdg-open")
+        .arg(target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("failed to launch xdg-open: {err}"))
 }
 
 #[cfg(test)]

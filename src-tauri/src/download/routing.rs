@@ -1,0 +1,226 @@
+use url::Url;
+
+const DIRECT_FILE_EXTENSIONS: &[&str] = &[
+    ".zip",
+    ".rar",
+    ".7z",
+    ".tar",
+    ".gz",
+    ".xz",
+    ".bz2",
+    ".iso",
+    ".img",
+    ".exe",
+    ".msi",
+    ".dmg",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".pdf",
+    ".mp4",
+    ".mkv",
+    ".webm",
+    ".mp3",
+    ".flac",
+    ".wav",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".bin",
+    ".AppImage",
+];
+
+/// Validates that a download URL uses `http` or `https` and has a valid host.
+pub fn validate_download_url(raw: &str) -> Result<Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Download URL cannot be empty.".to_string());
+    }
+    let parsed = Url::parse(trimmed).map_err(|err| format!("Invalid download URL: {err}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        scheme => {
+            return Err(format!(
+                "Unsupported URL scheme '{scheme}'. Only http and https are allowed."
+            ));
+        }
+    }
+    if parsed.host_str().is_none() {
+        return Err("Download URL must contain a valid hostname.".to_string());
+    }
+    Ok(parsed)
+}
+
+/// Returns true when the URL points to a video streaming platform that should fall back
+/// to the `yt-dlp` sidecar instead of direct multi-segment HTTP download via `aria2c`.
+pub fn is_video_platform_url(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host_lower = host.to_ascii_lowercase();
+    let path_lower = url.path().to_ascii_lowercase();
+
+    // Direct downloadable files (even hosted on a media CDN) belong to aria2c.
+    if DIRECT_FILE_EXTENSIONS
+        .iter()
+        .any(|ext| path_lower.ends_with(&ext.to_ascii_lowercase()))
+    {
+        return false;
+    }
+
+    matches_domain(&host_lower, "youtube.com")
+        || matches_domain(&host_lower, "youtu.be")
+        || matches_domain(&host_lower, "tiktok.com")
+        || matches_domain(&host_lower, "fb.watch")
+        || matches_domain(&host_lower, "vimeo.com")
+        || matches_domain(&host_lower, "twitch.tv")
+        || matches_domain(&host_lower, "bilibili.com")
+        || matches_domain(&host_lower, "dailymotion.com")
+        || (matches_domain(&host_lower, "facebook.com")
+            && (path_lower.contains("/watch")
+                || path_lower.contains("/reel")
+                || path_lower.contains("/videos")))
+        || (matches_domain(&host_lower, "instagram.com")
+            && (path_lower.contains("/reel") || path_lower.contains("/p/")))
+        || ((matches_domain(&host_lower, "x.com") || matches_domain(&host_lower, "twitter.com"))
+            && path_lower.contains("/status/"))
+}
+
+fn matches_domain(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+}
+
+/// Strips directory traversal, path separators, control characters, and Windows-illegal characters.
+pub fn sanitize_filename(raw: &str) -> Option<String> {
+    let candidate = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+
+    if candidate.is_empty() || candidate == "." || candidate == ".." {
+        return None;
+    }
+
+    let cleaned: String = candidate
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .map(|ch| match ch {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            _ => ch,
+        })
+        .collect();
+
+    let trimmed = cleaned.trim().trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Infers a sensible default filename from the URL path when none was supplied.
+pub fn infer_filename_from_url(url: &Url) -> String {
+    if let Some(last_segment) = url
+        .path_segments()
+        .and_then(|mut segments| segments.rfind(|segment| !segment.is_empty()))
+        && let Some(sanitized) = sanitize_filename(last_segment)
+    {
+        return sanitized;
+    }
+
+    url.host_str()
+        .and_then(sanitize_filename)
+        .map(|host| format!("{host}-download"))
+        .unwrap_or_else(|| "download".to_string())
+}
+
+pub fn compute_progress_percent(total_bytes: u64, completed_bytes: u64) -> f64 {
+    if total_bytes == 0 {
+        return 0.0;
+    }
+    let ratio = (completed_bytes as f64 / total_bytes as f64) * 100.0;
+    ratio.clamp(0.0, 100.0)
+}
+
+pub fn compute_eta_seconds(
+    total_bytes: u64,
+    completed_bytes: u64,
+    speed_bytes_per_sec: u64,
+) -> Option<u64> {
+    if total_bytes == 0 || speed_bytes_per_sec == 0 || completed_bytes >= total_bytes {
+        return None;
+    }
+    let remaining = total_bytes.saturating_sub(completed_bytes);
+    Some(remaining.div_ceil(speed_bytes_per_sec))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        compute_eta_seconds, compute_progress_percent, infer_filename_from_url,
+        is_video_platform_url, sanitize_filename, validate_download_url,
+    };
+
+    #[test]
+    fn validates_http_and_rejects_unsafe_schemes() {
+        assert!(validate_download_url("https://example.com/file.zip").is_ok());
+        assert!(validate_download_url("http://127.0.0.1:8080/a.bin").is_ok());
+        assert!(validate_download_url("file:///etc/passwd").is_err());
+        assert!(validate_download_url("javascript:alert(1)").is_err());
+        assert!(validate_download_url("   ").is_err());
+    }
+
+    #[test]
+    fn routes_video_platforms_to_ytdlp_and_direct_files_to_aria2() {
+        let yt = validate_download_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&yt));
+
+        let short_yt = validate_download_url("https://youtu.be/dQw4w9WgXcQ")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&short_yt));
+
+        let tiktok = validate_download_url("https://www.tiktok.com/@user/video/123456")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&tiktok));
+
+        let fb = validate_download_url("https://www.facebook.com/watch/?v=999")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&fb));
+
+        let direct_iso = validate_download_url("https://releases.ubuntu.com/24.04/ubuntu.iso")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(!is_video_platform_url(&direct_iso));
+
+        let direct_mp4 = validate_download_url("https://cdn.youtube.com/assets/sample.mp4")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(!is_video_platform_url(&direct_mp4));
+    }
+
+    #[test]
+    fn sanitizes_traversal_and_illegal_windows_chars() {
+        assert_eq!(
+            sanitize_filename("../../evil:file?.zip"),
+            Some("evil_file_.zip".to_string())
+        );
+        assert_eq!(sanitize_filename(".."), None);
+        assert_eq!(sanitize_filename("   "), None);
+    }
+
+    #[test]
+    fn infers_filename_and_computes_progress_eta() {
+        let url = validate_download_url("https://example.com/releases/kestrel-0.1.0.exe")
+            .unwrap_or_else(|_| unreachable!());
+        assert_eq!(infer_filename_from_url(&url), "kestrel-0.1.0.exe");
+        assert!((compute_progress_percent(200, 50) - 25.0).abs() < f64::EPSILON);
+        assert_eq!(compute_eta_seconds(1000, 200, 100), Some(8));
+        assert_eq!(compute_eta_seconds(1000, 1000, 100), None);
+        assert_eq!(compute_eta_seconds(1000, 200, 0), None);
+    }
+}

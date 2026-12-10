@@ -1,7 +1,10 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use crate::state::AppState;
+use crate::download::{
+    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot,
+};
+use crate::state::{AppState, IslandMode};
 use crate::{dashboard, island, platform};
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,6 +28,11 @@ pub fn set_island_expanded(app: AppHandle, expanded: bool) -> Result<(), String>
 }
 
 #[tauri::command]
+pub fn set_island_mode(app: AppHandle, mode: String) -> Result<(), String> {
+    island::set_island_mode(&app, IslandMode::from_str_mode(&mode))
+}
+
+#[tauri::command]
 pub fn toggle_island_visibility(app: AppHandle) -> Result<bool, String> {
     island::toggle_island_visibility(&app)
 }
@@ -38,4 +46,51 @@ pub fn get_system_status(app: AppHandle, state: State<'_, AppState>) -> SystemSt
         fullscreen_suppressed: state.is_fullscreen_hidden(),
         dashboard_open: dashboard::is_dashboard_open(&app),
     }
+}
+
+#[tauri::command]
+pub fn get_downloads_snapshot(manager: State<'_, DownloadManager>) -> DownloadsSnapshot {
+    manager.snapshot()
+}
+
+#[tauri::command]
+pub fn get_bridge_info(manager: State<'_, DownloadManager>) -> BridgeInfo {
+    manager.bridge_info()
+}
+
+#[tauri::command]
+pub async fn add_download(
+    manager: State<'_, DownloadManager>,
+    request: AddDownloadRequest,
+) -> Result<DownloadItem, String> {
+    manager.add_download(request).await
+}
+
+#[tauri::command]
+pub async fn pause_download(manager: State<'_, DownloadManager>, id: String) -> Result<(), String> {
+    manager.pause_download(&id).await
+}
+
+#[tauri::command]
+pub async fn resume_download(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<(), String> {
+    manager.resume_download(&id).await
+}
+
+#[tauri::command]
+pub async fn cancel_download(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<(), String> {
+    manager.cancel_download(&id).await
+}
+
+#[tauri::command]
+pub fn open_download_folder(
+    manager: State<'_, DownloadManager>,
+    id: Option<String>,
+) -> Result<(), String> {
+    manager.open_download_folder(id.as_deref())
 }

@@ -1,0 +1,89 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadEngine {
+    Aria2,
+    YtDlp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadStatus {
+    Queued,
+    Active,
+    Paused,
+    Complete,
+    Error,
+    Removed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadItem {
+    pub id: String,
+    pub gid: Option<String>,
+    pub engine: DownloadEngine,
+    pub url: String,
+    pub filename: String,
+    pub save_dir: String,
+    pub file_path: String,
+    pub total_bytes: u64,
+    pub completed_bytes: u64,
+    pub speed_bytes_per_sec: u64,
+    pub progress: f64,
+    pub eta_seconds: Option<u64>,
+    pub connections: u32,
+    pub status: DownloadStatus,
+    pub error_message: Option<String>,
+    pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddDownloadRequest {
+    pub url: String,
+    pub filename: Option<String>,
+    pub save_dir: Option<String>,
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+    pub referer: Option<String>,
+    pub force_engine: Option<DownloadEngine>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsSnapshot {
+    pub items: Vec<DownloadItem>,
+    pub active_count: usize,
+    pub total_speed_bytes_per_sec: u64,
+    pub overall_progress: f64,
+    pub primary_item: Option<DownloadItem>,
+    pub aria2_ready: bool,
+    pub aria2_error: Option<String>,
+}
+
+impl Default for DownloadsSnapshot {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            active_count: 0,
+            total_speed_bytes_per_sec: 0,
+            overall_progress: 0.0,
+            primary_item: None,
+            aria2_ready: false,
+            aria2_error: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeInfo {
+    pub bridge_url: String,
+    pub ws_url: String,
+    pub token: String,
+    pub port: u16,
+    pub aria2_ready: bool,
+    pub default_download_dir: String,
+}

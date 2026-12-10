@@ -4,13 +4,17 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, Size, WebviewWind
 use tracing::{debug, warn};
 
 use crate::platform;
-use crate::state::AppState;
+use crate::state::{AppState, IslandMode};
 
 pub const ISLAND_LABEL: &str = "island";
 
-/// Compact transparent window footprint around the ~160x34px collapsed pill.
+/// Compact transparent window footprint around the ~160x34px idle pill.
 pub const COLLAPSED_WINDOW_WIDTH: f64 = 192.0;
 pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
+
+/// Compact active-download pill footprint (~256x38px + shadow padding).
+pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
+pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
 /// Expanded transparent window footprint giving the ~380x140px spring card room for overshoot + shadow.
 pub const EXPANDED_WINDOW_WIDTH: f64 = 420.0;
@@ -21,6 +25,14 @@ pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
 
 /// Interval for polling foreground fullscreen state on the background task.
 pub const FULLSCREEN_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+pub const fn window_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
+    match mode {
+        IslandMode::Idle => (COLLAPSED_WINDOW_WIDTH, COLLAPSED_WINDOW_HEIGHT),
+        IslandMode::Active => (ACTIVE_WINDOW_WIDTH, ACTIVE_WINDOW_HEIGHT),
+        IslandMode::Expanded => (EXPANDED_WINDOW_WIDTH, EXPANDED_WINDOW_HEIGHT),
+    }
+}
 
 /// Computes the physical `(x, y)` coordinates that horizontally center a window of
 /// `window_logical_width` along the top edge of a monitor at `(monitor_x, monitor_y)`.
@@ -91,26 +103,33 @@ pub fn initialize_island(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Resizes and re-centers the Island transparent host window for collapsed vs expanded states.
-pub fn set_island_expanded(app: &AppHandle, expanded: bool) -> Result<(), String> {
+/// Resizes and re-centers the Island transparent host window for idle, active-pill, or expanded modes.
+pub fn set_island_mode(app: &AppHandle, mode: IslandMode) -> Result<(), String> {
     let state = app.state::<AppState>();
-    state.set_island_expanded(expanded);
+    state.set_island_mode(mode);
 
     let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
         return Err("island window is not available".to_string());
     };
 
-    let (width, height) = if expanded {
-        (EXPANDED_WINDOW_WIDTH, EXPANDED_WINDOW_HEIGHT)
-    } else {
-        (COLLAPSED_WINDOW_WIDTH, COLLAPSED_WINDOW_HEIGHT)
-    };
-
+    let (width, height) = window_dimensions_for_mode(mode);
     window
         .set_size(Size::Logical(LogicalSize::new(width, height)))
         .map_err(|err| format!("failed to resize island window: {err}"))?;
     center_island_top(&window, width)?;
     Ok(())
+}
+
+/// Convenience helper preserved for Phase 1 callers.
+pub fn set_island_expanded(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    set_island_mode(
+        app,
+        if expanded {
+            IslandMode::Expanded
+        } else {
+            IslandMode::Idle
+        },
+    )
 }
 
 /// Toggles user-controlled visibility of the Island window. Returns the new visibility state.
@@ -124,11 +143,7 @@ pub fn toggle_island_visibility(app: &AppHandle) -> Result<bool, String> {
     if should_show {
         state.set_user_hidden(false);
         state.set_fullscreen_hidden(false);
-        let width = if state.is_island_expanded() {
-            EXPANDED_WINDOW_WIDTH
-        } else {
-            COLLAPSED_WINDOW_WIDTH
-        };
+        let (width, _) = window_dimensions_for_mode(state.island_mode());
         let _ = platform::configure_island_window(&window);
         let _ = center_island_top(&window, width);
         window
@@ -175,11 +190,7 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
                 }
             } else if !active_fullscreen && currently_suppressed {
                 state.set_fullscreen_hidden(false);
-                let width = if state.is_island_expanded() {
-                    EXPANDED_WINDOW_WIDTH
-                } else {
-                    COLLAPSED_WINDOW_WIDTH
-                };
+                let (width, _) = window_dimensions_for_mode(state.island_mode());
                 let _ = platform::configure_island_window(&window);
                 let _ = center_island_top(&window, width);
                 if let Err(err) = window.show() {

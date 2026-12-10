@@ -4,9 +4,13 @@ mod mock;
 mod win;
 
 #[cfg(not(target_os = "windows"))]
-pub use mock::{configure_island_window, is_foreground_fullscreen, platform_name};
+pub use mock::{
+    configure_island_window, is_foreground_fullscreen, open_in_file_manager, platform_name,
+};
 #[cfg(target_os = "windows")]
-pub use win::{configure_island_window, is_foreground_fullscreen, platform_name};
+pub use win::{
+    configure_island_window, is_foreground_fullscreen, open_in_file_manager, platform_name,
+};
 
 /// Axis-aligned rectangle in physical screen coordinates.
 #[cfg(any(target_os = "windows", test))]

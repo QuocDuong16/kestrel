@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kestrel Download Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/32.png" alt="Kestrel" class="logo" />
+          <div>
+            <h1>Kestrel</h1>
+            <p class="subtitle">Download Bridge</p>
+          </div>
+        </div>
+        <span id="status-badge" class="badge badge-offline">Checking...</span>
+      </header>
+
+      <section class="card">
+        <label class="toggle-row" for="enabled-toggle">
+          <div>
+            <div class="label-title">Intercept Chrome downloads</div>
+            <div class="label-hint">Auto-fallback to Chrome if app is closed</div>
+          </div>
+          <input id="enabled-toggle" type="checkbox" />
+        </label>
+
+        <div class="divider"></div>
+
+        <div class="field-row">
+          <label for="min-size-input" class="label-title">Min file size (MB)</label>
+          <input
+            id="min-size-input"
+            type="number"
+            min="0"
+            max="10000"
+            step="1"
+            class="number-input"
+          />
+        </div>
+
+        <label class="checkbox-row" for="unknown-size-toggle">
+          <input id="unknown-size-toggle" type="checkbox" />
+          <span>Also intercept files with unknown size</span>
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <label for="token-input" class="label-title">App Connection Token</label>
+          <button id="paste-connect-btn" type="button" class="link-btn">
+            Paste &amp; Connect
+          </button>
+        </div>
+
+        <input
+          id="server-url-input"
+          type="url"
+          class="text-input"
+          placeholder="http://127.0.0.1:47921"
+          aria-label="Kestrel local server URL"
+        />
+
+        <input
+          id="token-input"
+          type="password"
+          class="text-input"
+          placeholder="Paste token or Connect JSON from Kestrel"
+          aria-label="Kestrel bridge token"
+        />
+
+        <div class="btn-row">
+          <button id="save-connect-btn" type="button" class="btn-primary">
+            Save &amp; Test
+          </button>
+          <button id="send-tab-btn" type="button" class="btn-secondary">
+            Send Current Tab
+          </button>
+        </div>
+        <p id="feedback" class="feedback" role="status"></p>
+      </section>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

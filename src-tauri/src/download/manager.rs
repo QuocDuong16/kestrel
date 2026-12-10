@@ -1,0 +1,681 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tauri::{AppHandle, Emitter};
+use tokio::sync::broadcast;
+use tracing::{debug, info, warn};
+use uuid::Uuid;
+
+use crate::platform;
+
+use super::aria2::{Aria2Client, record_to_download_item};
+use super::routing::{
+    infer_filename_from_url, is_video_platform_url, sanitize_filename, validate_download_url,
+};
+use super::types::{
+    AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus, DownloadsSnapshot,
+};
+use super::ytdlp::{
+    YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
+    spawn_ytdlp,
+};
+
+pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
+pub const PROGRESS_POLL_INTERVAL: Duration = Duration::from_millis(500);
+pub const DEFAULT_BRIDGE_PORT: u16 = 47921;
+
+struct TrackedMeta {
+    url: String,
+    filename: String,
+    created_at_ms: u64,
+}
+
+struct ManagerInner {
+    aria2: Aria2Client,
+    aria2_args: Vec<String>,
+    default_download_dir: PathBuf,
+    bridge_token: String,
+    bridge_port: RwLock<u16>,
+    aria2_ready: RwLock<bool>,
+    aria2_error: RwLock<Option<String>>,
+    aria2_meta: RwLock<HashMap<String, TrackedMeta>>,
+    ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
+    ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
+    snapshot: RwLock<DownloadsSnapshot>,
+    broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
+    app_handle: RwLock<Option<AppHandle>>,
+}
+
+#[derive(Clone)]
+pub struct DownloadManager {
+    inner: Arc<ManagerInner>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn resolve_default_download_dir() -> PathBuf {
+    dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+impl DownloadManager {
+    pub fn new() -> Result<Self, String> {
+        let default_download_dir = resolve_default_download_dir();
+        let (aria2, aria2_args) = Aria2Client::new(&default_download_dir)?;
+        let bridge_token = format!("kst_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let (broadcast_tx, _) = broadcast::channel(32);
+
+        Ok(Self {
+            inner: Arc::new(ManagerInner {
+                aria2,
+                aria2_args,
+                default_download_dir,
+                bridge_token,
+                bridge_port: RwLock::new(DEFAULT_BRIDGE_PORT),
+                aria2_ready: RwLock::new(false),
+                aria2_error: RwLock::new(None),
+                aria2_meta: RwLock::new(HashMap::new()),
+                ytdlp_items: RwLock::new(HashMap::new()),
+                ytdlp_tasks: Mutex::new(HashMap::new()),
+                snapshot: RwLock::new(DownloadsSnapshot::default()),
+                broadcast_tx,
+                app_handle: RwLock::new(None),
+            }),
+        })
+    }
+
+    pub fn set_bridge_port(&self, port: u16) {
+        if let Ok(mut guard) = self.inner.bridge_port.write() {
+            *guard = port;
+        }
+    }
+
+    pub fn bridge_token(&self) -> &str {
+        &self.inner.bridge_token
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<DownloadsSnapshot> {
+        self.inner.broadcast_tx.subscribe()
+    }
+
+    pub fn bridge_info(&self) -> BridgeInfo {
+        let port = self
+            .inner
+            .bridge_port
+            .read()
+            .map(|p| *p)
+            .unwrap_or(DEFAULT_BRIDGE_PORT);
+        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
+        BridgeInfo {
+            bridge_url: format!("http://127.0.0.1:{port}"),
+            ws_url: format!("ws://127.0.0.1:{port}/ws"),
+            token: self.inner.bridge_token.clone(),
+            port,
+            aria2_ready,
+            default_download_dir: self.inner.default_download_dir.display().to_string(),
+        }
+    }
+
+    pub fn snapshot(&self) -> DownloadsSnapshot {
+        self.inner
+            .snapshot
+            .read()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
+    /// Initializes the `aria2c` sidecar RPC daemon and launches the 500ms progress emitter loop.
+    pub fn start_services(&self, app: AppHandle) {
+        if let Ok(mut guard) = self.inner.app_handle.write() {
+            *guard = Some(app.clone());
+        }
+
+        let manager = self.clone();
+        tauri::async_runtime::spawn(async move {
+            match manager
+                .inner
+                .aria2
+                .start(&app, &manager.inner.aria2_args)
+                .await
+            {
+                Ok(()) => {
+                    if let Ok(mut ready) = manager.inner.aria2_ready.write() {
+                        *ready = true;
+                    }
+                    if let Ok(mut err_slot) = manager.inner.aria2_error.write() {
+                        *err_slot = None;
+                    }
+                }
+                Err(err) => {
+                    warn!(error = %err, "aria2c RPC daemon unavailable");
+                    if let Ok(mut ready) = manager.inner.aria2_ready.write() {
+                        *ready = false;
+                    }
+                    if let Ok(mut err_slot) = manager.inner.aria2_error.write() {
+                        *err_slot = Some(err);
+                    }
+                }
+            }
+
+            manager.refresh_and_emit(&app).await;
+
+            let mut ticker = tokio::time::interval(PROGRESS_POLL_INTERVAL);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+            loop {
+                ticker.tick().await;
+                manager.refresh_and_emit(&app).await;
+            }
+        });
+    }
+
+    pub async fn refresh_and_emit(&self, app: &AppHandle) {
+        let mut combined_items: Vec<DownloadItem> = Vec::new();
+        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
+
+        if aria2_ready {
+            match self.inner.aria2.list_all().await {
+                Ok(records) => {
+                    let meta_guard = self.inner.aria2_meta.read().ok();
+                    for rec in &records {
+                        let (fallback_url, fallback_name, created_at_ms) = meta_guard
+                            .as_ref()
+                            .and_then(|map| map.get(&rec.gid))
+                            .map(|meta| {
+                                (
+                                    meta.url.as_str(),
+                                    meta.filename.as_str(),
+                                    meta.created_at_ms,
+                                )
+                            })
+                            .unwrap_or(("", "download", 0));
+
+                        let item = record_to_download_item(
+                            rec,
+                            fallback_url,
+                            fallback_name,
+                            created_at_ms,
+                        );
+                        if item.status != DownloadStatus::Removed {
+                            combined_items.push(item);
+                        }
+                    }
+                }
+                Err(err) => {
+                    debug!(error = %err, "aria2 poll failed");
+                }
+            }
+        }
+
+        if let Ok(yt_map) = self.inner.ytdlp_items.read() {
+            combined_items.extend(
+                yt_map
+                    .values()
+                    .filter(|item| item.status != DownloadStatus::Removed)
+                    .cloned(),
+            );
+        }
+
+        combined_items.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
+
+        let snapshot = build_snapshot(
+            combined_items,
+            aria2_ready,
+            self.inner.aria2_error.read().ok().and_then(|e| e.clone()),
+        );
+
+        if let Ok(mut slot) = self.inner.snapshot.write() {
+            *slot = snapshot.clone();
+        }
+        let _ = self.inner.broadcast_tx.send(snapshot.clone());
+        let _ = app.emit(DOWNLOADS_PROGRESS_EVENT, &snapshot);
+    }
+
+    pub async fn add_download(&self, req: AddDownloadRequest) -> Result<DownloadItem, String> {
+        let parsed_url = validate_download_url(&req.url)?;
+        let save_dir = req
+            .save_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.inner.default_download_dir.clone());
+
+        let sanitized_name = req.filename.as_deref().and_then(sanitize_filename);
+        let fallback_name = sanitized_name
+            .clone()
+            .unwrap_or_else(|| infer_filename_from_url(&parsed_url));
+
+        let engine = req.force_engine.unwrap_or_else(|| {
+            if is_video_platform_url(&parsed_url) {
+                DownloadEngine::YtDlp
+            } else {
+                DownloadEngine::Aria2
+            }
+        });
+
+        let item = match engine {
+            DownloadEngine::Aria2 => {
+                self.start_aria2_download(
+                    parsed_url.as_str(),
+                    &save_dir,
+                    sanitized_name.as_deref(),
+                    &fallback_name,
+                    req.cookies.as_deref(),
+                    req.user_agent.as_deref(),
+                    req.referer.as_deref(),
+                )
+                .await?
+            }
+            DownloadEngine::YtDlp => self.start_ytdlp_download(
+                parsed_url.as_str(),
+                &save_dir,
+                sanitized_name.as_deref(),
+                &fallback_name,
+                req.cookies.as_deref(),
+                req.user_agent.as_deref(),
+                req.referer.as_deref(),
+            )?,
+        };
+
+        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
+            self.refresh_and_emit(&app).await;
+        }
+        Ok(item)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_aria2_download(
+        &self,
+        url: &str,
+        save_dir: &Path,
+        out_filename: Option<&str>,
+        fallback_filename: &str,
+        cookies: Option<&str>,
+        user_agent: Option<&str>,
+        referer: Option<&str>,
+    ) -> Result<DownloadItem, String> {
+        let ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
+        if !ready {
+            let reason = self
+                .inner
+                .aria2_error
+                .read()
+                .ok()
+                .and_then(|e| e.clone())
+                .unwrap_or_else(|| "aria2c RPC daemon is not running".to_string());
+            return Err(reason);
+        }
+
+        let mut headers = Vec::new();
+        if let Some(cookie_val) = cookies.filter(|v| !v.trim().is_empty()) {
+            headers.push(format!("Cookie: {cookie_val}"));
+        }
+        if let Some(ua) = user_agent.filter(|v| !v.trim().is_empty()) {
+            headers.push(format!("User-Agent: {ua}"));
+        }
+        if let Some(ref_val) = referer.filter(|v| !v.trim().is_empty()) {
+            headers.push(format!("Referer: {ref_val}"));
+        }
+
+        let gid = self
+            .inner
+            .aria2
+            .add_uri(url, save_dir, out_filename, &headers)
+            .await?;
+
+        let created_at_ms = now_ms();
+        if let Ok(mut meta) = self.inner.aria2_meta.write() {
+            meta.insert(
+                gid.clone(),
+                TrackedMeta {
+                    url: url.to_string(),
+                    filename: fallback_filename.to_string(),
+                    created_at_ms,
+                },
+            );
+        }
+
+        let file_path = save_dir.join(fallback_filename).display().to_string();
+        info!(gid = %gid, filename = %fallback_filename, "queued aria2c download");
+        Ok(DownloadItem {
+            id: gid.clone(),
+            gid: Some(gid),
+            engine: DownloadEngine::Aria2,
+            url: url.to_string(),
+            filename: fallback_filename.to_string(),
+            save_dir: save_dir.display().to_string(),
+            file_path,
+            total_bytes: 0,
+            completed_bytes: 0,
+            speed_bytes_per_sec: 0,
+            progress: 0.0,
+            eta_seconds: None,
+            connections: 0,
+            status: DownloadStatus::Queued,
+            error_message: None,
+            created_at_ms,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_ytdlp_download(
+        &self,
+        url: &str,
+        save_dir: &Path,
+        out_filename: Option<&str>,
+        fallback_filename: &str,
+        cookies: Option<&str>,
+        user_agent: Option<&str>,
+        referer: Option<&str>,
+    ) -> Result<DownloadItem, String> {
+        let app = self
+            .inner
+            .app_handle
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .ok_or_else(|| "application handle not initialized".to_string())?;
+
+        let id = format!("ytdlp-{}", Uuid::new_v4().simple());
+        let created_at_ms = now_ms();
+        let file_path = save_dir.join(fallback_filename).display().to_string();
+        let initial_item = DownloadItem {
+            id: id.clone(),
+            gid: None,
+            engine: DownloadEngine::YtDlp,
+            url: url.to_string(),
+            filename: fallback_filename.to_string(),
+            save_dir: save_dir.display().to_string(),
+            file_path,
+            total_bytes: 0,
+            completed_bytes: 0,
+            speed_bytes_per_sec: 0,
+            progress: 0.0,
+            eta_seconds: None,
+            connections: 1,
+            status: DownloadStatus::Active,
+            error_message: None,
+            created_at_ms,
+        };
+
+        if let Ok(mut map) = self.inner.ytdlp_items.write() {
+            map.insert(id.clone(), initial_item.clone());
+        }
+
+        let args = build_ytdlp_args(url, save_dir, out_filename, cookies, user_agent, referer);
+
+        let inner_for_line = Arc::clone(&self.inner);
+        let id_for_line = id.clone();
+        let inner_for_done = Arc::clone(&self.inner);
+        let id_for_done = id.clone();
+
+        let task_handle = spawn_ytdlp(
+            &app,
+            args,
+            move |line| {
+                if let Some(dest) = parse_ytdlp_destination_line(line)
+                    && let Ok(mut map) = inner_for_line.ytdlp_items.write()
+                    && let Some(item) = map.get_mut(&id_for_line)
+                {
+                    item.file_path = dest.clone();
+                    if let Some(name) = Path::new(&dest).file_name().and_then(|n| n.to_str()) {
+                        item.filename = name.to_string();
+                    }
+                }
+                if let Some(prog) = parse_ytdlp_progress_line(line)
+                    && let Ok(mut map) = inner_for_line.ytdlp_items.write()
+                    && let Some(item) = map.get_mut(&id_for_line)
+                {
+                    item.progress = prog.percent;
+                    if let Some(total) = prog.total_bytes {
+                        item.total_bytes = total;
+                        item.completed_bytes =
+                            ((total as f64) * (prog.percent / 100.0)).round() as u64;
+                    }
+                    if let Some(speed) = prog.speed_bytes_per_sec {
+                        item.speed_bytes_per_sec = speed;
+                    }
+                    item.eta_seconds = prog.eta_seconds;
+                    item.status = DownloadStatus::Active;
+                }
+            },
+            move |outcome| {
+                if let Ok(mut tasks) = inner_for_done.ytdlp_tasks.lock() {
+                    tasks.remove(&id_for_done);
+                }
+                if let Ok(mut map) = inner_for_done.ytdlp_items.write()
+                    && let Some(item) = map.get_mut(&id_for_done)
+                {
+                    item.speed_bytes_per_sec = 0;
+                    item.eta_seconds = None;
+                    match outcome {
+                        Ok(()) => {
+                            item.status = DownloadStatus::Complete;
+                            item.progress = 100.0;
+                            if item.total_bytes > 0 {
+                                item.completed_bytes = item.total_bytes;
+                            }
+                            item.error_message = None;
+                        }
+                        Err(err) => {
+                            if item.status != DownloadStatus::Removed {
+                                item.status = DownloadStatus::Error;
+                                item.error_message = Some(err);
+                            }
+                        }
+                    }
+                }
+            },
+        )?;
+
+        if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock() {
+            tasks.insert(id.clone(), task_handle);
+        }
+
+        info!(id = %id, url = %url, "started yt-dlp video download");
+        Ok(initial_item)
+    }
+
+    pub async fn pause_download(&self, id: &str) -> Result<(), String> {
+        if id.starts_with("ytdlp-") {
+            return Err(
+                "yt-dlp streams cannot be paused mid-stream; cancel and restart with --continue."
+                    .to_string(),
+            );
+        }
+        let _ = self.inner.aria2.pause(id).await?;
+        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
+            self.refresh_and_emit(&app).await;
+        }
+        Ok(())
+    }
+
+    pub async fn resume_download(&self, id: &str) -> Result<(), String> {
+        if id.starts_with("ytdlp-") {
+            return Err("yt-dlp stream resume is not supported for active handles.".to_string());
+        }
+        let _ = self.inner.aria2.unpause(id).await?;
+        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
+            self.refresh_and_emit(&app).await;
+        }
+        Ok(())
+    }
+
+    pub async fn cancel_download(&self, id: &str) -> Result<(), String> {
+        if id.starts_with("ytdlp-") {
+            if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock()
+                && let Some(mut handle) = tasks.remove(id)
+            {
+                handle.cancel();
+            }
+            if let Ok(mut map) = self.inner.ytdlp_items.write() {
+                map.remove(id);
+            }
+        } else {
+            // Try removing active/paused transfer first, then purge stopped result.
+            let _ = self.inner.aria2.force_remove(id).await;
+            let _ = self.inner.aria2.remove_download_result(id).await;
+            if let Ok(mut meta) = self.inner.aria2_meta.write() {
+                meta.remove(id);
+            }
+        }
+
+        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
+            self.refresh_and_emit(&app).await;
+        }
+        Ok(())
+    }
+
+    pub fn open_download_folder(&self, id: Option<&str>) -> Result<(), String> {
+        let target_path = if let Some(target_id) = id {
+            let snapshot = self.snapshot();
+            snapshot
+                .items
+                .iter()
+                .find(|item| item.id == target_id)
+                .map(|item| {
+                    let file_path = PathBuf::from(&item.file_path);
+                    if file_path.exists() {
+                        file_path
+                    } else {
+                        PathBuf::from(&item.save_dir)
+                    }
+                })
+                .unwrap_or_else(|| self.inner.default_download_dir.clone())
+        } else {
+            self.inner.default_download_dir.clone()
+        };
+
+        platform::open_in_file_manager(&target_path)
+    }
+
+    pub fn shutdown(&self) {
+        if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock() {
+            for (_, mut handle) in tasks.drain() {
+                handle.cancel();
+            }
+        }
+        self.inner.aria2.kill_process();
+    }
+}
+
+pub fn build_snapshot(
+    items: Vec<DownloadItem>,
+    aria2_ready: bool,
+    aria2_error: Option<String>,
+) -> DownloadsSnapshot {
+    let mut active_count = 0usize;
+    let mut total_speed = 0u64;
+    let mut active_total_bytes = 0u64;
+    let mut active_completed_bytes = 0u64;
+    let mut progress_sum = 0.0f64;
+
+    let mut primary_item: Option<DownloadItem> = None;
+
+    for item in &items {
+        if item.status == DownloadStatus::Active || item.status == DownloadStatus::Queued {
+            active_count += 1;
+            total_speed = total_speed.saturating_add(item.speed_bytes_per_sec);
+            active_total_bytes = active_total_bytes.saturating_add(item.total_bytes);
+            active_completed_bytes = active_completed_bytes.saturating_add(item.completed_bytes);
+            progress_sum += item.progress;
+
+            let replace_primary = match &primary_item {
+                None => true,
+                Some(current) => item.speed_bytes_per_sec > current.speed_bytes_per_sec,
+            };
+            if replace_primary {
+                primary_item = Some(item.clone());
+            }
+        }
+    }
+
+    if primary_item.is_none() {
+        primary_item = items
+            .iter()
+            .find(|item| item.status == DownloadStatus::Paused)
+            .cloned();
+    }
+
+    let overall_progress = if active_count == 0 {
+        0.0
+    } else if active_total_bytes > 0 {
+        ((active_completed_bytes as f64 / active_total_bytes as f64) * 100.0).clamp(0.0, 100.0)
+    } else {
+        (progress_sum / active_count as f64).clamp(0.0, 100.0)
+    };
+
+    DownloadsSnapshot {
+        items,
+        active_count,
+        total_speed_bytes_per_sec: total_speed,
+        overall_progress,
+        primary_item,
+        aria2_ready,
+        aria2_error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_snapshot;
+    use crate::download::types::{DownloadEngine, DownloadItem, DownloadStatus};
+
+    fn sample_item(
+        id: &str,
+        status: DownloadStatus,
+        total: u64,
+        done: u64,
+        speed: u64,
+    ) -> DownloadItem {
+        DownloadItem {
+            id: id.to_string(),
+            gid: Some(id.to_string()),
+            engine: DownloadEngine::Aria2,
+            url: format!("https://example.com/{id}.zip"),
+            filename: format!("{id}.zip"),
+            save_dir: "/tmp".to_string(),
+            file_path: format!("/tmp/{id}.zip"),
+            total_bytes: total,
+            completed_bytes: done,
+            speed_bytes_per_sec: speed,
+            progress: if total > 0 {
+                (done as f64 / total as f64) * 100.0
+            } else {
+                0.0
+            },
+            eta_seconds: None,
+            connections: 16,
+            status,
+            error_message: None,
+            created_at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn computes_aggregate_speed_progress_and_primary_item() {
+        let items = vec![
+            sample_item("slow", DownloadStatus::Active, 1000, 200, 100),
+            sample_item("fast", DownloadStatus::Active, 1000, 800, 500),
+            sample_item("done", DownloadStatus::Complete, 500, 500, 0),
+        ];
+
+        let snap = build_snapshot(items, true, None);
+        assert_eq!(snap.active_count, 2);
+        assert_eq!(snap.total_speed_bytes_per_sec, 600);
+        assert!((snap.overall_progress - 50.0).abs() < f64::EPSILON);
+        assert_eq!(
+            snap.primary_item.as_ref().map(|i| i.id.as_str()),
+            Some("fast")
+        );
+    }
+}

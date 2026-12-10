@@ -52,6 +52,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Fetch official Windows aria2c and yt-dlp sidecars
+        shell: pwsh
+        run: node scripts/prepare-sidecars.mjs --download --target x86_64-pc-windows-msvc
+
       - name: Verify Rust build with cargo check
         run: cargo check --workspace
 

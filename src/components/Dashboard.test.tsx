@@ -1,15 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dashboard } from "./Dashboard";
+import * as tauriBridge from "../lib/tauri";
 
 describe("Dashboard", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("opens on the requested tab and switches between Downloads and Uninstaller", async () => {
     render(<Dashboard initialTab="downloads" />);
 
-    expect(
-      await screen.findByText("browser-preview"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("browser-preview")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Downloads" }),
     ).toBeInTheDocument();
@@ -20,5 +23,61 @@ describe("Dashboard", () => {
       screen.getByRole("heading", { name: "Deep Uninstaller" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/System32/i)).toBeInTheDocument();
+  });
+
+  it("submits manual download URL and renders active transfer controls", async () => {
+    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+    const pauseSpy = vi
+      .spyOn(tauriBridge, "pauseDownload")
+      .mockResolvedValue();
+
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [
+        {
+          id: "gid-9",
+          gid: "gid-9",
+          engine: "aria2",
+          url: "https://example.com/archive.zip",
+          filename: "archive.zip",
+          saveDir: "/downloads",
+          filePath: "/downloads/archive.zip",
+          totalBytes: 50 * 1024 * 1024,
+          completedBytes: 25 * 1024 * 1024,
+          speedBytesPerSec: 8 * 1024 * 1024,
+          progress: 50,
+          etaSeconds: 3,
+          connections: 16,
+          status: "active",
+          errorMessage: null,
+          createdAtMs: 1,
+        },
+      ],
+      activeCount: 1,
+      totalSpeedBytesPerSec: 8 * 1024 * 1024,
+      overallProgress: 50,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    expect(await screen.findByText("archive.zip")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause archive.zip" }));
+    expect(pauseSpy).toHaveBeenCalledWith("gid-9");
+
+    const urlInput = screen.getByLabelText("Download URL");
+    fireEvent.change(urlInput, {
+      target: { value: "https://example.com/setup.exe" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith({
+        url: "https://example.com/setup.exe",
+        filename: undefined,
+      });
+    });
   });
 });

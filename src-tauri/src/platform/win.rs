@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::process::Command;
+
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -110,4 +113,22 @@ pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
             },
         )
     }
+}
+
+/// Reveals a downloaded file or opens its containing folder in Windows Explorer.
+pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    let mut cmd = Command::new("explorer.exe");
+    if path.is_file() {
+        cmd.arg(format!("/select,{}", path.display()));
+    } else if path.is_dir() {
+        cmd.arg(path);
+    } else if let Some(parent) = path.parent().filter(|p| p.exists()) {
+        cmd.arg(parent);
+    } else {
+        return Err(format!("path does not exist: {}", path.display()));
+    }
+
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|err| format!("failed to open Explorer: {err}"))
 }

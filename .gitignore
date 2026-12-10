@@ -7,9 +7,11 @@ target/
 coverage/
 *.tsbuildinfo
 
-# Tauri generated artifacts
+# Tauri generated artifacts & downloaded sidecar binaries
 src-tauri/target/
 src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/README.md
 
 # Logs & OS files
 *.log

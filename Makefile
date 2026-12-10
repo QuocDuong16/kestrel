@@ -10,6 +10,7 @@ TOOLCHAIN_PINS ?= ./scripts/toolchain-pins.sh
 WINDOWS_TARGET ?= x86_64-pc-windows-msvc
 
 .PHONY: help clean toolchain-install toolchain-check deps-install \
+	sidecars-stub sidecars-fetch \
 	dev ui-dev \
 	format format-check rust-check clippy windows-check windows-clippy rust-test rust-build rust-machete coverage \
 	ui-lint ui-typecheck ui-test ui-build ui-audit ui-outdated \
@@ -59,6 +60,12 @@ toolchain-check: ## Verify active tool versions against mise.toml, rust-toolchai
 deps-install: ## Install frontend dependencies from the committed lockfile
 	$(MISE) exec -- $(PNPM) install --frozen-lockfile
 
+sidecars-stub: ## Ensure target-triple sidecar binaries or stubs exist for local/CI builds
+	$(MISE) exec -- node scripts/prepare-sidecars.mjs
+
+sidecars-fetch: ## Download official aria2c and yt-dlp sidecar binaries for the active platform
+	$(MISE) exec -- node scripts/prepare-sidecars.mjs --download
+
 ##@ Development
 dev: ## Run Tauri v2 desktop app in development mode (Linux uses platform/mock.rs)
 	$(MISE) exec -- $(PNPM) tauri dev
@@ -73,24 +80,24 @@ format: ## Format Rust workspace sources
 format-check: ## Check Rust formatting without changing files
 	$(MISE) exec -- $(CARGO) fmt --all --check
 
-rust-check: ## Check every Rust workspace member on the host target
+rust-check: sidecars-stub ## Check every Rust workspace member on the host target
 	$(MISE) exec -- $(CARGO) check --workspace
 
-clippy: ## Run strict Clippy across the Rust workspace
+clippy: sidecars-stub ## Run strict Clippy across the Rust workspace
 	$(MISE) exec -- $(CARGO) clippy --workspace --all-targets -- -D warnings
 
-windows-check: ## Cross-check the Windows platform module (x86_64-pc-windows-msvc)
+windows-check: sidecars-stub ## Cross-check the Windows platform module (x86_64-pc-windows-msvc)
 	$(RUSTUP) target add $(WINDOWS_TARGET)
 	$(MISE) exec -- $(CARGO) check --workspace --target $(WINDOWS_TARGET)
 
-windows-clippy: ## Cross-lint the Windows platform module with warnings denied
+windows-clippy: sidecars-stub ## Cross-lint the Windows platform module with warnings denied
 	$(RUSTUP) target add $(WINDOWS_TARGET)
 	$(MISE) exec -- $(CARGO) clippy --workspace --target $(WINDOWS_TARGET) -- -D warnings
 
-rust-test: ## Run Rust workspace unit tests
+rust-test: sidecars-stub ## Run Rust workspace unit tests
 	$(MISE) exec -- $(CARGO) test --workspace
 
-rust-build: ## Build Rust workspace binaries
+rust-build: sidecars-stub ## Build Rust workspace binaries
 	$(MISE) exec -- $(CARGO) build --workspace
 
 rust-machete: ## Detect unused Rust dependencies

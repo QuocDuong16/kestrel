@@ -1,0 +1,283 @@
+use std::net::SocketAddr;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::header::{
+    ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
+    AUTHORIZATION, ORIGIN,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::net::TcpListener;
+use tracing::{error, info, warn};
+
+use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager};
+use super::types::AddDownloadRequest;
+
+#[derive(Debug, Deserialize)]
+struct WsQuery {
+    token: Option<String>,
+}
+
+/// Constant-time token comparison to avoid timing side-channels on the local bridge API.
+pub fn constant_time_eq(expected: &str, provided: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = provided.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_token(headers: &HeaderMap, query_token: Option<&str>) -> Option<String> {
+    if let Some(auth) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
+        && let Some(bearer) = auth
+            .strip_prefix("Bearer ")
+            .or_else(|| auth.strip_prefix("bearer "))
+    {
+        return Some(bearer.trim().to_string());
+    }
+    if let Some(custom) = headers.get("x-kestrel-token").and_then(|v| v.to_str().ok()) {
+        return Some(custom.trim().to_string());
+    }
+    query_token.map(|t| t.trim().to_string())
+}
+
+fn is_authorized(expected: &str, headers: &HeaderMap, query_token: Option<&str>) -> bool {
+    extract_token(headers, query_token)
+        .is_some_and(|provided| constant_time_eq(expected, &provided))
+}
+
+fn is_allowed_origin(origin: &str) -> bool {
+    origin.starts_with("chrome-extension://")
+        || origin.starts_with("moz-extension://")
+        || origin.starts_with("http://127.0.0.1:")
+        || origin.starts_with("http://localhost:")
+        || origin == "http://127.0.0.1"
+        || origin == "http://localhost"
+}
+
+async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response {
+    let origin = req
+        .headers()
+        .get(ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(ToString::to_string);
+
+    let allowed_origin = origin.filter(|o| is_allowed_origin(o));
+
+    if req.method() == Method::OPTIONS {
+        let mut resp = StatusCode::NO_CONTENT.into_response();
+        apply_cors_headers(resp.headers_mut(), allowed_origin.as_deref());
+        return resp;
+    }
+
+    let mut resp = next.run(req).await;
+    apply_cors_headers(resp.headers_mut(), allowed_origin.as_deref());
+    resp
+}
+
+fn apply_cors_headers(headers: &mut HeaderMap, origin: Option<&str>) {
+    if let Some(orig) = origin
+        && let Ok(val) = HeaderValue::from_str(orig)
+    {
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, val);
+    }
+    headers.insert(
+        ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Authorization, Content-Type, X-Kestrel-Token"),
+    );
+}
+
+async fn health_handler(State(manager): State<DownloadManager>) -> impl IntoResponse {
+    let info = manager.bridge_info();
+    Json(json!({
+        "ok": true,
+        "app": "kestrel",
+        "version": env!("CARGO_PKG_VERSION"),
+        "aria2Ready": info.aria2_ready,
+    }))
+}
+
+async fn list_downloads_handler(
+    State(manager): State<DownloadManager>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authorized(manager.bridge_token(), &headers, None) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
+        )
+            .into_response();
+    }
+    (StatusCode::OK, Json(manager.snapshot())).into_response()
+}
+
+async fn add_download_handler(
+    State(manager): State<DownloadManager>,
+    headers: HeaderMap,
+    Json(payload): Json<AddDownloadRequest>,
+) -> Response {
+    if !is_authorized(manager.bridge_token(), &headers, None) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
+        )
+            .into_response();
+    }
+
+    match manager.add_download(payload).await {
+        Ok(item) => (StatusCode::CREATED, Json(item)).into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
+    }
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(manager): State<DownloadManager>,
+    headers: HeaderMap,
+    Query(query): Query<WsQuery>,
+) -> Response {
+    if !is_authorized(manager.bridge_token(), &headers, query.token.as_deref()) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
+        )
+            .into_response();
+    }
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, manager))
+}
+
+async fn handle_ws_connection(mut socket: WebSocket, manager: DownloadManager) {
+    // Push current snapshot immediately on connect.
+    if let Ok(initial) = serde_json::to_string(&manager.snapshot())
+        && socket.send(Message::Text(initial.into())).await.is_err()
+    {
+        return;
+    }
+
+    let mut rx = manager.subscribe();
+    loop {
+        tokio::select! {
+            snapshot = rx.recv() => {
+                match snapshot {
+                    Ok(snap) => {
+                        if let Ok(text) = serde_json::to_string(&snap)
+                            && socket.send(Message::Text(text.into())).await.is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Ping(data))) => {
+                        if socket.send(Message::Pong(data)).await.is_err() {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+pub fn build_router(manager: DownloadManager) -> Router {
+    Router::new()
+        .route("/health", get(health_handler))
+        .route(
+            "/api/v1/downloads",
+            get(list_downloads_handler).post(add_download_handler),
+        )
+        .route("/ws", get(ws_handler))
+        .layer(middleware::from_fn(cors_middleware))
+        .with_state(manager)
+}
+
+/// Spawns the local `127.0.0.1` HTTP + WebSocket bridge server for Chrome Extension integration.
+pub fn spawn_bridge_server(manager: DownloadManager) {
+    tauri::async_runtime::spawn(async move {
+        let primary_addr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_BRIDGE_PORT));
+        let listener = match TcpListener::bind(primary_addr).await {
+            Ok(listener) => listener,
+            Err(err) => {
+                warn!(
+                    port = DEFAULT_BRIDGE_PORT,
+                    error = %err,
+                    "default bridge port busy; falling back to ephemeral loopback port"
+                );
+                match TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await {
+                    Ok(listener) => listener,
+                    Err(bind_err) => {
+                        error!(error = %bind_err, "failed to bind local bridge server");
+                        return;
+                    }
+                }
+            }
+        };
+
+        if let Ok(local_addr) = listener.local_addr() {
+            manager.set_bridge_port(local_addr.port());
+            info!(
+                addr = %local_addr,
+                "Kestrel local HTTP/WS bridge listening on loopback"
+            );
+        }
+
+        let app = build_router(manager);
+        if let Err(err) = axum::serve(listener, app).await {
+            error!(error = %err, "local bridge server stopped with error");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
+
+    use super::{constant_time_eq, is_allowed_origin, is_authorized};
+
+    #[test]
+    fn verifies_constant_time_token_equality() {
+        assert!(constant_time_eq("kst_abc123", "kst_abc123"));
+        assert!(!constant_time_eq("kst_abc123", "kst_abc124"));
+        assert!(!constant_time_eq("kst_abc123", "kst_abc"));
+    }
+
+    #[test]
+    fn validates_authorization_headers_and_query_tokens() {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, HeaderValue::from_static("Bearer secret_tok"));
+        assert!(is_authorized("secret_tok", &headers, None));
+        assert!(!is_authorized("other_tok", &headers, None));
+
+        let empty = HeaderMap::new();
+        assert!(is_authorized("secret_tok", &empty, Some("secret_tok")));
+        assert!(!is_authorized("secret_tok", &empty, None));
+    }
+
+    #[test]
+    fn restricts_cors_origins_to_extensions_and_loopback() {
+        assert!(is_allowed_origin("chrome-extension://abcdefghijklmnop"));
+        assert!(is_allowed_origin("http://127.0.0.1:1420"));
+        assert!(!is_allowed_origin("https://evil.example.com"));
+    }
+}

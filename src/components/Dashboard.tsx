@@ -1,17 +1,38 @@
 import {
+  AlertCircle,
+  Check,
+  Copy,
   Cpu,
   Download,
+  FolderOpen,
   Link2,
   PackageX,
+  Pause,
+  Play,
+  PlugZap,
   Search,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { extractHost, formatBytes, formatEta, formatSpeed } from "../lib/format";
 import {
+  EMPTY_DOWNLOADS_SNAPSHOT,
+  addDownload,
+  cancelDownload,
+  getBridgeInfo,
+  getDownloadsSnapshot,
   getSystemStatus,
   onDashboardNavigate,
+  onDownloadsProgress,
+  openDownloadFolder,
+  pauseDownload,
+  resumeDownload,
+  type BridgeInfo,
   type DashboardTab,
+  type DownloadItem,
+  type DownloadsSnapshot,
   type SystemStatus,
 } from "../lib/tauri";
 import { KestrelMark } from "./KestrelMark";
@@ -20,10 +41,21 @@ interface DashboardProps {
   initialTab: DashboardTab;
 }
 
+type DownloadFilter = "all" | "active" | "completed";
+
 export function Dashboard({ initialTab }: DashboardProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [bridge, setBridge] = useState<BridgeInfo | null>(null);
+  const [downloads, setDownloads] = useState<DownloadsSnapshot>(
+    EMPTY_DOWNLOADS_SNAPSHOT,
+  );
+  const [filter, setFilter] = useState<DownloadFilter>("all");
   const [urlDraft, setUrlDraft] = useState("");
+  const [filenameDraft, setFilenameDraft] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedMode, setCopiedMode] = useState<"token" | "pairing" | null>(null);
   const [searchDraft, setSearchDraft] = useState("");
 
   useEffect(() => {
@@ -33,23 +65,130 @@ export function Dashboard({ initialTab }: DashboardProps) {
         setStatus(next);
       }
     });
+    void getBridgeInfo().then((next) => {
+      if (mounted) {
+        setBridge(next);
+      }
+    });
+    void getDownloadsSnapshot().then((next) => {
+      if (mounted) {
+        setDownloads(next);
+      }
+    });
 
-    let unlisten: (() => void) | null = null;
+    let unlistenNav: (() => void) | null = null;
+    let unlistenProg: (() => void) | null = null;
+
     void onDashboardNavigate((nextTab) => {
       if (mounted) {
         setActiveTab(nextTab);
       }
     }).then((fn) => {
-      unlisten = fn;
+      unlistenNav = fn;
+    });
+
+    void onDownloadsProgress((snap) => {
+      if (mounted) {
+        setDownloads(snap);
+      }
+    }).then((fn) => {
+      unlistenProg = fn;
     });
 
     return () => {
       mounted = false;
-      if (unlisten) {
-        unlisten();
+      if (unlistenNav) {
+        unlistenNav();
+      }
+      if (unlistenProg) {
+        unlistenProg();
       }
     };
   }, []);
+
+  const filteredItems = useMemo(() => {
+    if (filter === "active") {
+      return downloads.items.filter(
+        (item) =>
+          item.status === "active" ||
+          item.status === "queued" ||
+          item.status === "paused",
+      );
+    }
+    if (filter === "completed") {
+      return downloads.items.filter((item) => item.status === "complete");
+    }
+    return downloads.items;
+  }, [downloads.items, filter]);
+
+  const handleAddSubmit = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const trimmedUrl = urlDraft.trim();
+      if (!trimmedUrl) {
+        return;
+      }
+      setSubmitting(true);
+      setActionError(null);
+      try {
+        await addDownload({
+          url: trimmedUrl,
+          filename: filenameDraft.trim() || undefined,
+        });
+        setUrlDraft("");
+        setFilenameDraft("");
+      } catch (err) {
+        setActionError(
+          err instanceof Error ? err.message : String(err),
+        );
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [filenameDraft, urlDraft],
+  );
+
+  const handleCopyToken = useCallback(
+    async (mode: "token" | "pairing") => {
+      if (!bridge) {
+        return;
+      }
+      const payload =
+        mode === "token"
+          ? bridge.token
+          : JSON.stringify({ url: bridge.bridgeUrl, token: bridge.token });
+      try {
+        await navigator.clipboard.writeText(payload);
+        setCopiedMode(mode);
+        window.setTimeout(() => {
+          setCopiedMode((current) => (current === mode ? null : current));
+        }, 2000);
+      } catch {
+        setActionError("Could not write to system clipboard.");
+      }
+    },
+    [bridge],
+  );
+
+  const handleItemAction = useCallback(
+    async (action: "pause" | "resume" | "cancel" | "folder", item: DownloadItem) => {
+      setActionError(null);
+      try {
+        if (action === "pause") {
+          await pauseDownload(item.id);
+        } else if (action === "resume") {
+          await resumeDownload(item.id);
+        } else if (action === "cancel") {
+          await cancelDownload(item.id);
+        } else {
+          await openDownloadFolder(item.id);
+        }
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
 
   return (
     <div className="flex h-full w-full bg-[#0b0d11] text-zinc-100">
@@ -73,14 +212,21 @@ export function Dashboard({ initialTab }: DashboardProps) {
               type="button"
               onClick={() => setActiveTab("downloads")}
               aria-current={activeTab === "downloads" ? "page" : undefined}
-              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+              className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                 activeTab === "downloads"
                   ? "bg-amber-400/14 text-amber-200"
                   : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
               }`}
             >
-              <Download className="h-4 w-4 shrink-0" />
-              <span>Downloads</span>
+              <span className="flex items-center gap-2.5">
+                <Download className="h-4 w-4 shrink-0" />
+                <span>Downloads</span>
+              </span>
+              {downloads.activeCount > 0 && (
+                <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
+                  {downloads.activeCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -105,8 +251,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
             <span>Lazy WebView</span>
           </div>
           <p>
-            Closing this window destroys its WebView process and returns memory
-            while Kestrel stays ready in the system tray.
+            Closing this window destroys its WebView process while aria2c and
+            the tray bridge stay active in Rust.
           </p>
           <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[11px] text-zinc-500">
             <span>{status?.platform ?? "initializing"}</span>
@@ -118,59 +264,344 @@ export function Dashboard({ initialTab }: DashboardProps) {
       {/* Active workspace */}
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
         {activeTab === "downloads" ? (
-          <section aria-labelledby="downloads-heading" className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
-            <header className="mb-6">
-              <h2
-                id="downloads-heading"
-                className="text-xl font-semibold tracking-tight text-zinc-50"
-              >
-                Downloads
-              </h2>
-              <p className="mt-1 text-sm text-zinc-400">
-                High-throughput multi-segment transfer queue. Paste a link below
-                once the Phase 2 transfer engine is connected.
-              </p>
+          <section
+            aria-labelledby="downloads-heading"
+            className="mx-auto flex w-full max-w-4xl flex-1 flex-col"
+          >
+            <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2
+                  id="downloads-heading"
+                  className="text-xl font-semibold tracking-tight text-zinc-50"
+                >
+                  Downloads
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  16-connection aria2c acceleration with automatic yt-dlp
+                  fallback for YouTube, TikTok, and social video links.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {downloads.activeCount > 0 && (
+                  <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-200 tabular-nums">
+                    {formatSpeed(downloads.totalSpeedBytesPerSec)}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void openDownloadFolder()}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>Open Folder</span>
+                </button>
+              </div>
             </header>
 
+            {/* Chrome Extension Bridge & Token Pairing Strip */}
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#10141c] px-4 py-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                    downloads.aria2Ready
+                      ? "bg-emerald-400/12 text-emerald-300"
+                      : "bg-amber-400/12 text-amber-300"
+                  }`}
+                >
+                  <PlugZap className="h-4 w-4" />
+                </div>
+                <div className="text-xs leading-snug">
+                  <div className="flex items-center gap-2 font-medium text-zinc-100">
+                    <span>Chrome Extension Bridge</span>
+                    <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                      {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] ${
+                        downloads.aria2Ready
+                          ? "text-emerald-400"
+                          : "text-amber-300"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          downloads.aria2Ready ? "bg-emerald-400" : "bg-amber-400"
+                        }`}
+                      />
+                      {downloads.aria2Ready ? "aria2c ready" : "aria2c standby"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-zinc-400">
+                    Copy the bridge token into the Kestrel Chrome Extension
+                    popup to intercept downloads &gt; 5 MB automatically.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyToken("token")}
+                  disabled={!bridge}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:border-amber-400/40 hover:bg-amber-400/14"
+                >
+                  {copiedMode === "token" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Token Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Copy Token</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyToken("pairing")}
+                  disabled={!bridge}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
+                >
+                  {copiedMode === "pairing" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <span>Copy Connect JSON</span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Manual link input */}
             <form
-              onSubmit={(event) => event.preventDefault()}
-              className="mb-6 flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#12161e] p-2"
+              onSubmit={(event) => void handleAddSubmit(event)}
+              className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#12161e] p-2"
             >
               <Link2 className="ml-2 h-4 w-4 shrink-0 text-zinc-500" />
               <input
                 type="url"
                 value={urlDraft}
                 onChange={(event) => setUrlDraft(event.target.value)}
-                placeholder="https://example.com/archive.zip"
+                placeholder="Paste direct file URL or YouTube / TikTok / Facebook link..."
                 aria-label="Download URL"
-                className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                required
+                className="min-w-[220px] flex-1 bg-transparent px-2 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={filenameDraft}
+                onChange={(event) => setFilenameDraft(event.target.value)}
+                placeholder="Filename (optional)"
+                aria-label="Optional filename"
+                className="w-44 rounded-xl border border-white/[0.07] bg-white/[0.03] px-2.5 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-500 focus:border-amber-400/40 focus:outline-none"
               />
               <button
                 type="submit"
-                disabled
-                title="Transfer engine arrives in Phase 2"
-                className="rounded-xl bg-amber-400/20 px-4 py-1.5 text-xs font-semibold text-amber-200/70 opacity-75"
+                disabled={submitting || !urlDraft.trim()}
+                className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Add transfer
+                {submitting ? "Adding..." : "Download"}
               </button>
             </form>
 
-            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.09] bg-[#10131a]/60 px-6 py-12 text-center">
-              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/12 text-amber-300">
-                <Download className="h-5 w-5" />
+            {(actionError || downloads.aria2Error) && (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <span>{actionError ?? downloads.aria2Error}</span>
               </div>
-              <h3 className="text-sm font-semibold text-zinc-100">
-                No active transfers
-              </h3>
-              <p className="mt-1 max-w-md text-xs leading-relaxed text-zinc-400">
-                Active downloads will stream progress directly into the Dynamic
-                Island pill so you can monitor speeds without keeping the
-                Dashboard open.
-              </p>
+            )}
+
+            {/* Filter tabs */}
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#10141c] p-1 text-xs">
+                {(["all", "active", "completed"] as const).map((tabKey) => (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setFilter(tabKey)}
+                    className={`cursor-pointer rounded-lg px-3 py-1 font-medium capitalize transition-colors ${
+                      filter === tabKey
+                        ? "bg-white/[0.1] text-zinc-50"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {tabKey}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-zinc-500 tabular-nums">
+                {filteredItems.length}{" "}
+                {filteredItems.length === 1 ? "transfer" : "transfers"}
+              </span>
             </div>
+
+            {filteredItems.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.09] bg-[#10131a]/60 px-6 py-12 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/12 text-amber-300">
+                  <Download className="h-5 w-5" />
+                </div>
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  No transfers in this view
+                </h3>
+                <p className="mt-1 max-w-md text-xs leading-relaxed text-zinc-400">
+                  Paste a URL above or connect the Chrome Extension. Active
+                  transfers stream live speed and progress rings into the
+                  Dynamic Island automatically.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2.5 pb-4" aria-label="Download queue">
+                {filteredItems.map((item) => {
+                  const isPaused = item.status === "paused";
+                  const isActive =
+                    item.status === "active" || item.status === "queued";
+                  const isComplete = item.status === "complete";
+                  const isError = item.status === "error";
+
+                  return (
+                    <li
+                      key={item.id}
+                      className="rounded-2xl border border-white/[0.07] bg-[#11151d] p-4 transition-colors hover:border-white/[0.12]"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-zinc-100">
+                              {item.filename}
+                            </span>
+                            <span className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-300">
+                              {item.engine === "aria2"
+                                ? `aria2c ×${item.connections || 16}`
+                                : "yt-dlp"}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium capitalize ${
+                                isComplete
+                                  ? "bg-emerald-400/12 text-emerald-300"
+                                  : isError
+                                    ? "bg-rose-400/12 text-rose-300"
+                                    : isPaused
+                                      ? "bg-slate-400/15 text-slate-300"
+                                      : "bg-amber-400/14 text-amber-200"
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate text-xs text-zinc-500">
+                            {extractHost(item.url)}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {(isActive || isPaused) && item.engine === "aria2" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleItemAction(
+                                  isPaused ? "resume" : "pause",
+                                  item,
+                                )
+                              }
+                              aria-label={
+                                isPaused
+                                  ? `Resume ${item.filename}`
+                                  : `Pause ${item.filename}`
+                              }
+                              title={isPaused ? "Resume" : "Pause"}
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.09] bg-white/[0.04] text-zinc-200 transition-colors hover:border-amber-400/40 hover:bg-amber-400/15 hover:text-amber-200"
+                            >
+                              {isPaused ? (
+                                <Play className="h-3.5 w-3.5" />
+                              ) : (
+                                <Pause className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => void handleItemAction("folder", item)}
+                            aria-label={`Open folder for ${item.filename}`}
+                            title="Open folder"
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.09] bg-white/[0.04] text-zinc-300 transition-colors hover:border-white/20 hover:bg-white/[0.1]"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleItemAction("cancel", item)}
+                            aria-label={`Cancel or remove ${item.filename}`}
+                            title={isComplete ? "Remove from list" : "Cancel"}
+                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.09] bg-white/[0.04] text-zinc-400 transition-colors hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Progress track */}
+                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-300 ${
+                            isComplete
+                              ? "bg-emerald-400"
+                              : isError
+                                ? "bg-rose-400"
+                                : isPaused
+                                  ? "bg-slate-400"
+                                  : "bg-amber-400"
+                          }`}
+                          style={{
+                            width: `${Math.max(0, Math.min(100, item.progress))}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 tabular-nums">
+                        <span>
+                          {formatBytes(item.completedBytes)}
+                          {item.totalBytes > 0
+                            ? ` / ${formatBytes(item.totalBytes)}`
+                            : ""}{" "}
+                          ({item.progress.toFixed(1)}%)
+                        </span>
+                        <div className="flex items-center gap-3">
+                          {isActive && (
+                            <>
+                              <span className="font-medium text-amber-300">
+                                {formatSpeed(item.speedBytesPerSec)}
+                              </span>
+                              <span>ETA {formatEta(item.etaSeconds)}</span>
+                            </>
+                          )}
+                          {isError && item.errorMessage && (
+                            <span className="text-rose-300">
+                              {item.errorMessage}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         ) : (
-          <section aria-labelledby="uninstaller-heading" className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+          <section
+            aria-labelledby="uninstaller-heading"
+            className="mx-auto flex w-full max-w-4xl flex-1 flex-col"
+          >
             <header className="mb-6">
               <h2
                 id="uninstaller-heading"
@@ -187,7 +618,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
             <div className="mb-5 flex items-start gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] px-4 py-3 text-xs leading-relaxed text-emerald-100/90">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               <p>
-                Protected paths (<code className="text-emerald-200">C:\Windows</code>,{" "}
+                Protected paths (
+                <code className="text-emerald-200">C:\Windows</code>,{" "}
                 <code className="text-emerald-200">System32</code>,{" "}
                 <code className="text-emerald-200">WinSxS</code>, shared{" "}
                 <code className="text-emerald-200">Common Files</code>) and core
