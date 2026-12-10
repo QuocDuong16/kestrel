@@ -55,6 +55,8 @@ pub fn run() {
             commands::resume_download,
             commands::cancel_download,
             commands::open_download_folder,
+            commands::get_ffmpeg_status,
+            commands::install_ffmpeg,
             commands::list_installed_apps,
             commands::run_native_uninstaller,
             commands::scan_app_leftovers,

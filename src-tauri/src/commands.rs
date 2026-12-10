@@ -2,7 +2,8 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::download::{
-    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot,
+    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot, FfmpegStatus,
+    current_ffmpeg_status, install_ffmpeg_on_demand,
 };
 use crate::state::{AppState, IslandMode};
 use crate::uninstaller::{
@@ -101,6 +102,16 @@ pub fn open_download_folder(
     id: Option<String>,
 ) -> Result<(), String> {
     manager.open_download_folder(id.as_deref())
+}
+
+#[tauri::command]
+pub fn get_ffmpeg_status() -> FfmpegStatus {
+    current_ffmpeg_status()
+}
+
+#[tauri::command]
+pub async fn install_ffmpeg(app: AppHandle) -> Result<FfmpegStatus, String> {
+    install_ffmpeg_on_demand(app).await
 }
 
 #[tauri::command]

@@ -58,6 +58,23 @@ export interface BridgeInfo {
   defaultDownloadDir: string;
 }
 
+export type FfmpegInstallState =
+  | "missing"
+  | "downloading"
+  | "extracting"
+  | "ready"
+  | "error";
+
+export interface FfmpegStatus {
+  installed: boolean;
+  path: string | null;
+  dir: string | null;
+  source: string | null;
+  state: FfmpegInstallState;
+  progress: number | null;
+  message: string | null;
+}
+
 export interface AddDownloadInput {
   url: string;
   filename?: string;
@@ -158,6 +175,16 @@ const FALLBACK_BRIDGE_INFO: BridgeInfo = {
   port: 47921,
   aria2Ready: false,
   defaultDownloadDir: "~/Downloads",
+};
+
+const FALLBACK_FFMPEG_STATUS: FfmpegStatus = {
+  installed: false,
+  path: null,
+  dir: null,
+  source: null,
+  state: "missing",
+  progress: null,
+  message: "Install FFmpeg on-demand to unlock 1080p/4K video+audio merging.",
 };
 
 export function isTauriRuntime(): boolean {
@@ -292,6 +319,43 @@ export async function onDownloadsProgress(
     return () => {};
   }
   return listen<DownloadsSnapshot>("downloads:progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function getFfmpegStatus(): Promise<FfmpegStatus> {
+  if (!isTauriRuntime()) {
+    return FALLBACK_FFMPEG_STATUS;
+  }
+  try {
+    return await invoke<FfmpegStatus>("get_ffmpeg_status");
+  } catch {
+    return FALLBACK_FFMPEG_STATUS;
+  }
+}
+
+export async function installFfmpeg(): Promise<FfmpegStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      installed: true,
+      path: "%LocalAppData%\\kestrel\\bin\\ffmpeg.exe",
+      dir: "%LocalAppData%\\kestrel\\bin",
+      source: "managed",
+      state: "ready",
+      progress: 100,
+      message: "FFmpeg installed (preview).",
+    };
+  }
+  return invoke<FfmpegStatus>("install_ffmpeg");
+}
+
+export async function onFfmpegStatus(
+  handler: (status: FfmpegStatus) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<FfmpegStatus>("ffmpeg:status", (event) => {
     handler(event.payload);
   });
 }

@@ -105,4 +105,30 @@ describe("Dashboard", () => {
       expect(regenSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("downloads FFmpeg on demand when clicking Download FFmpeg (for 1080p/4K)", async () => {
+    const installSpy = vi.spyOn(tauriBridge, "installFfmpeg").mockResolvedValue({
+      installed: true,
+      path: "C:\\Users\\dev\\AppData\\Local\\kestrel\\bin\\ffmpeg.exe",
+      dir: "C:\\Users\\dev\\AppData\\Local\\kestrel\\bin",
+      source: "managed",
+      state: "ready",
+      progress: 100,
+      message: "FFmpeg installed — 1080p/4K merging enabled.",
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const btn = await screen.findByRole("button", {
+      name: /Download FFmpeg \(for 1080p\/4K\)/i,
+    });
+    fireEvent.click(btn);
+
+    await waitFor(() => {
+      expect(installSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText(/FFmpeg ready \(1080p\/4K\)/i),
+    ).toBeInTheDocument();
+  });
 });

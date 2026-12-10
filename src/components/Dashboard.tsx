@@ -4,8 +4,10 @@ import {
   Copy,
   Cpu,
   Download,
+  Film,
   FolderOpen,
   Link2,
+  Loader2,
   PackageX,
   Pause,
   Play,
@@ -22,9 +24,12 @@ import {
   cancelDownload,
   getBridgeInfo,
   getDownloadsSnapshot,
+  getFfmpegStatus,
   getSystemStatus,
+  installFfmpeg,
   onDashboardNavigate,
   onDownloadsProgress,
+  onFfmpegStatus,
   openDownloadFolder,
   pauseDownload,
   regenerateBridgeToken,
@@ -33,6 +38,7 @@ import {
   type DashboardTab,
   type DownloadItem,
   type DownloadsSnapshot,
+  type FfmpegStatus,
   type SystemStatus,
 } from "../lib/tauri";
 import { KestrelMark } from "./KestrelMark";
@@ -48,6 +54,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [bridge, setBridge] = useState<BridgeInfo | null>(null);
+  const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
   const [downloads, setDownloads] = useState<DownloadsSnapshot>(
     EMPTY_DOWNLOADS_SNAPSHOT,
   );
@@ -71,6 +78,11 @@ export function Dashboard({ initialTab }: DashboardProps) {
         setBridge(next);
       }
     });
+    void getFfmpegStatus().then((next) => {
+      if (mounted) {
+        setFfmpeg(next);
+      }
+    });
     void getDownloadsSnapshot().then((next) => {
       if (mounted) {
         setDownloads(next);
@@ -79,6 +91,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
 
     let unlistenNav: (() => void) | null = null;
     let unlistenProg: (() => void) | null = null;
+    let unlistenFfmpeg: (() => void) | null = null;
 
     void onDashboardNavigate((nextTab) => {
       if (mounted) {
@@ -96,6 +109,14 @@ export function Dashboard({ initialTab }: DashboardProps) {
       unlistenProg = fn;
     });
 
+    void onFfmpegStatus((next) => {
+      if (mounted) {
+        setFfmpeg(next);
+      }
+    }).then((fn) => {
+      unlistenFfmpeg = fn;
+    });
+
     return () => {
       mounted = false;
       if (unlistenNav) {
@@ -103,6 +124,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
       }
       if (unlistenProg) {
         unlistenProg();
+      }
+      if (unlistenFfmpeg) {
+        unlistenFfmpeg();
       }
     };
   }, []);
@@ -182,6 +206,35 @@ export function Dashboard({ initialTab }: DashboardProps) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setRegeneratingToken(false);
+    }
+  }, []);
+
+  const handleInstallFfmpeg = useCallback(async () => {
+    setActionError(null);
+    setFfmpeg((prev) => ({
+      installed: false,
+      path: prev?.path ?? null,
+      dir: prev?.dir ?? null,
+      source: prev?.source ?? null,
+      state: "downloading",
+      progress: 0,
+      message: "Downloading FFmpeg...",
+    }));
+    try {
+      const result = await installFfmpeg();
+      setFfmpeg(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setActionError(msg);
+      setFfmpeg({
+        installed: false,
+        path: null,
+        dir: null,
+        source: null,
+        state: "error",
+        progress: null,
+        message: msg,
+      });
     }
   }, []);
 
@@ -297,12 +350,53 @@ export function Dashboard({ initialTab }: DashboardProps) {
                 </p>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {downloads.activeCount > 0 && (
                   <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-200 tabular-nums">
                     {formatSpeed(downloads.totalSpeedBytesPerSec)}
                   </div>
                 )}
+
+                {ffmpeg?.installed ? (
+                  <span
+                    title={ffmpeg.path ?? "FFmpeg ready"}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-1.5 text-xs font-medium text-emerald-300"
+                  >
+                    <Film className="h-3.5 w-3.5" />
+                    <span>FFmpeg ready (1080p/4K)</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallFfmpeg()}
+                    disabled={
+                      ffmpeg?.state === "downloading" ||
+                      ffmpeg?.state === "extracting"
+                    }
+                    title="Download FFmpeg into %LocalAppData%\kestrel\bin for 1080p/4K yt-dlp merging"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-400/12 px-3 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:border-sky-400/50 hover:bg-sky-400/20 disabled:cursor-wait disabled:opacity-70"
+                  >
+                    {ffmpeg?.state === "downloading" ||
+                    ffmpeg?.state === "extracting" ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span className="tabular-nums">
+                          {ffmpeg.state === "extracting"
+                            ? "Extracting FFmpeg..."
+                            : ffmpeg.progress !== null
+                              ? `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`
+                              : "Downloading FFmpeg..."}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Film className="h-3.5 w-3.5" />
+                        <span>Download FFmpeg (for 1080p/4K)</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void openDownloadFolder()}

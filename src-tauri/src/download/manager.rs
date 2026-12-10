@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::platform;
 
 use super::aria2::{Aria2Client, record_to_download_item};
+use super::ffmpeg::resolve_ffmpeg_location;
 use super::routing::{
     infer_filename_from_url, is_video_platform_url, sanitize_filename, validate_download_url,
 };
@@ -19,8 +20,8 @@ use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus, DownloadsSnapshot,
 };
 use super::ytdlp::{
-    YtDlpTaskHandle, build_ytdlp_args, has_ffmpeg_available, parse_ytdlp_destination_line,
-    parse_ytdlp_progress_line, spawn_ytdlp,
+    YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
+    spawn_ytdlp,
 };
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
@@ -515,7 +516,8 @@ impl DownloadManager {
             map.insert(id.clone(), initial_item.clone());
         }
 
-        let ffmpeg_present = has_ffmpeg_available();
+        let resolved_ffmpeg = resolve_ffmpeg_location();
+        let ffmpeg_present = resolved_ffmpeg.is_some();
         let args = build_ytdlp_args(
             url,
             save_dir,
@@ -523,7 +525,7 @@ impl DownloadManager {
             cookies,
             user_agent,
             referer,
-            ffmpeg_present,
+            resolved_ffmpeg.as_ref().map(|f| f.dir.as_path()),
         );
 
         let inner_for_line = Arc::clone(&self.inner);
