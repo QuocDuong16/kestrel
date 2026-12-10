@@ -1,0 +1,113 @@
+use tauri::WebviewWindow;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
+    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
+};
+
+use super::{ScreenRect, is_ignored_shell_class, is_rect_covering_monitor};
+
+pub const fn platform_name() -> &'static str {
+    "windows"
+}
+
+/// Applies `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW` to the Island HWND so interacting
+/// with the overlay never steals focus from active applications or appears in Alt+Tab.
+pub fn configure_island_window(window: &WebviewWindow) -> Result<(), String> {
+    let raw_hwnd = window
+        .hwnd()
+        .map_err(|err| format!("failed to query island HWND: {err}"))?;
+    let hwnd = HWND(raw_hwnd.0);
+
+    // SAFETY: `hwnd` is a valid top-level window handle owned by the Tauri webview window.
+    unsafe {
+        let current_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let desired_flags = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+        let updated_style = current_style | desired_flags;
+
+        if updated_style != current_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated_style);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Returns `true` when the active foreground window on Windows is covering its entire monitor
+/// (e.g. a fullscreen game or video player), excluding Kestrel itself and desktop shell windows.
+pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
+    let own_hwnd = own_window.hwnd().map(|raw| HWND(raw.0)).unwrap_or_default();
+
+    // SAFETY: Win32 read-only window inspection APIs with stack-allocated output buffers.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == own_hwnd {
+            return false;
+        }
+
+        if fg == GetDesktopWindow() || fg == GetShellWindow() {
+            return false;
+        }
+
+        if !IsWindowVisible(fg).as_bool() {
+            return false;
+        }
+
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(fg, &mut class_buf);
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if is_ignored_shell_class(&class_name) {
+                return false;
+            }
+        }
+
+        let mut win_rect = RECT::default();
+        if GetWindowRect(fg, &mut win_rect).is_err() {
+            return false;
+        }
+
+        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        if monitor.0.is_null() {
+            return false;
+        }
+
+        let mut monitor_info = MONITORINFO {
+            cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or_default(),
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut monitor_info).as_bool() {
+            return false;
+        }
+
+        let mon_rect = monitor_info.rcMonitor;
+        is_rect_covering_monitor(
+            ScreenRect {
+                left: win_rect.left,
+                top: win_rect.top,
+                right: win_rect.right,
+                bottom: win_rect.bottom,
+            },
+            ScreenRect {
+                left: mon_rect.left,
+                top: mon_rect.top,
+                right: mon_rect.right,
+                bottom: mon_rect.bottom,
+            },
+        )
+    }
+}
