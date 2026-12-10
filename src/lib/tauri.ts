@@ -52,6 +52,30 @@ export interface CloseProcessesResult {
   failedPids: number[];
 }
 
+export interface UpdateCheckResult {
+  available: boolean;
+  configured: boolean;
+  currentVersion: string;
+  latestVersion: string | null;
+  body: string | null;
+  date: string | null;
+  message: string;
+}
+
+export interface UpdateProgressEvent {
+  stage: "downloading" | "installing" | "restarting" | "error";
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  message: string;
+}
+
+export interface WhatsNewNotice {
+  version: string;
+  body: string | null;
+  date: string | null;
+}
+
 export interface DownloadItem {
   id: string;
   gid: string | null;
@@ -372,6 +396,79 @@ export async function closeRunningProcesses(
     return { closedPids: pids, failedPids: [] };
   }
   return invoke<CloseProcessesResult>("close_running_processes", { pids });
+}
+
+export async function getCachedUpdateInfo(): Promise<UpdateCheckResult | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  try {
+    return await invoke<UpdateCheckResult | null>("get_cached_update_info");
+  } catch {
+    return null;
+  }
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      available: false,
+      configured: false,
+      currentVersion: "0.1.0",
+      latestVersion: null,
+      body: null,
+      date: null,
+      message: "Running in browser preview (updater active in Tauri desktop app).",
+    };
+  }
+  return invoke<UpdateCheckResult>("check_for_updates");
+}
+
+export async function installUpdate(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("install_update");
+}
+
+export async function onUpdaterAvailable(
+  handler: (result: UpdateCheckResult) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<UpdateCheckResult>("updater:available", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onUpdaterProgress(
+  handler: (progress: UpdateProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<UpdateProgressEvent>("updater:progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function getWhatsNewNotice(): Promise<WhatsNewNotice | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  try {
+    return await invoke<WhatsNewNotice | null>("get_whats_new_notice");
+  } catch {
+    return null;
+  }
+}
+
+export async function dismissWhatsNewNotice(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("dismiss_whats_new_notice");
 }
 
 export async function toggleIslandVisibility(): Promise<boolean> {

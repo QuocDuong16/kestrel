@@ -131,4 +131,68 @@ describe("Dashboard", () => {
       await screen.findByText(/FFmpeg ready \(1080p\/4K\)/i),
     ).toBeInTheDocument();
   });
+
+  it("checks for updates, shows release notes banner, and triggers Update & Restart", async () => {
+    vi.spyOn(tauriBridge, "checkForUpdates").mockResolvedValue({
+      available: true,
+      configured: true,
+      currentVersion: "0.1.0",
+      latestVersion: "0.2.0",
+      body: "Adds click-through Island and Windows SMTC.",
+      date: "2026-12-10",
+      message: "Kestrel v0.2.0 is ready to install.",
+    });
+    const installUpdateSpy = vi
+      .spyOn(tauriBridge, "installUpdate")
+      .mockResolvedValue();
+
+    render(<Dashboard initialTab="downloads" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Check for Updates/i }),
+    );
+
+    expect(await screen.findByTestId("update-banner")).toHaveTextContent(
+      /Update Available: Kestrel v0\.2\.0/i,
+    );
+    expect(screen.getByTestId("update-available-dot")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Adds click-through Island and Windows SMTC/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Update & Restart/i }),
+    );
+
+    await waitFor(() => {
+      expect(installUpdateSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("displays the post-update What's New banner with formatted release notes and dismisses cleanly", async () => {
+    vi.spyOn(tauriBridge, "getWhatsNewNotice").mockResolvedValue({
+      version: "0.2.0",
+      date: "2026-12-15",
+      body: "### Added\n- **Click-through** border for Dynamic Island.\n- `Alt+K` global shortcut.",
+    });
+    const dismissSpy = vi
+      .spyOn(tauriBridge, "dismissWhatsNewNotice")
+      .mockResolvedValue();
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const banner = await screen.findByTestId("whats-new-banner");
+    expect(banner).toHaveTextContent(/Updated to Kestrel v0\.2\.0/i);
+    expect(banner).toHaveTextContent(/Click-through/i);
+    expect(banner).toHaveTextContent(/Alt\+K/i);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Dismiss What's New notice/i }),
+    );
+
+    await waitFor(() => {
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("whats-new-banner")).not.toBeInTheDocument();
+  });
 });

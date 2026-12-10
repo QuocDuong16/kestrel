@@ -34,7 +34,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "binaries/aria2c",
       "binaries/yt-dlp"
@@ -50,6 +53,14 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/QuocDuong16/kestrel/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyODRGNzc4RTc4NTlENEYKUldSUG5ZWG5lUGVFRXFsQUxrb0dCTS83SjRhZlE2L3FvSlJyS2JidEdESnVJdzNZY0hGV2dnTk0K"
     }
   }
 }

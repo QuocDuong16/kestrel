@@ -15,6 +15,7 @@ WINDOWS_TARGET ?= x86_64-pc-windows-msvc
 	format format-check rust-check clippy windows-check windows-clippy rust-test rust-build rust-machete coverage \
 	ui-lint ui-typecheck ui-test ui-build ui-audit ui-outdated \
 	rust-audit deny-check rust-outdated audit outdated actions-lint scripts-test \
+	bump version-check \
 	build test quality-check check
 
 ##@ Getting started
@@ -149,6 +150,15 @@ actions-lint: ## Lint GitHub Actions workflows with pinned actionlint and shellc
 scripts-test: ## Run tooling-script unit tests
 	$(MISE) exec -- node --test "scripts/*.test.mjs"
 
+version-check: ## Verify Cargo.toml, package.json, tauri.conf.json, and extension/manifest.json share one version
+	$(MISE) exec -- node scripts/bump-version.mjs --check
+
+bump: ## Bump synchronized project version (usage: make bump VERSION=0.2.0)
+	@test -n "$(VERSION)" || { echo "Usage: make bump VERSION=x.y.z" >&2; exit 1; }
+	$(MISE) exec -- node scripts/bump-version.mjs "$(VERSION)"
+	$(MAKE) sidecars-stub
+	$(MISE) exec -- $(CARGO) check --workspace
+
 ##@ Build and quality
 build: ## Build both frontend and Rust workspace
 	$(MAKE) ui-build
@@ -160,6 +170,7 @@ test: ## Run Rust and React test suites
 
 quality-check: ## Run the full local and CI quality gate
 	$(MAKE) toolchain-check
+	$(MAKE) version-check
 	$(MAKE) scripts-test
 	$(MAKE) actions-lint
 	$(MAKE) format-check

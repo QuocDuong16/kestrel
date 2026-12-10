@@ -16,7 +16,8 @@ use crate::uninstaller::{
     CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
     RunningProcessInfo, UninstallRunResult,
 };
-use crate::{dashboard, island, platform, uninstaller};
+use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
+use crate::{dashboard, island, platform, uninstaller, updater};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -277,4 +278,29 @@ pub async fn execute_leftover_cleanup(request: CleanupRequest) -> Result<Cleanup
     tokio::task::spawn_blocking(move || uninstaller::execute_cleanup(request))
         .await
         .map_err(|err| format!("leftover cleanup task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn get_cached_update_info(state: State<'_, UpdaterState>) -> Option<UpdateCheckResult> {
+    state.get()
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> UpdateCheckResult {
+    updater::check_for_updates(&app, false).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    updater::install_update(&app).await
+}
+
+#[tauri::command]
+pub fn get_whats_new_notice(settings: State<'_, SettingsStore>) -> Option<WhatsNewNotice> {
+    updater::resolve_whats_new_notice(&settings, env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
+pub fn dismiss_whats_new_notice(settings: State<'_, SettingsStore>) -> Result<(), String> {
+    updater::dismiss_whats_new_notice(&settings, env!("CARGO_PKG_VERSION"))
 }

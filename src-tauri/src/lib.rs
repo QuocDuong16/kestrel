@@ -8,6 +8,7 @@ mod settings;
 mod state;
 mod tray;
 mod uninstaller;
+mod updater;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
@@ -18,6 +19,7 @@ use tracing_subscriber::EnvFilter;
 use crate::download::DownloadManager;
 use crate::settings::SettingsStore;
 use crate::state::AppState;
+use crate::updater::UpdaterState;
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
@@ -58,7 +60,9 @@ pub fn run() {
             Some(vec!["--autostart"]),
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -69,6 +73,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
+        .manage(UpdaterState::default())
         .manage(settings_store)
         .manage(download_manager)
         .invoke_handler(tauri::generate_handler![
@@ -104,6 +109,11 @@ pub fn run() {
             commands::run_native_uninstaller,
             commands::scan_app_leftovers,
             commands::execute_leftover_cleanup,
+            commands::get_cached_update_info,
+            commands::check_for_updates,
+            commands::install_update,
+            commands::get_whats_new_notice,
+            commands::dismiss_whats_new_notice,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -125,6 +135,7 @@ pub fn run() {
 
             download::server::spawn_bridge_server(manager_for_setup.clone());
             manager_for_setup.start_services(handle.clone());
+            updater::spawn_startup_update_check(handle.clone());
 
             info!(
                 platform = platform::platform_name(),

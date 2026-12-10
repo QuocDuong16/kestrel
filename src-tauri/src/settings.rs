@@ -9,6 +9,14 @@ pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PendingReleaseNotes {
+    pub version: String,
+    pub body: Option<String>,
+    pub date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     #[serde(default)]
     pub auto_hide_when_idle: bool,
@@ -16,6 +24,10 @@ pub struct AppSettings {
     pub default_download_dir: Option<String>,
     #[serde(default = "default_shortcut")]
     pub global_shortcut: String,
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
+    #[serde(default)]
+    pub pending_release_notes: Option<PendingReleaseNotes>,
 }
 
 fn default_shortcut() -> String {
@@ -28,6 +40,8 @@ impl Default for AppSettings {
             auto_hide_when_idle: false,
             default_download_dir: None,
             global_shortcut: default_shortcut(),
+            last_seen_version: None,
+            pending_release_notes: None,
         }
     }
 }

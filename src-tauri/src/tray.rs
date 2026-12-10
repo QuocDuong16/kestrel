@@ -1,5 +1,8 @@
+use std::sync::Mutex;
+
 use tauri::AppHandle;
 use tauri::Manager;
+use tauri::Wry;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -10,11 +13,39 @@ use crate::settings::SettingsStore;
 use crate::{dashboard, island};
 
 const TRAY_ID: &str = "kestrel-tray";
+const MENU_UPDATE_AVAILABLE: &str = "update_available";
 const MENU_TOGGLE_ISLAND: &str = "toggle_island";
 const MENU_OPEN_DASHBOARD: &str = "open_dashboard";
 const MENU_AUTO_HIDE: &str = "toggle_auto_hide";
 const MENU_AUTOSTART: &str = "toggle_autostart";
 const MENU_QUIT: &str = "quit";
+
+pub struct TrayMenuState {
+    menu: Menu<Wry>,
+    update_item: Mutex<Option<MenuItem<Wry>>>,
+}
+
+/// Inserts or updates the `"Update Available (vX.Y.Z)"` entry at the top of the System Tray menu.
+pub fn show_update_available_item(app: &AppHandle, latest_version: &str) {
+    let Some(state) = app.try_state::<TrayMenuState>() else {
+        return;
+    };
+    let label = format!("Update Available (v{latest_version})");
+    let Ok(mut slot) = state.update_item.lock() else {
+        return;
+    };
+
+    if let Some(existing) = slot.as_ref() {
+        let _ = existing.set_text(&label);
+        return;
+    }
+
+    if let Ok(item) = MenuItem::with_id(app, MENU_UPDATE_AVAILABLE, &label, true, None::<&str>)
+        && state.menu.insert(&item, 0).is_ok()
+    {
+        *slot = Some(item);
+    }
+}
 
 /// Configures the persistent System Tray icon and context menu
 /// (Show/Hide Island, Open Dashboard, Auto-hide when idle, Launch at Startup, Quit).
@@ -76,6 +107,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     )
     .map_err(|err| format!("failed to build tray menu: {err}"))?;
 
+    app.manage(TrayMenuState {
+        menu: menu.clone(),
+        update_item: Mutex::new(None),
+    });
+
     let toggle_item_for_menu = toggle_item.clone();
     let toggle_item_for_click = toggle_item;
     let auto_hide_for_menu = auto_hide_item;
@@ -86,6 +122,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .tooltip("Kestrel")
         .show_menu_on_left_click(false)
         .on_menu_event(move |app_handle, event| match event.id.as_ref() {
+            MENU_UPDATE_AVAILABLE => {
+                if let Err(err) = dashboard::open_dashboard(app_handle, Some("downloads")) {
+                    warn!(error = %err, "failed to open dashboard for available update");
+                }
+            }
             MENU_TOGGLE_ISLAND => match island::toggle_island_visibility(app_handle) {
                 Ok(visible) => {
                     let label = if visible {
