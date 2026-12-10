@@ -68,6 +68,71 @@ export interface AddDownloadInput {
   forceEngine?: DownloadEngine;
 }
 
+export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu";
+export type LeftoverKind = "file" | "directory" | "registryKey";
+export type LeftoverConfidence = "high" | "medium";
+
+export interface InstalledApp {
+  id: string;
+  displayName: string;
+  publisher: string | null;
+  displayVersion: string | null;
+  installLocation: string | null;
+  uninstallString: string | null;
+  quietUninstallString: string | null;
+  estimatedSizeKb: number;
+  installDate: string | null;
+  registryKeyPath: string;
+  hive: RegistryHive;
+}
+
+export interface LeftoverItem {
+  id: string;
+  kind: LeftoverKind;
+  path: string;
+  confidence: LeftoverConfidence;
+  reason: string;
+  sizeBytes: number;
+}
+
+export interface LeftoverScanResult {
+  appId: string;
+  appName: string;
+  items: LeftoverItem[];
+  skippedBlockedCount: number;
+  totalReclaimableBytes: number;
+}
+
+export interface UninstallRunResult {
+  appId: string;
+  launchedCommand: string;
+  exitCode: number | null;
+  succeeded: boolean;
+  message: string;
+}
+
+export interface CleanupRequest {
+  appId: string;
+  appName: string;
+  selectedItems: LeftoverItem[];
+  createRestorePoint: boolean;
+}
+
+export interface CleanupFailure {
+  path: string;
+  error: string;
+}
+
+export interface CleanupReport {
+  backupRegFiles: string[];
+  restorePointCreated: boolean;
+  restorePointNote: string;
+  trashedFiles: string[];
+  deletedRegistryKeys: string[];
+  blockedItems: string[];
+  failedItems: CleanupFailure[];
+}
+
 const FALLBACK_STATUS: SystemStatus = {
   appVersion: "0.1.0",
   platform: "browser-preview",
@@ -219,4 +284,58 @@ export async function onDownloadsProgress(
   return listen<DownloadsSnapshot>("downloads:progress", (event) => {
     handler(event.payload);
   });
+}
+
+export async function listInstalledApps(): Promise<InstalledApp[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<InstalledApp[]>("list_installed_apps");
+}
+
+export async function runNativeUninstaller(
+  app: InstalledApp,
+): Promise<UninstallRunResult> {
+  if (!isTauriRuntime()) {
+    return {
+      appId: app.id,
+      launchedCommand: app.uninstallString ?? "preview-uninstall",
+      exitCode: 0,
+      succeeded: true,
+      message: "Preview uninstaller completed.",
+    };
+  }
+  return invoke<UninstallRunResult>("run_native_uninstaller", { app });
+}
+
+export async function scanAppLeftovers(
+  app: InstalledApp,
+): Promise<LeftoverScanResult> {
+  if (!isTauriRuntime()) {
+    return {
+      appId: app.id,
+      appName: app.displayName,
+      items: [],
+      skippedBlockedCount: 0,
+      totalReclaimableBytes: 0,
+    };
+  }
+  return invoke<LeftoverScanResult>("scan_app_leftovers", { app });
+}
+
+export async function executeLeftoverCleanup(
+  request: CleanupRequest,
+): Promise<CleanupReport> {
+  if (!isTauriRuntime()) {
+    return {
+      backupRegFiles: [],
+      restorePointCreated: false,
+      restorePointNote: "Browser preview mode.",
+      trashedFiles: [],
+      deletedRegistryKeys: [],
+      blockedItems: [],
+      failedItems: [],
+    };
+  }
+  return invoke<CleanupReport>("execute_leftover_cleanup", { request });
 }

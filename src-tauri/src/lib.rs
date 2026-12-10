@@ -5,6 +5,7 @@ mod island;
 mod platform;
 mod state;
 mod tray;
+mod uninstaller;
 
 use tauri::{Manager, RunEvent};
 use tracing::{error, info};
@@ -53,6 +54,10 @@ pub fn run() {
             commands::resume_download,
             commands::cancel_download,
             commands::open_download_folder,
+            commands::list_installed_apps,
+            commands::run_native_uninstaller,
+            commands::scan_app_leftovers,
+            commands::execute_leftover_cleanup,
         ])
         .setup(move |app| {
             let handle = app.handle();

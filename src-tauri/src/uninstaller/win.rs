@@ -1,0 +1,728 @@
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tracing::{debug, info, warn};
+use uuid::Uuid;
+use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
+    KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegDeleteTreeW,
+    RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
+};
+use windows::core::PCWSTR;
+
+use super::safety::{
+    create_backup_directory_path, extract_search_tokens, is_blocked_fs_path,
+    is_blocked_registry_key, matches_candidate_name, normalize_registry_key,
+    normalize_windows_path,
+};
+use super::types::{
+    CleanupFailure, CleanupReport, CleanupRequest, InstalledApp, LeftoverConfidence, LeftoverItem,
+    LeftoverKind, LeftoverScanResult, RegistryHive, UninstallRunResult,
+};
+
+const UNINSTALL_BRANCHES: &[(HKEY, &str, &str, RegistryHive)] = &[
+    (
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM",
+        RegistryHive::Hklm,
+    ),
+    (
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM",
+        RegistryHive::HklmWow6432,
+    ),
+    (
+        HKEY_CURRENT_USER,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKCU",
+        RegistryHive::Hkcu,
+    ),
+];
+
+const MAX_DIR_WALK_ENTRIES: usize = 4_000;
+const MAX_DIR_WALK_DEPTH: usize = 6;
+
+struct OwnedHkey(HKEY);
+
+impl Drop for OwnedHkey {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was opened via `RegOpenKeyExW` and is owned exclusively by this guard.
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
+fn to_wide_null(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn open_subkey(root: HKEY, subkey: &str, access: u32) -> Option<OwnedHkey> {
+    let wide = to_wide_null(subkey);
+    let mut handle = HKEY::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `handle` is stack-allocated.
+    let status = unsafe {
+        RegOpenKeyExW(
+            root,
+            PCWSTR(wide.as_ptr()),
+            Some(0),
+            windows::Win32::System::Registry::REG_SAM_FLAGS(access),
+            &mut handle,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Some(OwnedHkey(handle))
+    } else {
+        None
+    }
+}
+
+fn enum_subkey_names(key: HKEY) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut index: u32 = 0;
+
+    loop {
+        let mut buf = [0u16; 512];
+        let mut len = u32::try_from(buf.len()).unwrap_or(512);
+        // SAFETY: `buf` is a valid mutable UTF-16 buffer of length `len`.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key,
+                index,
+                Some(windows::core::PWSTR(buf.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if status == ERROR_SUCCESS {
+            let name = String::from_utf16_lossy(&buf[..len as usize]);
+            if !name.is_empty() {
+                names.push(name);
+            }
+        } else if status != ERROR_MORE_DATA {
+            break;
+        }
+        index = index.saturating_add(1);
+    }
+
+    names
+}
+
+fn query_reg_string(key: HKEY, value_name: &str) -> Option<String> {
+    let wide_name = to_wide_null(value_name);
+    let mut reg_type = REG_VALUE_TYPE::default();
+    let mut byte_len: u32 = 0;
+
+    // SAFETY: First call queries required buffer byte length.
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            None,
+            Some(&mut byte_len),
+        )
+    };
+    if status != ERROR_SUCCESS || byte_len == 0 {
+        return None;
+    }
+    if reg_type != REG_SZ && reg_type != REG_EXPAND_SZ {
+        return None;
+    }
+
+    let mut data = vec![0u8; byte_len as usize];
+    // SAFETY: `data` has exact byte capacity reported by Win32.
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            Some(data.as_mut_ptr()),
+            Some(&mut byte_len),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+
+    let u16_slice: Vec<u16> = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    let trimmed = String::from_utf16_lossy(&u16_slice)
+        .trim_end_matches('\0')
+        .trim()
+        .to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn query_reg_dword(key: HKEY, value_name: &str) -> Option<u32> {
+    let wide_name = to_wide_null(value_name);
+    let mut reg_type = REG_VALUE_TYPE::default();
+    let mut buf = [0u8; 4];
+    let mut byte_len = 4u32;
+
+    // SAFETY: `buf` is a 4-byte stack buffer for a REG_DWORD value.
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr()),
+            Some(&mut byte_len),
+        )
+    };
+    if status == ERROR_SUCCESS && reg_type == REG_DWORD && byte_len == 4 {
+        Some(u32::from_le_bytes(buf))
+    } else {
+        None
+    }
+}
+
+/// Reads installed Windows applications from the 3 standard Uninstall registry branches.
+pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
+    let mut apps = Vec::new();
+    let mut seen = HashSet::new();
+
+    for &(root, branch, hive_label, hive) in UNINSTALL_BRANCHES {
+        let Some(parent) = open_subkey(root, branch, (KEY_READ | KEY_ENUMERATE_SUB_KEYS).0) else {
+            continue;
+        };
+
+        for subkey_name in enum_subkey_names(parent.0) {
+            let full_subpath = format!("{branch}\\{subkey_name}");
+            let Some(app_key) = open_subkey(root, &full_subpath, KEY_QUERY_VALUE.0) else {
+                continue;
+            };
+
+            // Skip hidden Windows system components and patches.
+            if query_reg_dword(app_key.0, "SystemComponent") == Some(1) {
+                continue;
+            }
+            if query_reg_string(app_key.0, "ParentKeyName").is_some() {
+                continue;
+            }
+
+            let Some(display_name) = query_reg_string(app_key.0, "DisplayName") else {
+                continue;
+            };
+            let uninstall_string = query_reg_string(app_key.0, "UninstallString");
+            let quiet_uninstall_string = query_reg_string(app_key.0, "QuietUninstallString");
+            if uninstall_string.is_none() && quiet_uninstall_string.is_none() {
+                continue;
+            }
+
+            let publisher = query_reg_string(app_key.0, "Publisher");
+            let display_version = query_reg_string(app_key.0, "DisplayVersion");
+            let install_location = query_reg_string(app_key.0, "InstallLocation");
+            let estimated_size_kb =
+                u64::from(query_reg_dword(app_key.0, "EstimatedSize").unwrap_or(0));
+            let install_date = query_reg_string(app_key.0, "InstallDate");
+
+            let dedup_key = format!(
+                "{}|{}",
+                display_name.to_ascii_lowercase(),
+                display_version
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+            );
+            if !seen.insert(dedup_key) {
+                continue;
+            }
+
+            let registry_key_path = format!("{hive_label}\\{full_subpath}");
+            apps.push(InstalledApp {
+                id: registry_key_path.clone(),
+                display_name,
+                publisher,
+                display_version,
+                install_location,
+                uninstall_string,
+                quiet_uninstall_string,
+                estimated_size_kb,
+                install_date,
+                registry_key_path,
+                hive,
+            });
+        }
+    }
+
+    apps.sort_by(|a, b| {
+        a.display_name
+            .to_ascii_lowercase()
+            .cmp(&b.display_name.to_ascii_lowercase())
+    });
+
+    Ok(apps)
+}
+
+/// Runs the application's native vendor uninstaller (`UninstallString`) and waits for exit.
+pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
+    let raw_cmd = app
+        .uninstall_string
+        .as_deref()
+        .or(app.quiet_uninstall_string.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("{} does not register an UninstallString.", app.display_name))?;
+
+    info!(app = %app.display_name, cmd = %raw_cmd, "launching native uninstaller");
+
+    // Preserve Windows Registry quoting verbatim by passing through `cmd.exe /C` via `raw_arg`.
+    let status = Command::new("cmd.exe")
+        .arg("/C")
+        .raw_arg(raw_cmd)
+        .status()
+        .map_err(|err| format!("failed to launch native uninstaller: {err}"))?;
+
+    let exit_code = status.code();
+    let succeeded = status.success() || exit_code == Some(3010);
+    let message = if succeeded {
+        "Vendor uninstaller completed. Ready to scan for leftover files and registry entries."
+            .to_string()
+    } else {
+        format!(
+            "Vendor uninstaller exited with code {}. You can still review leftover items safely.",
+            exit_code.map_or_else(|| "unknown".to_string(), |c| c.to_string())
+        )
+    };
+
+    Ok(UninstallRunResult {
+        app_id: app.id.clone(),
+        launched_command: raw_cmd.to_string(),
+        exit_code,
+        succeeded,
+        message,
+    })
+}
+
+fn bounded_dir_size(path: &Path) -> u64 {
+    if path.is_file() {
+        return fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    }
+    let mut total = 0u64;
+    let mut visited = 0usize;
+    let mut stack = vec![(path.to_path_buf(), 0usize)];
+
+    while let Some((dir, depth)) = stack.pop() {
+        if visited >= MAX_DIR_WALK_ENTRIES || depth > MAX_DIR_WALK_DEPTH {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited >= MAX_DIR_WALK_ENTRIES {
+                break;
+            }
+            let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push((entry.path(), depth + 1));
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// Scans standard Windows user/program directories and Software registry hives for leftovers,
+/// filtering every candidate through Layer 1 safety blocklists.
+pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> {
+    let mut items = Vec::new();
+    let mut seen_paths = HashSet::new();
+    let mut skipped_blocked_count = 0usize;
+
+    // 1. High-confidence check: previous InstallLocation directory.
+    if let Some(install_loc) = app
+        .install_location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let loc_path = PathBuf::from(install_loc);
+        if loc_path.exists() {
+            if is_blocked_fs_path(install_loc) {
+                skipped_blocked_count += 1;
+            } else {
+                let norm = normalize_windows_path(install_loc);
+                if seen_paths.insert(norm) {
+                    let kind = if loc_path.is_dir() {
+                        LeftoverKind::Directory
+                    } else {
+                        LeftoverKind::File
+                    };
+                    items.push(LeftoverItem {
+                        id: Uuid::new_v4().to_string(),
+                        kind,
+                        path: loc_path.display().to_string(),
+                        confidence: LeftoverConfidence::High,
+                        reason: "Exact previous InstallLocation directory".to_string(),
+                        size_bytes: bounded_dir_size(&loc_path),
+                    });
+                }
+            }
+        }
+    }
+
+    let tokens = extract_search_tokens(&app.display_name, app.publisher.as_deref());
+    if !tokens.is_empty() {
+        // 2. Scan %AppData%, %LocalAppData%, %ProgramData%, Program Files, Program Files (x86).
+        let roots: Vec<(&str, PathBuf)> = [
+            ("%AppData%", env::var_os("APPDATA")),
+            ("%LocalAppData%", env::var_os("LOCALAPPDATA")),
+            ("%ProgramData%", env::var_os("PROGRAMDATA")),
+            ("Program Files", env::var_os("ProgramFiles")),
+            ("Program Files (x86)", env::var_os("ProgramFiles(x86)")),
+        ]
+        .into_iter()
+        .filter_map(|(label, val)| val.map(|v| (label, PathBuf::from(v))))
+        .collect();
+
+        for (root_label, root_dir) in roots {
+            let Ok(entries) = fs::read_dir(&root_dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Some(match_reason) = matches_candidate_name(&name, &tokens) else {
+                    continue;
+                };
+                let full_path = entry.path();
+                let full_str = full_path.display().to_string();
+                if is_blocked_fs_path(&full_str) {
+                    skipped_blocked_count += 1;
+                    continue;
+                }
+                let norm = normalize_windows_path(&full_str);
+                if !seen_paths.insert(norm) {
+                    continue;
+                }
+
+                let kind = if full_path.is_dir() {
+                    LeftoverKind::Directory
+                } else {
+                    LeftoverKind::File
+                };
+                items.push(LeftoverItem {
+                    id: Uuid::new_v4().to_string(),
+                    kind,
+                    path: full_str,
+                    confidence: LeftoverConfidence::Medium,
+                    reason: format!("{match_reason} in {root_label}"),
+                    size_bytes: bounded_dir_size(&full_path),
+                });
+            }
+        }
+
+        // 3. Scan HKCU\Software, HKLM\SOFTWARE, HKLM\SOFTWARE\WOW6432Node.
+        let reg_roots: &[(HKEY, &str, &str)] = &[
+            (HKEY_CURRENT_USER, "Software", "HKCU\\Software"),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE", "HKLM\\SOFTWARE"),
+            (
+                HKEY_LOCAL_MACHINE,
+                "SOFTWARE\\WOW6432Node",
+                "HKLM\\SOFTWARE\\WOW6432Node",
+            ),
+        ];
+
+        let mut seen_reg = HashSet::new();
+        for &(root, subpath, display_prefix) in reg_roots {
+            let Some(handle) = open_subkey(root, subpath, (KEY_READ | KEY_ENUMERATE_SUB_KEYS).0)
+            else {
+                continue;
+            };
+            for subkey_name in enum_subkey_names(handle.0) {
+                let Some(match_reason) = matches_candidate_name(&subkey_name, &tokens) else {
+                    continue;
+                };
+                let full_key = format!("{display_prefix}\\{subkey_name}");
+                if is_blocked_registry_key(&full_key) {
+                    skipped_blocked_count += 1;
+                    continue;
+                }
+                let norm_key = normalize_registry_key(&full_key);
+                if !seen_reg.insert(norm_key) {
+                    continue;
+                }
+                items.push(LeftoverItem {
+                    id: Uuid::new_v4().to_string(),
+                    kind: LeftoverKind::RegistryKey,
+                    path: full_key,
+                    confidence: LeftoverConfidence::Medium,
+                    reason: format!("{match_reason} in Windows Registry"),
+                    size_bytes: 0,
+                });
+            }
+        }
+    }
+
+    items.sort_by(|a, b| {
+        a.confidence
+            .cmp(&b.confidence)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    let total_reclaimable_bytes = items
+        .iter()
+        .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+
+    Ok(LeftoverScanResult {
+        app_id: app.id.clone(),
+        app_name: app.display_name.clone(),
+        items,
+        skipped_blocked_count,
+        total_reclaimable_bytes,
+    })
+}
+
+fn export_registry_backup(
+    key_path: &str,
+    backup_dir: &Path,
+    index: usize,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(backup_dir)
+        .map_err(|err| format!("failed to create registry backup directory: {err}"))?;
+    let slug: String = key_path
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .take(48)
+        .collect();
+    let out_file = backup_dir.join(format!("{index:02}-{slug}.reg"));
+
+    let output = Command::new("reg.exe")
+        .args(["export", key_path, &out_file.display().to_string(), "/y"])
+        .output()
+        .map_err(|err| format!("failed to run reg.exe export: {err}"))?;
+
+    if !output.status.success() || !out_file.exists() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(format!(
+            "reg.exe export failed for {key_path}: {}",
+            if stderr.is_empty() {
+                "unknown error"
+            } else {
+                &stderr
+            }
+        ));
+    }
+
+    Ok(out_file)
+}
+
+fn delete_registry_key_tree(key_path: &str) -> Result<(), String> {
+    let norm = normalize_registry_key(key_path);
+    let (root, subpath) = if let Some(rest) = norm.strip_prefix("HKCU\\") {
+        (HKEY_CURRENT_USER, rest)
+    } else if let Some(rest) = norm.strip_prefix("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, rest)
+    } else {
+        return Err(format!(
+            "refusing to delete unsupported registry hive: {key_path}"
+        ));
+    };
+
+    let (parent_path, child_name) = subpath
+        .rsplit_once('\\')
+        .ok_or_else(|| format!("refusing to delete top-level registry branch: {key_path}"))?;
+
+    let parent_handle = open_subkey(root, parent_path, KEY_WRITE.0).ok_or_else(|| {
+        format!("could not open parent key for write (may require Admin): {parent_path}")
+    })?;
+
+    let wide_child = to_wide_null(child_name);
+    // SAFETY: `parent_handle.0` is an open HKEY with KEY_WRITE access and `wide_child` is NUL-terminated.
+    let status = unsafe { RegDeleteTreeW(parent_handle.0, PCWSTR(wide_child.as_ptr())) };
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(format!(
+            "RegDeleteTreeW failed for {key_path}: code {}",
+            status.0
+        ))
+    }
+}
+
+fn try_create_system_restore_point(app_name: &str) -> (bool, String) {
+    let safe_name: String = app_name
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == ' ' || *ch == '-' || *ch == '_')
+        .take(48)
+        .collect();
+    let description = format!("Kestrel before cleaning {}", safe_name.trim());
+    let ps_cmd = format!(
+        "Checkpoint-Computer -Description '{description}' -RestorePointType 'APPLICATION_UNINSTALL'"
+    );
+
+    match Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps_cmd])
+        .output()
+    {
+        Ok(out) if out.status.success() => (
+            true,
+            format!("System Restore Point created: \"{description}\"."),
+        ),
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            debug!(stderr = %stderr, "Checkpoint-Computer did not create restore point");
+            (
+                false,
+                "System Restore Point skipped (requires Administrator privileges or System Protection enabled)."
+                    .to_string(),
+            )
+        }
+        Err(err) => (
+            false,
+            format!("Could not invoke PowerShell for System Restore Point: {err}"),
+        ),
+    }
+}
+
+/// Executes 3-layer safe cleanup strictly on the user's confirmed selection:
+/// Layer 1: Hardcoded Blocklist validation on every path/key.
+/// Layer 2: Automatic `.reg` backup export + optional System Restore Point.
+/// Layer 3: Soft-delete files/folders to the Windows Recycle Bin (`trash::delete`).
+pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String> {
+    info!(
+        app_id = %request.app_id,
+        app_name = %request.app_name,
+        selected_count = request.selected_items.len(),
+        "starting 3-layer safe leftover cleanup"
+    );
+    let mut backup_reg_files = Vec::new();
+    let mut trashed_files = Vec::new();
+    let mut deleted_registry_keys = Vec::new();
+    let mut blocked_items = Vec::new();
+    let mut failed_items = Vec::new();
+
+    if request.selected_items.is_empty() {
+        return Ok(CleanupReport {
+            backup_reg_files,
+            restore_point_created: false,
+            restore_point_note: "No items selected.".to_string(),
+            trashed_files,
+            deleted_registry_keys,
+            blocked_items,
+            failed_items,
+        });
+    }
+
+    // Layer 2a: System Restore Point (best-effort when requested).
+    let (restore_point_created, restore_point_note) = if request.create_restore_point {
+        try_create_system_restore_point(&request.app_name)
+    } else {
+        (
+            false,
+            "System Restore Point creation disabled by user.".to_string(),
+        )
+    };
+
+    let backup_dir = create_backup_directory_path(&request.app_name);
+    let mut reg_export_idx = 1usize;
+
+    for item in &request.selected_items {
+        match item.kind {
+            LeftoverKind::File | LeftoverKind::Directory => {
+                // Layer 1 defense-in-depth blocklist check.
+                if is_blocked_fs_path(&item.path) {
+                    warn!(path = %item.path, "blocked deletion of protected system path");
+                    blocked_items.push(item.path.clone());
+                    continue;
+                }
+
+                // Layer 3 soft delete -> Recycle Bin.
+                let target = Path::new(&item.path);
+                if !target.exists() {
+                    continue;
+                }
+                match trash::delete(target) {
+                    Ok(()) => {
+                        info!(path = %item.path, "moved leftover path to Recycle Bin");
+                        trashed_files.push(item.path.clone());
+                    }
+                    Err(err) => {
+                        failed_items.push(CleanupFailure {
+                            path: item.path.clone(),
+                            error: format!("Recycle Bin move failed: {err}"),
+                        });
+                    }
+                }
+            }
+            LeftoverKind::RegistryKey => {
+                // Layer 1 defense-in-depth blocklist check.
+                if is_blocked_registry_key(&item.path) {
+                    warn!(key = %item.path, "blocked deletion of protected registry key");
+                    blocked_items.push(item.path.clone());
+                    continue;
+                }
+
+                // Layer 2b mandatory `.reg` backup before touching Registry.
+                match export_registry_backup(&item.path, &backup_dir, reg_export_idx) {
+                    Ok(backup_path) => {
+                        reg_export_idx += 1;
+                        backup_reg_files.push(backup_path.display().to_string());
+                    }
+                    Err(err) => {
+                        failed_items.push(CleanupFailure {
+                            path: item.path.clone(),
+                            error: format!("Backup failed; key preserved ({err})"),
+                        });
+                        continue;
+                    }
+                }
+
+                match delete_registry_key_tree(&item.path) {
+                    Ok(()) => {
+                        info!(key = %item.path, "removed backed-up leftover registry key");
+                        deleted_registry_keys.push(item.path.clone());
+                    }
+                    Err(err) => {
+                        failed_items.push(CleanupFailure {
+                            path: item.path.clone(),
+                            error: err,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(CleanupReport {
+        backup_reg_files,
+        restore_point_created,
+        restore_point_note,
+        trashed_files,
+        deleted_registry_keys,
+        blocked_items,
+        failed_items,
+    })
+}

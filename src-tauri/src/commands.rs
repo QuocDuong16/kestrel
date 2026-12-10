@@ -5,7 +5,10 @@ use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot,
 };
 use crate::state::{AppState, IslandMode};
-use crate::{dashboard, island, platform};
+use crate::uninstaller::{
+    CleanupReport, CleanupRequest, InstalledApp, LeftoverScanResult, UninstallRunResult,
+};
+use crate::{dashboard, island, platform, uninstaller};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,4 +96,32 @@ pub fn open_download_folder(
     id: Option<String>,
 ) -> Result<(), String> {
     manager.open_download_folder(id.as_deref())
+}
+
+#[tauri::command]
+pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
+    tokio::task::spawn_blocking(uninstaller::list_installed_apps)
+        .await
+        .map_err(|err| format!("installed app scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn run_native_uninstaller(app: InstalledApp) -> Result<UninstallRunResult, String> {
+    tokio::task::spawn_blocking(move || uninstaller::run_native_uninstaller(&app))
+        .await
+        .map_err(|err| format!("native uninstaller task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn scan_app_leftovers(app: InstalledApp) -> Result<LeftoverScanResult, String> {
+    tokio::task::spawn_blocking(move || uninstaller::scan_leftovers(&app))
+        .await
+        .map_err(|err| format!("leftover scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn execute_leftover_cleanup(request: CleanupRequest) -> Result<CleanupReport, String> {
+    tokio::task::spawn_blocking(move || uninstaller::execute_cleanup(request))
+        .await
+        .map_err(|err| format!("leftover cleanup task failed: {err}"))?
 }

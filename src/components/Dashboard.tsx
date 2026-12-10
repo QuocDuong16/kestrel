@@ -10,8 +10,6 @@ import {
   Pause,
   Play,
   PlugZap,
-  Search,
-  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -36,6 +34,7 @@ import {
   type SystemStatus,
 } from "../lib/tauri";
 import { KestrelMark } from "./KestrelMark";
+import { UninstallerView } from "./UninstallerView";
 
 interface DashboardProps {
   initialTab: DashboardTab;
@@ -56,7 +55,6 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<"token" | "pairing" | null>(null);
-  const [searchDraft, setSearchDraft] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -598,62 +596,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
             )}
           </section>
         ) : (
-          <section
-            aria-labelledby="uninstaller-heading"
-            className="mx-auto flex w-full max-w-4xl flex-1 flex-col"
-          >
-            <header className="mb-6">
-              <h2
-                id="uninstaller-heading"
-                className="text-xl font-semibold tracking-tight text-zinc-50"
-              >
-                Deep Uninstaller
-              </h2>
-              <p className="mt-1 text-sm text-zinc-400">
-                Inspect installed Windows applications and review leftover
-                directories and registry entries before confirming removal.
-              </p>
-            </header>
-
-            <div className="mb-5 flex items-start gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] px-4 py-3 text-xs leading-relaxed text-emerald-100/90">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <p>
-                Protected paths (
-                <code className="text-emerald-200">C:\Windows</code>,{" "}
-                <code className="text-emerald-200">System32</code>,{" "}
-                <code className="text-emerald-200">WinSxS</code>, shared{" "}
-                <code className="text-emerald-200">Common Files</code>) and core
-                Microsoft registry hives are hard-blocked. Nothing is ever
-                deleted without explicit confirmation.
-              </p>
-            </div>
-
-            <div className="mb-6 flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#12161e] px-3 py-2">
-              <Search className="h-4 w-4 shrink-0 text-zinc-500" />
-              <input
-                type="search"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                placeholder="Filter installed applications..."
-                aria-label="Filter installed applications"
-                className="min-w-0 flex-1 bg-transparent py-1 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.09] bg-[#10131a]/60 px-6 py-12 text-center">
-              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-400/12 text-sky-300">
-                <PackageX className="h-5 w-5" />
-              </div>
-              <h3 className="text-sm font-semibold text-zinc-100">
-                Application index ready for Phase 3
-              </h3>
-              <p className="mt-1 max-w-md text-xs leading-relaxed text-zinc-400">
-                Installed Windows software, restore-point creation, and
-                post-uninstall leftover inspection will populate this list once
-                the Phase 3 scanner is enabled.
-              </p>
-            </div>
-          </section>
+          <UninstallerView />
         )}
       </main>
     </div>
