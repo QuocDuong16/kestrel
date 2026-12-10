@@ -43,6 +43,7 @@ import {
   type UpdateProgressEvent,
   type WhatsNewNotice,
 } from "../lib/tauri";
+import { useTheme } from "../lib/theme";
 import { DownloadOptionsModal } from "./DownloadOptionsModal";
 import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
@@ -56,6 +57,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ initialTab }: DashboardProps) {
+  const { theme, setTheme, toggleTheme, syncFromSettings } = useTheme();
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [bridge, setBridge] = useState<BridgeInfo | null>(null);
@@ -82,6 +84,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
     void getSystemStatus().then((next) => {
       if (mounted) {
         setStatus(next);
+        if (next.platform !== "browser-preview") {
+          syncFromSettings(next.theme);
+        }
       }
     });
     void getBridgeInfo().then((next) => {
@@ -181,7 +186,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
       if (unlistenUpdateAvail) unlistenUpdateAvail();
       if (unlistenUpdateProg) unlistenUpdateProg();
     };
-  }, []);
+  }, [syncFromSettings]);
 
   const handleAddDownload = useCallback(
     async (url: string, filename?: string) => {
@@ -396,10 +401,12 @@ export function Dashboard({ initialTab }: DashboardProps) {
   );
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#141416] text-zinc-100">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink transition-colors">
       <TitleBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         status={status}
         bridge={bridge}
         downloads={downloads}
@@ -420,15 +427,15 @@ export function Dashboard({ initialTab }: DashboardProps) {
           {whatsNew && !updateInfo?.available && (
             <div
               data-testid="whats-new-banner"
-              className="mx-auto mb-5 w-full max-w-5xl rounded-lg border border-[#2c2c33] bg-[#1a1a1e] px-4 py-3"
+              className="mx-auto mb-5 w-full max-w-5xl rounded-xl border border-border-subtle bg-panel px-4 py-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-ready-dot" />
                     <span>Updated to Kestrel v{whatsNew.version}</span>
                     {whatsNew.date && (
-                      <span className="text-xs font-normal text-zinc-500 tabular-nums">
+                      <span className="text-xs font-normal text-ink-muted tabular-nums">
                         {whatsNew.date}
                       </span>
                     )}
@@ -439,7 +446,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
                       defaultExpanded
                     />
                   ) : (
-                    <p className="mt-1 text-xs text-zinc-400">
+                    <p className="mt-1 text-xs text-ink-secondary">
                       Kestrel has been updated to v{whatsNew.version}.
                     </p>
                   )}
@@ -448,7 +455,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
                   type="button"
                   onClick={() => void handleDismissWhatsNew()}
                   aria-label="Dismiss What's New notice"
-                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-[#27272e] hover:text-zinc-200"
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -459,17 +466,17 @@ export function Dashboard({ initialTab }: DashboardProps) {
           {updateInfo?.available && (
             <div
               data-testid="update-banner"
-              className="mx-auto mb-5 w-full max-w-5xl rounded-lg border border-[#2563eb]/45 bg-[#1a1a1e] px-4 py-3"
+              className="mx-auto mb-5 w-full max-w-5xl rounded-xl border border-sky-accent bg-panel px-4 py-3"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#3b82f6]" />
+                  <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sunset-accent" />
                     <span>
                       Update Available: Kestrel v{updateInfo.latestVersion}
                     </span>
                     {updateInfo.date && (
-                      <span className="text-xs font-normal text-zinc-500 tabular-nums">
+                      <span className="text-xs font-normal text-ink-muted tabular-nums">
                         {updateInfo.date}
                       </span>
                     )}
@@ -483,7 +490,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
                   type="button"
                   onClick={() => void handleInstallUpdate()}
                   disabled={installingUpdate}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[#2563eb] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3b82f6] disabled:opacity-60"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-60"
                 >
                   {installingUpdate && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -496,15 +503,15 @@ export function Dashboard({ initialTab }: DashboardProps) {
 
               {installingUpdate && updateProgress && (
                 <div className="mt-3">
-                  <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
+                  <div className="mb-1 flex items-center justify-between text-[11px] text-ink-secondary tabular-nums">
                     <span>{updateProgress.message}</span>
                     {updateProgress.percent !== null && (
                       <span>{Math.round(updateProgress.percent)}%</span>
                     )}
                   </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-[#27272e]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-track">
                     <div
-                      className="h-full rounded-full bg-[#3b82f6] transition-[width] duration-200"
+                      className="h-full rounded-full bg-sky-accent transition-[width] duration-200"
                       style={{
                         width: `${Math.max(4, Math.min(100, updateProgress.percent ?? 15))}%`,
                       }}
@@ -537,6 +544,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
             <UninstallerView />
           ) : (
             <SettingsView
+              theme={theme}
+              onSelectTheme={setTheme}
               status={status}
               bridge={bridge}
               ffmpeg={ffmpeg}

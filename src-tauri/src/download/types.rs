@@ -86,6 +86,46 @@ pub struct DownloadPrefill {
     pub url_source: Option<String>,
 }
 
+/// Incoming download intercept request sent by the Chrome Extension or Island drop/paste.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterceptDownloadRequest {
+    pub url: String,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub file_size_bytes: Option<u64>,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub referer: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+/// Sanitized pending download intercept awaiting user confirmation inside the Dynamic Island.
+/// Sensitive headers (`cookies`, `user_agent`, `referer`) remain server-side in Rust until confirmed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingIntercept {
+    pub id: String,
+    pub url: String,
+    pub filename: String,
+    pub host: String,
+    pub file_size_bytes: Option<u64>,
+    pub engine: DownloadEngine,
+    pub save_dir: String,
+    pub source: String,
+    #[serde(skip_serializing)]
+    pub cookies: Option<String>,
+    #[serde(skip_serializing)]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing)]
+    pub referer: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsSnapshot {

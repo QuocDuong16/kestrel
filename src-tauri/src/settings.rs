@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
+pub const DEFAULT_THEME: &str = "light";
+
+pub fn normalize_theme(raw: &str) -> &'static str {
+    if raw.eq_ignore_ascii_case("dark") {
+        "dark"
+    } else {
+        "light"
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,10 +37,16 @@ pub struct AppSettings {
     pub last_seen_version: Option<String>,
     #[serde(default)]
     pub pending_release_notes: Option<PendingReleaseNotes>,
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn default_shortcut() -> String {
     DEFAULT_GLOBAL_SHORTCUT.to_string()
+}
+
+fn default_theme() -> String {
+    DEFAULT_THEME.to_string()
 }
 
 impl Default for AppSettings {
@@ -42,6 +57,7 @@ impl Default for AppSettings {
             global_shortcut: default_shortcut(),
             last_seen_version: None,
             pending_release_notes: None,
+            theme: default_theme(),
         }
     }
 }
@@ -126,7 +142,9 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{AppSettings, DEFAULT_GLOBAL_SHORTCUT, SettingsStore};
+    use super::{
+        AppSettings, DEFAULT_GLOBAL_SHORTCUT, DEFAULT_THEME, SettingsStore, normalize_theme,
+    };
 
     #[test]
     fn persists_and_reloads_app_settings() {
@@ -136,15 +154,19 @@ mod tests {
         let store = SettingsStore::load_at(file.clone());
         assert_eq!(store.get(), AppSettings::default());
         assert_eq!(store.get().global_shortcut, DEFAULT_GLOBAL_SHORTCUT);
+        assert_eq!(store.get().theme, DEFAULT_THEME);
         assert!(!store.get().auto_hide_when_idle);
 
         let updated = store
             .update(|s| {
                 s.auto_hide_when_idle = true;
                 s.default_download_dir = Some("/tmp/kestrel-dl".to_string());
+                s.theme = normalize_theme("DARK").to_string();
             })
             .unwrap_or_else(|_| unreachable!());
         assert!(updated.auto_hide_when_idle);
+        assert_eq!(updated.theme, "dark");
+        assert_eq!(normalize_theme("anything-else"), "light");
 
         let reloaded = SettingsStore::load_at(file);
         assert_eq!(reloaded.get(), updated);

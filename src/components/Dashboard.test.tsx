@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dashboard } from "./Dashboard";
@@ -7,6 +7,8 @@ import * as tauriBridge from "../lib/tauri";
 describe("Dashboard", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.removeItem("kestrel:theme");
+    delete document.documentElement.dataset.theme;
   });
 
   it("opens on the requested tab and switches between Downloads and Uninstaller", async () => {
@@ -359,5 +361,38 @@ describe("Dashboard", () => {
         }),
       );
     });
+  });
+
+  it("toggles between Twilight Light and Midnight Dark from TitleBar and Settings", async () => {
+    const themeSpy = vi
+      .spyOn(tauriBridge, "setAppTheme")
+      .mockResolvedValue({
+        autoHideWhenIdle: false,
+        defaultDownloadDir: null,
+        globalShortcut: "Alt+K",
+        theme: "dark",
+      });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Switch to Midnight Dark theme/i,
+      }),
+    );
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(themeSpy).toHaveBeenCalledWith("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const themeGroup = screen.getByRole("group", { name: "Theme mode" });
+    fireEvent.click(
+      within(themeGroup).getByRole("button", { name: /Twilight Light/i }),
+    );
+
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(themeSpy).toHaveBeenCalledWith("light");
   });
 });

@@ -9,4 +9,7 @@ pub mod ytdlp;
 
 pub use ffmpeg::{FfmpegStatus, current_ffmpeg_status, install_ffmpeg_on_demand};
 pub use manager::{DOWNLOADS_PROGRESS_EVENT, DownloadManager};
-pub use types::{AddDownloadRequest, BridgeInfo, DownloadItem, DownloadPrefill, DownloadsSnapshot};
+pub use types::{
+    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadPrefill, DownloadsSnapshot,
+    InterceptDownloadRequest, PendingIntercept,
+};

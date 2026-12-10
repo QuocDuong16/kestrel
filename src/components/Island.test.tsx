@@ -205,9 +205,23 @@ describe("Island", () => {
     );
   });
 
-  it("queues a download immediately when a URL is dropped onto the Dynamic Island", async () => {
+  it("stages an IDM-style Quick Download Card on Dynamic Island when a URL is dropped and starts on confirm", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
-    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+    const stageSpy = vi
+      .spyOn(tauriBridge, "stageDownloadIntercept")
+      .mockResolvedValue({
+        id: "icpt-drop-1",
+        url: "https://example.com/release.zip",
+        filename: "release.zip",
+        host: "example.com",
+        fileSizeBytes: 52 * 1024 * 1024,
+        engine: "aria2",
+        saveDir: "C:\\Users\\niand\\Downloads",
+        source: "drop",
+      });
+    const confirmSpy = vi
+      .spyOn(tauriBridge, "confirmInterceptDownload")
+      .mockResolvedValue(null);
 
     render(<Island />);
 
@@ -220,12 +234,50 @@ describe("Island", () => {
     });
 
     await waitFor(() => {
-      expect(addSpy).toHaveBeenCalledWith({
+      expect(stageSpy).toHaveBeenCalledWith({
         url: "https://example.com/release.zip",
+        source: "drop",
       });
     });
-    expect(await screen.findByTestId("island-toast")).toHaveTextContent(
-      /Queued:/i,
-    );
+
+    const card = await screen.findByTestId("island-intercept-card");
+    expect(card).toHaveTextContent("release.zip");
+    expect(card).toHaveTextContent("Downloads");
+
+    fireEvent.click(screen.getByRole("button", { name: /start download/i }));
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalledWith("icpt-drop-1", undefined);
+    });
+  });
+
+  it("shows inline video quality presets inside Dynamic Island for intercepted video links", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getPendingIntercepts").mockResolvedValue([
+      {
+        id: "icpt-yt-1",
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        filename: "Mark Rober Lightning Steak.mp4",
+        host: "www.youtube.com",
+        fileSizeBytes: null,
+        engine: "ytdlp",
+        saveDir: "C:\\Users\\niand\\Downloads",
+        source: "Chrome",
+      },
+    ]);
+    const confirmSpy = vi
+      .spyOn(tauriBridge, "confirmInterceptDownload")
+      .mockResolvedValue(null);
+
+    render(<Island />);
+
+    const card = await screen.findByTestId("island-intercept-card");
+    expect(card).toHaveTextContent("Mark Rober Lightning Steak.mp4");
+
+    fireEvent.click(screen.getByRole("button", { name: "1080p" }));
+    fireEvent.click(screen.getByRole("button", { name: /start download/i }));
+
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalledWith("icpt-yt-1", "1080p");
+    });
   });
 });

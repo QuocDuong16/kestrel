@@ -1,13 +1,16 @@
-import { FolderOpen, Loader2 } from "lucide-react";
+import { FolderOpen, Loader2, Moon, Sun } from "lucide-react";
 
 import type {
   BridgeInfo,
   FfmpegStatus,
+  KestrelTheme,
   SystemStatus,
   UpdateCheckResult,
 } from "../lib/tauri";
 
 interface SettingsViewProps {
+  theme: KestrelTheme;
+  onSelectTheme: (theme: KestrelTheme) => void;
   status: SystemStatus | null;
   bridge: BridgeInfo | null;
   ffmpeg: FfmpegStatus | null;
@@ -30,10 +33,10 @@ interface SwitchRowProps {
 
 function SwitchRow({ title, description, checked, onChange }: SwitchRowProps) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-[#1e1e23]">
+    <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-row-hover">
       <div className="min-w-0">
-        <div className="text-[13px] font-medium text-zinc-100">{title}</div>
-        <div className="mt-0.5 text-xs text-zinc-500">{description}</div>
+        <div className="text-[13px] font-medium text-ink">{title}</div>
+        <div className="mt-0.5 text-xs text-ink-muted">{description}</div>
       </div>
       <span className="relative inline-flex h-5 w-9 shrink-0 items-center">
         <input
@@ -42,17 +45,19 @@ function SwitchRow({ title, description, checked, onChange }: SwitchRowProps) {
           onChange={onChange}
           className="peer sr-only"
         />
-        <span className="h-5 w-9 rounded-full bg-[#2e2e36] transition-colors peer-checked:bg-[#2563eb] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#3b82f6]" />
-        <span className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
+        <span className="h-5 w-9 rounded-full bg-track transition-colors peer-checked:bg-sky-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-accent" />
+        <span className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-panel shadow-xs transition-transform peer-checked:translate-x-4" />
       </span>
     </label>
   );
 }
 
 const ACTION_BTN_CLASS =
-  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[#2e2e35] bg-[#222227] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white disabled:opacity-50";
+  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50";
 
 export function SettingsView({
+  theme,
+  onSelectTheme,
   status,
   bridge,
   ffmpeg,
@@ -70,21 +75,105 @@ export function SettingsView({
       aria-labelledby="settings-heading"
       className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5"
     >
-      <header className="border-b border-[#25252a] pb-4">
+      <header className="border-b border-border-subtle pb-4">
         <h2
           id="settings-heading"
-          className="text-base font-semibold tracking-tight text-zinc-100"
+          className="text-base font-semibold tracking-tight text-ink"
         >
           Settings
         </h2>
-        <p className="mt-1 text-xs text-zinc-500">
-          Desktop startup behavior, Dynamic Island preferences, storage, and
-          signed updates.
+        <p className="mt-1 text-xs text-ink-muted">
+          Appearance, desktop startup behavior, Dynamic Island preferences,
+          storage, and signed updates.
         </p>
       </header>
 
+      {/* Appearance / Dual Theme */}
+      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[13px] font-medium text-ink">Appearance</div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              Switch between Twilight Light and Midnight Dark built around Sky
+              Blue, Lavender, and Sunset Peach.
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
+            <span className="h-3.5 w-3.5 rounded-full bg-[#8DB9F0] ring-1 ring-black/10" />
+            <span className="h-3.5 w-3.5 rounded-full bg-[#E9E8F8] ring-1 ring-black/10" />
+            <span className="h-3.5 w-3.5 rounded-full bg-[#F5B69E] ring-1 ring-black/10" />
+          </div>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Theme mode"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+        >
+          <button
+            type="button"
+            aria-pressed={theme === "light"}
+            onClick={() => onSelectTheme("light")}
+            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+              theme === "light"
+                ? "border-sky-accent bg-sky-soft text-ink"
+                : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D8D6EE] bg-[#E9E8F8] text-[#2B2956]">
+                <Sun className="h-4 w-4" />
+              </span>
+              <span>
+                <span className="block text-xs font-semibold text-ink">
+                  Twilight Light
+                </span>
+                <span className="block text-[11px] text-ink-muted">
+                  Lavender canvas · Indigo ink
+                </span>
+              </span>
+            </span>
+            <span className="flex items-center gap-1" aria-hidden="true">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#E9E8F8] ring-1 ring-black/15" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#8DB9F0]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#F5B69E]" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={theme === "dark"}
+            onClick={() => onSelectTheme("dark")}
+            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+              theme === "dark"
+                ? "border-sky-accent bg-sky-soft text-ink"
+                : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2A2C40] bg-[#12131E] text-[#8DB9F0]">
+                <Moon className="h-4 w-4" />
+              </span>
+              <span>
+                <span className="block text-xs font-semibold text-ink">
+                  Midnight Dark
+                </span>
+                <span className="block text-[11px] text-ink-muted">
+                  Deep slate · Sky &amp; sunset
+                </span>
+              </span>
+            </span>
+            <span className="flex items-center gap-1" aria-hidden="true">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#12131E] ring-1 ring-white/20" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#8DB9F0]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#F5B69E]" />
+            </span>
+          </button>
+        </div>
+      </div>
+
       {/* Desktop & Dynamic Island */}
-      <div className="overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] divide-y divide-[#26262c]">
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
         <SwitchRow
           title="Launch at startup"
           description="Start Kestrel automatically in the System Tray when you sign in to Windows."
@@ -99,27 +188,27 @@ export function SettingsView({
         />
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
           <div>
-            <div className="text-[13px] font-medium text-zinc-100">
+            <div className="text-[13px] font-medium text-ink">
               Island global hotkey
             </div>
-            <div className="mt-0.5 text-xs text-zinc-500">
+            <div className="mt-0.5 text-xs text-ink-muted">
               Toggle the Dynamic Island from any desktop application.
             </div>
           </div>
-          <kbd className="rounded-md border border-[#2f2f37] bg-[#131316] px-2.5 py-1 font-mono text-xs text-zinc-200">
+          <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
             {status?.globalShortcut ?? "Alt+K"}
           </kbd>
         </div>
       </div>
 
       {/* Downloads & Media */}
-      <div className="overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] divide-y divide-[#26262c]">
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-zinc-100">
+            <div className="text-[13px] font-medium text-ink">
               Default download folder
             </div>
-            <div className="mt-0.5 truncate font-mono text-xs text-zinc-500">
+            <div className="mt-0.5 truncate font-mono text-xs text-ink-muted">
               {bridge?.defaultDownloadDir ?? "~/Downloads"}
             </div>
           </div>
@@ -128,25 +217,25 @@ export function SettingsView({
             onClick={() => void onPickDownloadFolder()}
             className={ACTION_BTN_CLASS}
           >
-            <FolderOpen className="h-3.5 w-3.5 text-zinc-400" />
+            <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
             <span>Change Folder</span>
           </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-zinc-100">
+            <div className="text-[13px] font-medium text-ink">
               FFmpeg binary (1080p/4K merging)
             </div>
-            <div className="mt-0.5 text-xs text-zinc-500">
+            <div className="mt-0.5 text-xs text-ink-muted">
               {ffmpeg?.installed
                 ? (ffmpeg.path ?? "FFmpeg ready for high-resolution video muxing.")
                 : "Optional static FFmpeg binary downloaded on demand into %LocalAppData%\\kestrel\\bin."}
             </div>
           </div>
           {ffmpeg?.installed ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
+              <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
               <span>Installed</span>
             </span>
           ) : (
@@ -174,13 +263,13 @@ export function SettingsView({
       </div>
 
       {/* Updates & Runtime */}
-      <div className="overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e]">
+      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel">
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div>
-            <div className="text-[13px] font-medium text-zinc-100">
-              Kestrel v{status?.appVersion ?? "0.1.1"}
+            <div className="text-[13px] font-medium text-ink">
+              Kestrel v{status?.appVersion ?? "0.1.5"}
             </div>
-            <div className="mt-0.5 text-xs text-zinc-500">
+            <div className="mt-0.5 text-xs text-ink-muted">
               {updateInfo?.message ??
                 `Running on ${status?.platform ?? "initializing"} · Closing Dashboard releases WebView2 RAM.`}
             </div>

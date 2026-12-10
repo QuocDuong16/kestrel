@@ -61,12 +61,12 @@ async function buildCookieHeader(targetUrl) {
   }
 }
 
-async function handoffToKestrel(settings, payload) {
+async function handoffToKestrel(settings, payload, endpoint = "/api/v1/intercept") {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), HANDOFF_TIMEOUT_MS);
   try {
     const res = await fetch(
-      `${settings.serverUrl.replace(/\/$/, "")}/api/v1/downloads`,
+      `${settings.serverUrl.replace(/\/$/, "")}${endpoint}`,
       {
         method: "POST",
         headers: {
@@ -154,13 +154,19 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
 
   const cookies = await buildCookieHeader(downloadUrl);
-  const result = await handoffToKestrel(settings, {
-    url: downloadUrl,
-    filename: extractBaseFilename(item.filename),
-    cookies,
-    referer: item.referrer || undefined,
-    userAgent: navigator.userAgent,
-  });
+  const result = await handoffToKestrel(
+    settings,
+    {
+      url: downloadUrl,
+      filename: extractBaseFilename(item.filename),
+      fileSizeBytes: fileSize > 0 ? fileSize : undefined,
+      cookies,
+      referer: item.referrer || undefined,
+      userAgent: navigator.userAgent,
+      source: "Chrome",
+    },
+    "/api/v1/intercept",
+  );
 
   // Only cancel Chrome's download after Kestrel confirms handoff.
   if (result.ok) {
@@ -191,12 +197,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
       const cookies = await buildCookieHeader(message.url);
-      const res = await handoffToKestrel(settings, {
-        url: message.url,
-        cookies,
-        referer: message.url,
-        userAgent: navigator.userAgent,
-      });
+      const res = await handoffToKestrel(
+        settings,
+        {
+          url: message.url,
+          cookies,
+          referer: message.url,
+          userAgent: navigator.userAgent,
+          source: "Chrome",
+        },
+        "/api/v1/intercept",
+      );
       sendResponse(res);
     })();
     return true;

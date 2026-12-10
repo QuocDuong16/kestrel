@@ -1,16 +1,77 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
-  --surface-canvas: #141416;
-  --surface-chrome: #1a1a1d;
-  --surface-panel: #1a1a1e;
-  --surface-recessed: #121215;
-  --surface-hover: #242429;
-  --border-subtle: #2a2a2f;
-  --border-strong: #36363d;
-  --accent-blue: #2563eb;
-  --accent-blue-bright: #3b82f6;
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-chrome: var(--surface-chrome);
+  --color-panel: var(--surface-panel);
+  --color-panel-alt: var(--surface-panel-alt);
+  --color-row: var(--surface-row);
+  --color-row-hover: var(--surface-row-hover);
+  --color-recessed: var(--surface-recessed);
+  --color-subtle: var(--surface-subtle);
+  --color-subtle-hover: var(--surface-subtle-hover);
+  --color-rail-active: var(--surface-rail-active);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-cta: var(--cta-bg);
+  --color-cta-hover: var(--cta-hover);
+  --color-cta-ink: var(--cta-ink);
+  --color-sky-accent: var(--accent-sky);
+  --color-sky-text: var(--accent-sky-text);
+  --color-sky-soft: var(--accent-sky-soft);
+  --color-sunset-accent: var(--accent-sunset);
+  --color-sunset-text: var(--accent-sunset-text);
+  --color-sunset-soft: var(--accent-sunset-soft);
+  --color-status-ready: var(--status-ready);
+  --color-status-ready-dot: var(--status-ready-dot);
+  --color-status-ready-soft: var(--status-ready-soft);
+  --color-status-error: var(--status-error);
+  --color-status-error-soft: var(--status-error-soft);
+  --color-status-error-border: var(--status-error-border);
+  --color-track: var(--track-bg);
+}
+
+/* Twilight Air (Light) — signature Soft Lavender (#E9E8F8), Sky Blue (#8DB9F0), Sunset Peach (#F5B69E) */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-canvas: #e9e8f8;
+  --surface-chrome: #f3f2fc;
+  --surface-panel: #ffffff;
+  --surface-panel-alt: #f7f6fd;
+  --surface-row: #ffffff;
+  --surface-row-hover: #f5f4fd;
+  --surface-recessed: #f0effa;
+  --surface-subtle: #f5f4fc;
+  --surface-subtle-hover: #eae8f9;
+  --surface-rail-active: #e4e3f6;
+  --border-subtle: #d8d6ee;
+  --border-strong: #c0bde0;
+  --ink-primary: #1e1d3a;
+  --ink-secondary: #4c4b6e;
+  --ink-muted: #626184;
+  --cta-bg: #2b2956;
+  --cta-hover: #38356e;
+  --cta-ink: #ffffff;
+  --accent-sky: #8db9f0;
+  --accent-sky-text: #2a5ea8;
+  --accent-sky-soft: rgba(141, 185, 240, 0.22);
+  --accent-sunset: #f5b69e;
+  --accent-sunset-text: #9e4a2b;
+  --accent-sunset-soft: rgba(245, 182, 158, 0.28);
+  --status-ready: #0d8a62;
+  --status-ready-dot: #10b981;
+  --status-ready-soft: rgba(16, 185, 129, 0.14);
+  --status-error: #c83244;
+  --status-error-soft: rgba(225, 29, 72, 0.08);
+  --status-error-border: rgba(225, 29, 72, 0.24);
+  --track-bg: #e2e0f3;
+  --scrollbar-thumb: #c9c6e6;
+  --scrollbar-hover: #afaad6;
+  --backdrop-scrim: rgba(24, 23, 46, 0.42);
   font-family:
     "Be Vietnam Pro",
     "Segoe UI Variable Text",
@@ -18,7 +79,47 @@
     system-ui,
     -apple-system,
     sans-serif;
-  caret-color: #3b82f6;
+  caret-color: #2a5ea8;
+}
+
+/* Midnight Twilight (Dark) — Deep Midnight Slate with Lavender ink (#E9E8F8), Sky Blue (#8DB9F0), Sunset Peach (#F5B69E) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-canvas: #12131e;
+  --surface-chrome: #171826;
+  --surface-panel: #1b1c2b;
+  --surface-panel-alt: #161724;
+  --surface-row: #151622;
+  --surface-row-hover: #1e2032;
+  --surface-recessed: #10111b;
+  --surface-subtle: #222437;
+  --surface-subtle-hover: #2b2d45;
+  --surface-rail-active: #22243a;
+  --border-subtle: #2a2c40;
+  --border-strong: #3b3e59;
+  --ink-primary: #e9e8f8;
+  --ink-secondary: #b0b0ce;
+  --ink-muted: #8283a4;
+  --cta-bg: #8db9f0;
+  --cta-hover: #a4c8f5;
+  --cta-ink: #11182b;
+  --accent-sky: #8db9f0;
+  --accent-sky-text: #8db9f0;
+  --accent-sky-soft: rgba(141, 185, 240, 0.16);
+  --accent-sunset: #f5b69e;
+  --accent-sunset-text: #f5b69e;
+  --accent-sunset-soft: rgba(245, 182, 158, 0.16);
+  --status-ready: #34d399;
+  --status-ready-dot: #34d399;
+  --status-ready-soft: rgba(52, 211, 153, 0.14);
+  --status-error: #fb7185;
+  --status-error-soft: rgba(244, 63, 94, 0.1);
+  --status-error-border: rgba(244, 63, 94, 0.28);
+  --track-bg: #26283c;
+  --scrollbar-thumb: #30334b;
+  --scrollbar-hover: #464a6c;
+  --backdrop-scrim: rgba(7, 8, 16, 0.68);
+  caret-color: #8db9f0;
 }
 
 html,
@@ -39,7 +140,7 @@ body.kestrel-island-window {
 
 body.kestrel-dashboard-window {
   background: var(--surface-canvas);
-  color: #f4f4f5;
+  color: var(--ink-primary);
   overflow: hidden;
 }
 
@@ -57,12 +158,12 @@ body.kestrel-dashboard-window {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #303036;
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a4a54;
+  background: var(--scrollbar-hover);
 }
 
 /* Dynamic Island GPU-composited audio spectrum & artwork motion */

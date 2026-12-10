@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
 use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager};
-use super::types::{AddDownloadRequest, MediaTabReport};
+use super::types::{AddDownloadRequest, InterceptDownloadRequest, MediaTabReport};
 
 #[derive(Debug, Deserialize)]
 struct WsQuery {
@@ -147,6 +147,26 @@ async fn add_download_handler(
     }
 }
 
+async fn intercept_download_handler(
+    State(manager): State<DownloadManager>,
+    headers: HeaderMap,
+    Json(payload): Json<InterceptDownloadRequest>,
+) -> Response {
+    let expected = manager.bridge_token();
+    if !is_authorized(&expected, &headers, None) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
+        )
+            .into_response();
+    }
+
+    match manager.stage_intercept(payload) {
+        Ok(intercept) => (StatusCode::ACCEPTED, Json(intercept)).into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
+    }
+}
+
 async fn media_tab_handler(
     State(manager): State<DownloadManager>,
     headers: HeaderMap,
@@ -228,6 +248,7 @@ pub fn build_router(manager: DownloadManager) -> Router {
             "/api/v1/downloads",
             get(list_downloads_handler).post(add_download_handler),
         )
+        .route("/api/v1/intercept", post(intercept_download_handler))
         .route("/api/v1/media-tab", post(media_tab_handler))
         .route("/ws", get(ws_handler))
         .layer(middleware::from_fn(cors_middleware))

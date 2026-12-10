@@ -31,7 +31,7 @@ function renderInline(text: string): ReactNode[] {
     const token = match[0];
     if (token.startsWith("**") && token.endsWith("**")) {
       parts.push(
-        <strong key={`b-${match.index}`} className="font-semibold text-zinc-100">
+        <strong key={`b-${match.index}`} className="font-semibold text-ink">
           {token.slice(2, -2)}
         </strong>,
       );
@@ -39,7 +39,7 @@ function renderInline(text: string): ReactNode[] {
       parts.push(
         <code
           key={`c-${match.index}`}
-          className="rounded bg-[#25252c] px-1 py-0.5 font-mono text-[11px] text-[#93c5fd]"
+          className="rounded bg-recessed px-1 py-0.5 font-mono text-[11px] text-sky-text"
         >
           {token.slice(1, -1)}
         </code>,
@@ -111,7 +111,7 @@ export function ReleaseNotesBlock({
   return (
     <div className="mt-2">
       <div
-        className={`space-y-1.5 text-xs leading-relaxed text-zinc-300 ${
+        className={`space-y-1.5 text-xs leading-relaxed text-ink-secondary ${
           expanded
             ? "max-h-60 overflow-y-auto pr-1"
             : canCollapse
@@ -124,7 +124,7 @@ export function ReleaseNotesBlock({
             return (
               <div
                 key={`h-${index}`}
-                className="pt-1 text-[11.5px] font-semibold tracking-wide text-zinc-100"
+                className="pt-1 text-[11.5px] font-semibold tracking-wide text-ink"
               >
                 {renderInline(block.text)}
               </div>
@@ -134,7 +134,7 @@ export function ReleaseNotesBlock({
             return (
               <ul
                 key={`ul-${index}`}
-                className="list-disc space-y-1 pl-4 text-zinc-300"
+                className="list-disc space-y-1 pl-4 text-ink-secondary"
               >
                 {block.items.map((item, itemIdx) => (
                   <li key={`li-${index}-${itemIdx}`}>{renderInline(item)}</li>
@@ -150,7 +150,7 @@ export function ReleaseNotesBlock({
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-200"
+          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-sky-text transition-colors hover:underline"
         >
           {expanded ? (
             <>

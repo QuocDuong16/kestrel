@@ -2,8 +2,10 @@ import {
   Copy,
   Loader2,
   Minus,
+  Moon,
   Settings,
   Square,
+  Sun,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -17,6 +19,7 @@ import {
   type BridgeInfo,
   type DashboardTab,
   type DownloadsSnapshot,
+  type KestrelTheme,
   type SystemStatus,
   type UpdateCheckResult,
 } from "../lib/tauri";
@@ -25,6 +28,8 @@ import { KestrelMark } from "./KestrelMark";
 interface TitleBarProps {
   activeTab: DashboardTab;
   onSelectTab: (tab: DashboardTab) => void;
+  theme: KestrelTheme;
+  onToggleTheme: () => void;
   status: SystemStatus | null;
   bridge: BridgeInfo | null;
   downloads: DownloadsSnapshot;
@@ -37,6 +42,8 @@ interface TitleBarProps {
 export function TitleBar({
   activeTab,
   onSelectTab,
+  theme,
+  onToggleTheme,
   status,
   bridge,
   downloads,
@@ -68,10 +75,12 @@ export function TitleBar({
     ? bridge.bridgeUrl.replace(/^https?:\/\//, "")
     : "127.0.0.1:47921";
 
+  const isDark = theme === "dark";
+
   return (
     <header
       data-tauri-drag-region
-      className="flex h-11 shrink-0 select-none items-center justify-between border-b border-[#2a2a2f] bg-[#1a1a1d] pl-3.5"
+      className="flex h-11 shrink-0 select-none items-center justify-between border-b border-border-subtle bg-chrome pl-3.5 transition-colors"
     >
       {/* Left: Brand + version + host platform */}
       <div
@@ -80,64 +89,67 @@ export function TitleBar({
       >
         <div
           data-tauri-drag-region
-          className="flex items-center gap-2 text-zinc-100"
+          className="flex items-center gap-2 text-ink"
         >
-          <KestrelMark className="h-4 w-4 text-[#3b82f6]" />
-          <h1 className="text-[13px] font-semibold tracking-tight text-zinc-100">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-soft text-sky-text">
+            <KestrelMark className="h-3.5 w-3.5" />
+          </span>
+          <h1 className="text-[13px] font-semibold tracking-tight text-ink">
             Kestrel
           </h1>
         </div>
 
-        <span aria-hidden="true" className="h-3.5 w-px bg-[#2e2e34]" />
+        <span aria-hidden="true" className="h-3.5 w-px bg-border-subtle" />
 
-        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-zinc-400 tabular-nums">
+        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-secondary tabular-nums">
           {updateInfo?.available && (
             <span
               data-testid="update-available-dot"
               title={`Update v${updateInfo.latestVersion} available`}
-              className="h-1.5 w-1.5 rounded-full bg-[#3b82f6]"
+              className="h-1.5 w-1.5 rounded-full bg-sunset-accent ring-2 ring-sunset-soft"
             />
           )}
-          <span>v{status?.appVersion ?? "0.1.1"}</span>
+          <span>v{status?.appVersion ?? "0.1.5"}</span>
         </span>
 
-        <span className="hidden text-[11px] text-zinc-500 sm:inline">
+        <span className="hidden text-[11px] text-ink-muted sm:inline">
           {status?.platform ?? "initializing"}
         </span>
       </div>
 
-      {/* Center/Right: Live engine status capsule + Update + Settings + Native window controls */}
+      {/* Center/Right: Live engine status capsule + Update + Theme + Settings + Native window controls */}
       <div className="flex h-full items-center gap-2">
-        {/* Requestly-style live listening status capsule */}
         <div
           title={
             downloads.aria2Ready
               ? `Local extension bridge active on ${bridgeAddress}`
               : "aria2c engine standing by"
           }
-          className="hidden h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md border border-[#2c2c32] bg-[#121215] px-2.5 text-[11.5px] md:flex"
+          className="hidden h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border border-border-subtle bg-recessed px-2.5 text-[11.5px] md:flex"
         >
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-zinc-300">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-ink-secondary">
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                downloads.aria2Ready ? "bg-emerald-400" : "bg-amber-400"
+                downloads.aria2Ready
+                  ? "bg-status-ready-dot"
+                  : "bg-sunset-accent"
               }`}
             />
-            <span className="hidden text-zinc-400 lg:inline">
+            <span className="hidden text-ink-muted lg:inline">
               Bridge listening at
             </span>
-            <span className="text-zinc-400 lg:hidden">Bridge</span>
-            <span className="font-mono text-[11px] text-zinc-200 tabular-nums">
+            <span className="text-ink-muted lg:hidden">Bridge</span>
+            <span className="font-mono text-[11px] text-ink tabular-nums">
               {bridgeAddress}
             </span>
           </span>
 
           <span
             aria-hidden="true"
-            className="h-3.5 w-px shrink-0 bg-[#2b2b31]"
+            className="h-3.5 w-px shrink-0 bg-border-subtle"
           />
 
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-zinc-300 tabular-nums">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-ink-secondary tabular-nums">
             <span>
               {downloads.activeCount > 0
                 ? formatSpeed(downloads.totalSpeedBytesPerSec)
@@ -145,7 +157,7 @@ export function TitleBar({
                   ? "aria2c ready"
                   : "standby"}
             </span>
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[11px] font-semibold text-emerald-400">
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-status-ready-soft px-1 font-mono text-[11px] font-semibold text-status-ready">
               {downloads.activeCount}
             </span>
           </span>
@@ -160,7 +172,7 @@ export function TitleBar({
               ? updateInfo.message
               : "Check GitHub Releases for a newer Kestrel version"
           }
-          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#2e2e35] bg-[#222227] px-2.5 text-[11.5px] font-medium text-zinc-200 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6] disabled:opacity-50"
+          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
         >
           {checkingUpdate ? (
             <>
@@ -174,16 +186,32 @@ export function TitleBar({
 
         <button
           type="button"
+          onClick={onToggleTheme}
+          aria-label={
+            isDark ? "Switch to Twilight Light theme" : "Switch to Midnight Dark theme"
+          }
+          title={isDark ? "Switch to Twilight Light" : "Switch to Midnight Dark"}
+          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
+        >
+          {isDark ? (
+            <Sun className="h-3.5 w-3.5 text-sunset-accent" />
+          ) : (
+            <Moon className="h-3.5 w-3.5 text-cta" />
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() =>
             onSelectTab(activeTab === "settings" ? "downloads" : "settings")
           }
           aria-label="Open Settings"
           aria-pressed={activeTab === "settings"}
           title="Settings"
-          className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6] ${
+          className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
             activeTab === "settings"
-              ? "bg-[#2563eb]/20 text-[#60a5fa]"
-              : "text-zinc-400 hover:bg-[#26262c] hover:text-zinc-100"
+              ? "bg-sky-soft text-sky-text"
+              : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
           }`}
         >
           <Settings className="h-3.5 w-3.5" />
@@ -191,7 +219,7 @@ export function TitleBar({
 
         {/* Frameless window controls (Windows 11 proportions) */}
         <div
-          className="ml-1 flex h-full items-center border-l border-[#2a2a2f]"
+          className="ml-1 flex h-full items-center border-l border-border-subtle"
           aria-label="Window controls"
         >
           <button
@@ -199,7 +227,7 @@ export function TitleBar({
             onClick={() => void minimizeCurrentWindow()}
             aria-label="Minimize window"
             title="Minimize"
-            className="flex h-full w-11 cursor-pointer items-center justify-center text-zinc-400 transition-colors hover:bg-[#28282f] hover:text-zinc-100"
+            className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -208,7 +236,7 @@ export function TitleBar({
             onClick={() => void handleToggleMaximize()}
             aria-label={maximized ? "Restore window" : "Maximize window"}
             title={maximized ? "Restore" : "Maximize"}
-            className="flex h-full w-11 cursor-pointer items-center justify-center text-zinc-400 transition-colors hover:bg-[#28282f] hover:text-zinc-100"
+            className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
           >
             {maximized ? (
               <Copy className="h-3 w-3 rotate-90" />
@@ -221,7 +249,7 @@ export function TitleBar({
             onClick={() => void closeCurrentWindow()}
             aria-label="Close window"
             title="Close (releases Dashboard RAM)"
-            className="flex h-full w-11 cursor-pointer items-center justify-center text-zinc-400 transition-colors hover:bg-[#e81123] hover:text-white"
+            className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-[#e81123] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>

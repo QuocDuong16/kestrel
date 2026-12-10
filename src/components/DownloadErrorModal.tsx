@@ -79,7 +79,8 @@ export function DownloadErrorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: "var(--backdrop-scrim)" }}
       onClick={onClose}
     >
       <div
@@ -87,19 +88,19 @@ export function DownloadErrorModal({
         aria-modal="true"
         aria-labelledby="download-error-modal-title"
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-lg border border-[#2f2f37] bg-[#1a1a1e] text-zinc-100"
+        className="w-full max-w-lg overflow-hidden rounded-xl border border-border-subtle bg-panel text-ink"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#27272d] px-4 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-status-error" />
             <h3
               id="download-error-modal-title"
-              className="truncate text-[13.5px] font-semibold text-zinc-100"
+              className="truncate text-[13.5px] font-semibold text-ink"
             >
               Download Failed
             </h3>
-            <span className="shrink-0 rounded border border-[#2d2d34] bg-[#202026] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
+            <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
               {item.engine === "aria2" ? "aria2c" : "yt-dlp"}
             </span>
           </div>
@@ -107,7 +108,7 @@ export function DownloadErrorModal({
             type="button"
             onClick={onClose}
             aria-label="Close error details"
-            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-[#27272e] hover:text-zinc-100"
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -116,50 +117,50 @@ export function DownloadErrorModal({
         {/* Body */}
         <div className="space-y-3.5 p-4 text-xs">
           <div>
-            <div className="mb-1 text-[11px] font-medium text-zinc-400">
+            <div className="mb-1 text-[11px] font-medium text-ink-secondary">
               File
             </div>
-            <div className="truncate font-medium text-zinc-100">
-              {item.filename}
-            </div>
+            <div className="truncate font-medium text-ink">{item.filename}</div>
           </div>
 
           <div>
-            <div className="mb-1 text-[11px] font-medium text-zinc-400">
+            <div className="mb-1 text-[11px] font-medium text-ink-secondary">
               Source URL
             </div>
-            <div className="max-h-16 overflow-y-auto break-all rounded-md border border-[#2a2a30] bg-[#121215] px-2.5 py-2 font-mono text-[11px] text-zinc-300 select-all">
+            <div className="max-h-16 overflow-y-auto break-all rounded-lg border border-border-subtle bg-recessed px-2.5 py-2 font-mono text-[11px] text-ink-secondary select-all">
               {item.url}
             </div>
           </div>
 
           <div>
-            <div className="mb-1 text-[11px] font-medium text-zinc-400">
+            <div className="mb-1 text-[11px] font-medium text-ink-secondary">
               Error Message
             </div>
-            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-rose-500/25 bg-[#121215] px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-rose-200 select-all">
+            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-status-error-border bg-status-error-soft px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-status-error select-all">
               {errorText}
             </pre>
           </div>
 
-          <p className="text-[11.5px] leading-relaxed text-zinc-400">{hint}</p>
+          <p className="text-[11.5px] leading-relaxed text-ink-secondary">
+            {hint}
+          </p>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-[#27272d] bg-[#16161a] px-4 py-3">
+        <div className="flex items-center justify-between gap-2 border-t border-border-subtle bg-panel-alt px-4 py-3">
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#2e2e35] bg-[#222227] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <Check className="h-3.5 w-3.5 text-status-ready" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                <Copy className="h-3.5 w-3.5 text-ink-secondary" />
                 <span>Copy Error</span>
               </>
             )}
@@ -169,7 +170,7 @@ export function DownloadErrorModal({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-8 cursor-pointer items-center rounded-md border border-[#2e2e35] bg-[#222227] px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
             >
               Close
             </button>
@@ -177,7 +178,7 @@ export function DownloadErrorModal({
               type="button"
               disabled={retrying}
               onClick={() => void handleRetry()}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#2563eb] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3b82f6] disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>{retrying ? "Retrying..." : "Retry Download"}</span>

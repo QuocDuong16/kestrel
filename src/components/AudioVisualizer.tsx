@@ -4,11 +4,11 @@ interface AudioVisualizerProps {
 }
 
 const BARS = [
-  { animClass: "kestrel-eq-1", gradient: "from-[#2563eb] via-[#3b82f6] to-[#60a5fa]" },
-  { animClass: "kestrel-eq-2", gradient: "from-[#2563eb] via-[#3b82f6] to-[#34d399]" },
-  { animClass: "kestrel-eq-3", gradient: "from-[#3b82f6] via-[#60a5fa] to-[#34d399]" },
-  { animClass: "kestrel-eq-4", gradient: "from-[#2563eb] via-[#3b82f6] to-[#34d399]" },
-  { animClass: "kestrel-eq-5", gradient: "from-[#2563eb] via-[#3b82f6] to-[#60a5fa]" },
+  { animClass: "kestrel-eq-1", gradient: "from-[#8DB9F0] via-[#B8D3F7] to-[#E9E8F8]" },
+  { animClass: "kestrel-eq-2", gradient: "from-[#8DB9F0] via-[#E9E8F8] to-[#F5B69E]" },
+  { animClass: "kestrel-eq-3", gradient: "from-[#A9CCF5] via-[#E9E8F8] to-[#F5B69E]" },
+  { animClass: "kestrel-eq-4", gradient: "from-[#8DB9F0] via-[#E9E8F8] to-[#F5B69E]" },
+  { animClass: "kestrel-eq-5", gradient: "from-[#8DB9F0] via-[#B8D3F7] to-[#E9E8F8]" },
 ] as const;
 
 export function AudioVisualizer({

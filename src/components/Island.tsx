@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   Disc3,
   Download,
+  Film,
   FolderOpen,
   Link2,
+  Loader2,
   PackageX,
   Pause,
   Pin,
@@ -13,6 +15,8 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import {
   useCallback,
@@ -23,32 +27,39 @@ import {
 } from "react";
 
 import { useClock } from "../hooks/useClock";
-import { formatEta, formatSpeed } from "../lib/format";
+import { formatBytes, formatEta, formatSpeed } from "../lib/format";
 import {
   EMPTY_DOWNLOADS_SNAPSHOT,
   EMPTY_MEDIA_SESSION,
-  addDownload,
+  confirmInterceptDownload,
   controlMediaNext,
   controlMediaPlayPause,
   controlMediaPrevious,
+  dismissInterceptDownload,
   getDownloadsSnapshot,
   getMediaStatus,
+  getPendingIntercepts,
   getSystemStatus,
   onDownloadsProgress,
+  onIslandInterceptQueue,
   onIslandToggleExpand,
   onMediaStatus,
   openDashboard,
   openDownloadFolder,
+  openInterceptInDashboard,
   openMediaDownloadOptions,
   pauseDownload,
   resumeDownload,
   setIslandMode,
   setIslandToastActive,
+  stageDownloadIntercept,
   type DashboardTab,
+  type DownloadQualityPreset,
   type DownloadStatus,
   type DownloadsSnapshot,
   type IslandMode,
   type MediaSessionInfo,
+  type PendingIntercept,
   type SystemStatus,
 } from "../lib/tauri";
 import { AudioVisualizer } from "./AudioVisualizer";
@@ -59,11 +70,23 @@ const COLLAPSED_WIDTH = 160;
 const COLLAPSED_HEIGHT = 34;
 const ACTIVE_PILL_WIDTH = 264;
 const ACTIVE_PILL_HEIGHT = 38;
-const EXPANDED_WIDTH = 384;
-const EXPANDED_HEIGHT = 158;
+const EXPANDED_WIDTH = 388;
+const EXPANDED_HEIGHT = 164;
 const HOVER_CLOSE_DELAY_MS = 220;
 const TOAST_DURATION_MS = 3800;
 const OPTIMISTIC_MEDIA_LOCK_MS = 700;
+
+const ISLAND_VIDEO_PRESETS: { id: DownloadQualityPreset; label: string }[] = [
+  { id: "best", label: "Best" },
+  { id: "1080p", label: "1080p" },
+  { id: "720p", label: "720p" },
+  { id: "audio", label: "MP3" },
+];
+
+function extractFolderBasename(rawDir: string): string {
+  const parts = rawDir.replace(/[/\\]+$/, "").split(/[/\\]/);
+  return parts[parts.length - 1] || rawDir;
+}
 
 function formatMediaClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -113,6 +136,12 @@ export function Island() {
   );
   const [media, setMedia] = useState<MediaSessionInfo>(EMPTY_MEDIA_SESSION);
   const [livePositionSec, setLivePositionSec] = useState<number | null>(null);
+  const [pendingIntercepts, setPendingIntercepts] = useState<
+    PendingIntercept[]
+  >([]);
+  const [interceptQuality, setInterceptQuality] =
+    useState<DownloadQualityPreset>("best");
+  const [confirmingIntercept, setConfirmingIntercept] = useState(false);
   const [toast, setToast] = useState<IslandToast | null>(null);
 
   const closeTimerRef = useRef<number | null>(null);
@@ -122,6 +151,7 @@ export function Island() {
   const mediaOptimisticLockUntilRef = useRef<number>(0);
 
   const primaryItem = downloads.primaryItem;
+  const activeIntercept = pendingIntercepts[0] ?? null;
   const hasLiveDownload =
     downloads.activeCount > 0 ||
     (primaryItem !== null && primaryItem.status === "paused");
@@ -129,7 +159,9 @@ export function Island() {
   const hasCompactBanner =
     dragActive || hasLiveDownload || toast !== null || hasMedia;
 
-  const visualMode: IslandMode = expanded
+  const isEffectiveExpanded = expanded || activeIntercept !== null;
+
+  const visualMode: IslandMode = isEffectiveExpanded
     ? "expanded"
     : hasCompactBanner
       ? "active"
@@ -164,7 +196,7 @@ export function Island() {
   }, [clearCloseTimer, expanded]);
 
   const scheduleCollapse = useCallback(() => {
-    if (pinned) {
+    if (pinned || activeIntercept !== null) {
       return;
     }
     clearCloseTimer();
@@ -172,7 +204,7 @@ export function Island() {
       setExpanded(false);
       closeTimerRef.current = null;
     }, HOVER_CLOSE_DELAY_MS);
-  }, [clearCloseTimer, pinned]);
+  }, [activeIntercept, clearCloseTimer, pinned]);
 
   const handleTogglePin = useCallback(() => {
     clearCloseTimer();
@@ -293,21 +325,87 @@ export function Island() {
   const enqueueDroppedOrPastedUrl = useCallback(
     async (url: string) => {
       try {
-        const created = await addDownload({ url });
-        showToast({
-          kind: "queued",
-          title: `Queued: ${created?.filename ?? url}`,
-          itemId: created?.id,
-        });
+        const staged = await stageDownloadIntercept({ url, source: "drop" });
+        if (staged) {
+          setPendingIntercepts((prev) => {
+            if (prev.some((entry) => entry.id === staged.id)) {
+              return prev;
+            }
+            return [...prev.filter((entry) => entry.url !== staged.url), staged];
+          });
+          setInterceptQuality("best");
+          clearCloseTimer();
+          void setIslandMode("expanded");
+          setExpanded(true);
+        }
       } catch (err) {
         showToast({
           kind: "error",
-          title: err instanceof Error ? err.message : "Could not queue link",
+          title: err instanceof Error ? err.message : "Could not stage link",
         });
       }
     },
-    [showToast],
+    [clearCloseTimer, showToast],
   );
+
+  const handleConfirmIntercept = useCallback(async () => {
+    if (!activeIntercept) return;
+    setConfirmingIntercept(true);
+    try {
+      const preset =
+        activeIntercept.engine === "ytdlp" ? interceptQuality : undefined;
+      await confirmInterceptDownload(activeIntercept.id, preset);
+      const remaining = pendingIntercepts.slice(1);
+      setPendingIntercepts(remaining);
+      setInterceptQuality("best");
+      if (remaining.length === 0) {
+        setPinned(false);
+        setExpanded(false);
+      }
+      showToast({
+        kind: "queued",
+        title: `Started: ${activeIntercept.filename}`,
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "Failed to start download",
+      });
+    } finally {
+      setConfirmingIntercept(false);
+    }
+  }, [activeIntercept, interceptQuality, pendingIntercepts, showToast]);
+
+  const handleOpenInterceptOptions = useCallback(async () => {
+    if (!activeIntercept) return;
+    try {
+      await openInterceptInDashboard(activeIntercept.id);
+      const remaining = pendingIntercepts.slice(1);
+      setPendingIntercepts(remaining);
+      if (remaining.length === 0) {
+        setPinned(false);
+        setExpanded(false);
+      }
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title:
+          err instanceof Error ? err.message : "Could not open options dialog",
+      });
+    }
+  }, [activeIntercept, pendingIntercepts, showToast]);
+
+  const handleDismissIntercept = useCallback(async () => {
+    if (!activeIntercept) return;
+    await dismissInterceptDownload(activeIntercept.id);
+    const remaining = pendingIntercepts.slice(1);
+    setPendingIntercepts(remaining);
+    setInterceptQuality("best");
+    if (remaining.length === 0) {
+      setPinned(false);
+      setExpanded(false);
+    }
+  }, [activeIntercept, pendingIntercepts]);
 
   // Detect active/queued -> complete/error transitions for the 4-second completion toast.
   const applyDownloadsSnapshot = useCallback(
@@ -358,10 +456,20 @@ export function Island() {
         applyIncomingMedia(nextMedia, true);
       }
     });
+    void getPendingIntercepts().then((queue) => {
+      if (active && queue.length > 0) {
+        setPendingIntercepts(queue);
+        setInterceptQuality("best");
+        clearCloseTimer();
+        void setIslandMode("expanded");
+        setExpanded(true);
+      }
+    });
 
     let unlistenDownloads: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
     let unlistenHotkey: (() => void) | null = null;
+    let unlistenIntercept: (() => void) | null = null;
 
     void onDownloadsProgress((snap) => {
       if (active) {
@@ -377,6 +485,19 @@ export function Island() {
       }
     }).then((fn) => {
       unlistenMedia = fn;
+    });
+
+    void onIslandInterceptQueue((queue) => {
+      if (!active) return;
+      setPendingIntercepts(queue);
+      if (queue.length > 0) {
+        setInterceptQuality("best");
+        clearCloseTimer();
+        void setIslandMode("expanded");
+        setExpanded(true);
+      }
+    }).then((fn) => {
+      unlistenIntercept = fn;
     });
 
     void onIslandToggleExpand(() => {
@@ -405,6 +526,7 @@ export function Island() {
       if (unlistenDownloads) unlistenDownloads();
       if (unlistenMedia) unlistenMedia();
       if (unlistenHotkey) unlistenHotkey();
+      if (unlistenIntercept) unlistenIntercept();
     };
   }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer]);
 
@@ -432,22 +554,28 @@ export function Island() {
   // so the OS window never clips the spring animation mid-flight.
   useEffect(() => {
     const wasExpanded = prevExpandedRef.current;
-    prevExpandedRef.current = expanded;
-    if (!expanded && !wasExpanded) {
+    prevExpandedRef.current = isEffectiveExpanded;
+    if (!isEffectiveExpanded && !wasExpanded) {
       void setIslandMode(hasCompactBanner ? "active" : "idle");
     }
-  }, [expanded, hasCompactBanner]);
+  }, [hasCompactBanner, isEffectiveExpanded]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && expanded) {
-        clearCloseTimer();
-        setPinned(false);
-        setExpanded(false);
+      if (event.key === "Escape") {
+        if (activeIntercept) {
+          void handleDismissIntercept();
+          return;
+        }
+        if (expanded) {
+          clearCloseTimer();
+          setPinned(false);
+          setExpanded(false);
+        }
       }
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (!expanded) {
+      if (!isEffectiveExpanded) {
         return;
       }
       const pasted = event.clipboardData?.getData("text/plain") ?? "";
@@ -463,7 +591,14 @@ export function Island() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("paste", onPaste);
     };
-  }, [clearCloseTimer, enqueueDroppedOrPastedUrl, expanded]);
+  }, [
+    activeIntercept,
+    clearCloseTimer,
+    enqueueDroppedOrPastedUrl,
+    expanded,
+    handleDismissIntercept,
+    isEffectiveExpanded,
+  ]);
 
   const handleDragOver = useCallback((event: DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -511,7 +646,7 @@ export function Island() {
       <motion.section
         aria-label="Kestrel Dynamic Island"
         data-testid="dynamic-island"
-        data-expanded={expanded ? "true" : "false"}
+        data-expanded={isEffectiveExpanded ? "true" : "false"}
         data-mode={visualMode}
         initial={false}
         animate={{
@@ -526,43 +661,45 @@ export function Island() {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onAnimationComplete={() => {
-          if (!expanded) {
+          if (!isEffectiveExpanded) {
             void setIslandMode(hasCompactBanner ? "active" : "idle");
           }
         }}
         onClick={() => {
-          if (!expanded && toast?.kind === "success" && toast.itemId) {
+          if (!isEffectiveExpanded && toast?.kind === "success" && toast.itemId) {
             void handleOpenFolder(toast.itemId);
             setToast(null);
             void setIslandToastActive(false);
             return;
           }
-          if (!expanded) {
+          if (!isEffectiveExpanded) {
             void setIslandMode("expanded");
             setExpanded(true);
             setPinned(true);
           }
         }}
-        className={`relative overflow-hidden border bg-[#111114]/96 text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-xl transition-colors ${
-          dragActive
-            ? "border-[#3b82f6]/80 ring-2 ring-[#3b82f6]/35"
-            : "border-[#2e2e36]"
+        className={`relative overflow-hidden border bg-[#131422]/96 text-[#E9E8F8] shadow-[0_16px_38px_-12px_rgba(10,11,24,0.88),inset_0_1px_0_rgba(233,232,248,0.14)] backdrop-blur-xl transition-colors ${
+          dragActive || activeIntercept !== null
+            ? "border-[#8DB9F0]/80 ring-2 ring-[#8DB9F0]/35"
+            : "border-[#2E314A]"
         }`}
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+          className={`pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+            activeIntercept !== null ? "via-[#8DB9F0]/85" : "via-[#E9E8F8]/35"
+          }`}
         />
 
         <AnimatePresence mode="popLayout" initial={false}>
-          {dragActive && !expanded ? (
+          {dragActive && !isEffectiveExpanded ? (
             <motion.div
               key="pill-drop"
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.94 }}
               transition={{ duration: 0.14, ease: "easeOut" }}
-              className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-[#60a5fa]"
+              className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-[#8DB9F0]"
             >
               <Link2 className="h-3.5 w-3.5 shrink-0" />
               <span>Drop link to download</span>
@@ -577,7 +714,7 @@ export function Island() {
               className="flex h-full w-full cursor-pointer items-center justify-between px-3.5"
             >
               <div className="flex items-center gap-2">
-                <KestrelMark className="h-3.5 w-3.5 text-zinc-100" />
+                <KestrelMark className="h-3.5 w-3.5 text-[#8DB9F0]" />
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-emerald-400"
                   title="Kestrel standby"
@@ -586,7 +723,7 @@ export function Island() {
 
               <span
                 data-testid="island-clock-compact"
-                className="tabular-nums text-[12.5px] font-medium tracking-tight text-zinc-100"
+                className="tabular-nums text-[12.5px] font-medium tracking-tight text-[#E9E8F8]"
               >
                 {clock.timeShort}
               </span>
@@ -611,11 +748,11 @@ export function Island() {
                   strokeWidth={2.4}
                   paused={primaryItem.status === "paused"}
                 />
-                <span className="truncate text-[12px] font-medium text-zinc-100">
+                <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
                   {primaryItem.filename}
                 </span>
                 {downloads.activeCount > 1 && (
-                  <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
+                  <span className="shrink-0 rounded-full bg-[#E9E8F8]/12 px-1.5 py-0.5 text-[11px] font-medium text-[#E9E8F8] tabular-nums">
                     +{downloads.activeCount - 1}
                   </span>
                 )}
@@ -623,7 +760,11 @@ export function Island() {
 
               <span
                 data-testid="island-download-speed"
-                className="shrink-0 tabular-nums text-[11.5px] font-semibold text-[#60a5fa]"
+                className={`shrink-0 tabular-nums text-[11.5px] font-semibold ${
+                  primaryItem.status === "paused"
+                    ? "text-[#F5B69E]"
+                    : "text-[#8DB9F0]"
+                }`}
               >
                 {primaryItem.status === "paused"
                   ? "Paused"
@@ -675,13 +816,13 @@ export function Island() {
                     alt=""
                     className={`h-5.5 w-5.5 shrink-0 rounded-md object-cover ring-1 transition-all duration-300 ${
                       media.playbackState === "playing"
-                        ? "scale-100 ring-[#3b82f6]/50"
-                        : "scale-95 opacity-70 ring-white/15"
+                        ? "scale-100 ring-[#8DB9F0]/60"
+                        : "scale-95 opacity-70 ring-[#E9E8F8]/20"
                     }`}
                   />
                 ) : (
                   <span
-                    className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563eb]/35 to-[#34d399]/30 text-[#93c5fd] ring-1 ring-white/10 ${
+                    className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#8DB9F0]/35 via-[#E9E8F8]/20 to-[#F5B69E]/35 text-[#E9E8F8] ring-1 ring-[#E9E8F8]/15 ${
                       media.playbackState === "playing"
                         ? "kestrel-vinyl-spin"
                         : "opacity-65"
@@ -690,7 +831,7 @@ export function Island() {
                     <Disc3 className="h-3.5 w-3.5" />
                   </span>
                 )}
-                <span className="truncate text-[12px] font-medium text-zinc-100">
+                <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
                   {media.title || media.artist}
                 </span>
               </div>
@@ -708,7 +849,156 @@ export function Island() {
               transition={{ duration: 0.18, ease: "easeOut" }}
               className="flex h-full w-full flex-col justify-between p-3.5"
             >
-              {hasLiveDownload && primaryItem ? (
+              {activeIntercept ? (
+                <div
+                  data-testid="island-intercept-card"
+                  className="flex h-full w-full flex-col justify-between"
+                >
+                  {/* Top row: Detected download identity + dismiss */}
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#8DB9F0]/20 text-[#8DB9F0] ring-1 ring-[#8DB9F0]/40">
+                        {activeIntercept.engine === "ytdlp" ? (
+                          <Film className="h-4 w-4" />
+                        ) : (
+                          <Download className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 leading-tight">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[13px] font-semibold text-[#E9E8F8]">
+                            {activeIntercept.filename}
+                          </span>
+                          {pendingIntercepts.length > 1 && (
+                            <span className="shrink-0 rounded-full bg-[#F5B69E]/25 px-1.5 py-0.5 text-[11px] font-semibold text-[#F5B69E] tabular-nums">
+                              +{pendingIntercepts.length - 1}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#A8AACB] tabular-nums">
+                          <span className="truncate">{activeIntercept.host}</span>
+                          <span aria-hidden="true" className="text-[#686B8F]">
+                            ·
+                          </span>
+                          <span className="shrink-0 text-[#E9E8F8]/90">
+                            {activeIntercept.fileSizeBytes
+                              ? formatBytes(activeIntercept.fileSizeBytes)
+                              : activeIntercept.engine === "ytdlp"
+                                ? "Video stream"
+                                : "aria2c ×16"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleDismissIntercept();
+                      }}
+                      aria-label="Cancel intercepted download"
+                      title="Dismiss"
+                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.14] hover:text-[#E9E8F8]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Middle row: Inline options (video quality presets OR direct file summary) */}
+                  {activeIntercept.engine === "ytdlp" ? (
+                    <div
+                      role="group"
+                      aria-label="Video quality preset"
+                      className="grid grid-cols-4 gap-1.5"
+                    >
+                      {ISLAND_VIDEO_PRESETS.map((preset) => {
+                        const selected = interceptQuality === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setInterceptQuality(preset.id);
+                            }}
+                            className={`h-7 cursor-pointer rounded-lg border text-[11.5px] font-medium transition-colors ${
+                              selected
+                                ? "border-[#8DB9F0] bg-[#8DB9F0]/22 text-[#E9E8F8]"
+                                : "border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.04] text-[#A8AACB] hover:bg-[#E9E8F8]/[0.1] hover:text-[#E9E8F8]"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.04] px-2.5 py-1.5 text-[11px] text-[#A8AACB]">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#F5B69E]" />
+                        <span className="truncate">
+                          Save to{" "}
+                          <strong className="font-medium text-[#E9E8F8]">
+                            {extractFolderBasename(activeIntercept.saveDir)}
+                          </strong>
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] text-[#8DB9F0]">
+                        aria2c ×16
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Bottom row: IDM-style Cancel / More Options / Start Download */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleDismissIntercept();
+                      }}
+                      className="h-8 cursor-pointer rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-3 text-[11.5px] font-medium text-[#E9E8F8]/85 transition-colors hover:bg-[#E9E8F8]/[0.13] hover:text-[#E9E8F8]"
+                    >
+                      Cancel
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleOpenInterceptOptions();
+                      }}
+                      aria-label="More download options"
+                      title="Rename file or change save folder in Dashboard"
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2.5 text-[11.5px] font-medium text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.13]"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-[#F5B69E]" />
+                      <span>Options</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={confirmingIntercept}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleConfirmIntercept();
+                      }}
+                      className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-[12px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-55"
+                    >
+                      {confirmingIntercept ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {confirmingIntercept ? "Starting..." : "Start Download"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : hasLiveDownload && primaryItem ? (
                 <>
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -719,20 +1009,26 @@ export function Island() {
                         paused={primaryItem.status === "paused"}
                       />
                       <div className="min-w-0 leading-tight">
-                        <div className="truncate text-[13px] font-semibold text-zinc-50">
+                        <div className="truncate text-[13px] font-semibold text-[#E9E8F8]">
                           {primaryItem.filename}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400 tabular-nums">
-                          <span className="font-medium text-[#60a5fa]">
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#A8AACB] tabular-nums">
+                          <span
+                            className={`font-medium ${
+                              primaryItem.status === "paused"
+                                ? "text-[#F5B69E]"
+                                : "text-[#8DB9F0]"
+                            }`}
+                          >
                             {primaryItem.status === "paused"
                               ? "Paused"
                               : formatSpeed(primaryItem.speedBytesPerSec)}
                           </span>
-                          <span aria-hidden="true" className="text-zinc-600">
+                          <span aria-hidden="true" className="text-[#686B8F]">
                             ·
                           </span>
                           <span>{Math.round(primaryItem.progress)}%</span>
-                          <span aria-hidden="true" className="text-zinc-600">
+                          <span aria-hidden="true" className="text-[#686B8F]">
                             ·
                           </span>
                           <span>ETA {formatEta(primaryItem.etaSeconds)}</span>
@@ -749,7 +1045,7 @@ export function Island() {
                       aria-label={
                         pinned ? "Unpin and collapse Island" : "Pin Island open"
                       }
-                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.1] hover:text-zinc-100"
+                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8]"
                     >
                       {pinned ? (
                         <PinOff className="h-3.5 w-3.5" />
@@ -759,12 +1055,12 @@ export function Island() {
                     </button>
                   </div>
 
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.09]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E9E8F8]/[0.1]">
                     <div
                       className={`h-full rounded-full transition-[width] duration-300 ${
                         primaryItem.status === "paused"
-                          ? "bg-slate-400"
-                          : "bg-[#3b82f6]"
+                          ? "bg-[#F5B69E]"
+                          : "bg-[#8DB9F0]"
                       }`}
                       style={{
                         width: `${Math.max(2, Math.min(100, primaryItem.progress))}%`,
@@ -780,16 +1076,16 @@ export function Island() {
                         void handlePauseResume();
                       }}
                       disabled={primaryItem.engine === "ytdlp"}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:border-[#3b82f6]/45 hover:bg-[#2563eb]/20 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/18 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       {primaryItem.status === "paused" ? (
                         <>
-                          <Play className="h-3.5 w-3.5 text-[#60a5fa]" />
+                          <Play className="h-3.5 w-3.5 text-[#8DB9F0]" />
                           <span>Resume</span>
                         </>
                       ) : (
                         <>
-                          <Pause className="h-3.5 w-3.5 text-[#60a5fa]" />
+                          <Pause className="h-3.5 w-3.5 text-[#F5B69E]" />
                           <span>Pause</span>
                         </>
                       )}
@@ -801,9 +1097,9 @@ export function Island() {
                         event.stopPropagation();
                         void handleOpenFolder();
                       }}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:border-white/20 hover:bg-white/[0.12]"
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.13]"
                     >
-                      <FolderOpen className="h-3.5 w-3.5 text-zinc-300" />
+                      <FolderOpen className="h-3.5 w-3.5 text-[#A8AACB]" />
                       <span>Folder</span>
                     </button>
 
@@ -815,7 +1111,7 @@ export function Island() {
                       }}
                       aria-label="Open Downloads Dashboard"
                       title="Open Downloads Dashboard"
-                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-[#2563eb]/25 text-[#93c5fd] transition-colors hover:bg-[#2563eb]/40"
+                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#8DB9F0]/35 bg-[#8DB9F0]/20 text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/32"
                     >
                       <Download className="h-3.5 w-3.5" />
                     </button>
@@ -828,7 +1124,7 @@ export function Island() {
                       }}
                       aria-label="Open Uninstaller Dashboard"
                       title="Open Uninstaller"
-                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14]"
+                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
                     >
                       <PackageX className="h-3.5 w-3.5" />
                     </button>
@@ -862,7 +1158,7 @@ export function Island() {
                           stiffness: 420,
                           damping: 26,
                         }}
-                        className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1b1c22] shadow-md"
+                        className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-[#E9E8F8]/18 bg-[#1B1D30] shadow-md"
                       >
                         {media.thumbnailDataUrl ? (
                           <img
@@ -871,7 +1167,7 @@ export function Island() {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2563eb]/35 via-[#1a1b22] to-[#34d399]/25 text-[#93c5fd]">
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#8DB9F0]/35 via-[#1C1E32] to-[#F5B69E]/30 text-[#E9E8F8]">
                             <Disc3
                               className={`h-5 w-5 ${
                                 media.playbackState === "playing"
@@ -884,10 +1180,10 @@ export function Island() {
                       </motion.div>
 
                       <div className="min-w-0 leading-tight">
-                        <div className="truncate text-[13px] font-semibold text-zinc-50">
+                        <div className="truncate text-[13px] font-semibold text-[#E9E8F8]">
                           {media.title || "Now Playing"}
                         </div>
-                        <div className="mt-0.5 truncate text-[11.5px] text-zinc-400">
+                        <div className="mt-0.5 truncate text-[11.5px] text-[#A8AACB]">
                           {media.artist
                             ? `${media.artist} · ${media.sourceApp}`
                             : media.sourceApp}
@@ -911,7 +1207,7 @@ export function Island() {
                             ? "Unpin and collapse Island"
                             : "Pin Island open"
                         }
-                        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.12] hover:text-zinc-100"
+                        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.14] hover:text-[#E9E8F8]"
                       >
                         {pinned ? (
                           <PinOff className="h-3.5 w-3.5" />
@@ -924,16 +1220,16 @@ export function Island() {
 
                   {/* Live playback timeline bar (or calm live indicator when player omits duration) */}
                   {media.durationSeconds !== null && media.durationSeconds > 0 ? (
-                    <div className="relative z-10 flex items-center gap-2 text-[11px] text-zinc-400 tabular-nums">
+                    <div className="relative z-10 flex items-center gap-2 text-[11px] text-[#A8AACB] tabular-nums">
                       <span className="w-8 shrink-0 text-left">
                         {formatMediaClock(livePositionSec ?? media.positionSeconds ?? 0)}
                       </span>
-                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.12]">
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#E9E8F8]/[0.14]">
                         <div
                           className={`h-full rounded-full transition-[width] duration-500 ${
                             media.playbackState === "playing"
-                              ? "bg-gradient-to-r from-[#2563eb] via-[#3b82f6] to-[#34d399]"
-                              : "bg-zinc-500"
+                              ? "bg-gradient-to-r from-[#8DB9F0] via-[#E9E8F8] to-[#F5B69E]"
+                              : "bg-[#F5B69E]/60"
                           }`}
                           style={{
                             width: `${Math.max(
@@ -953,13 +1249,13 @@ export function Island() {
                       </span>
                     </div>
                   ) : (
-                    <div className="relative z-10 flex items-center justify-between text-[11px] text-zinc-400">
+                    <div className="relative z-10 flex items-center justify-between text-[11px] text-[#A8AACB]">
                       <span className="inline-flex items-center gap-1.5">
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
                             media.playbackState === "playing"
-                              ? "bg-emerald-400"
-                              : "bg-zinc-500"
+                              ? "bg-[#8DB9F0]"
+                              : "bg-[#F5B69E]"
                           }`}
                         />
                         <span>
@@ -968,7 +1264,7 @@ export function Island() {
                             : "Paused"}
                         </span>
                       </span>
-                      <span className="text-zinc-500">{media.sourceApp}</span>
+                      <span className="text-[#8284A6]">{media.sourceApp}</span>
                     </div>
                   )}
 
@@ -982,7 +1278,7 @@ export function Island() {
                           void handleMediaStep("previous");
                         }}
                         aria-label="Previous track"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14] disabled:opacity-40"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14] disabled:opacity-40"
                       >
                         <SkipBack className="h-3.5 w-3.5" />
                       </button>
@@ -998,7 +1294,7 @@ export function Island() {
                             ? "Pause media"
                             : "Play media"
                         }
-                        className="flex h-8 w-11 cursor-pointer items-center justify-center rounded-xl bg-[#2563eb] text-white transition-colors hover:bg-[#3b82f6] active:scale-95"
+                        className="flex h-8 w-11 cursor-pointer items-center justify-center rounded-xl bg-[#8DB9F0] text-[#11182B] transition-colors hover:bg-[#A4C8F5] active:scale-95"
                       >
                         <AnimatePresence mode="wait" initial={false}>
                           {media.playbackState === "playing" ? (
@@ -1035,7 +1331,7 @@ export function Island() {
                           void handleMediaStep("next");
                         }}
                         aria-label="Next track"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14] disabled:opacity-40"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14] disabled:opacity-40"
                       >
                         <SkipForward className="h-3.5 w-3.5" />
                       </button>
@@ -1050,7 +1346,7 @@ export function Island() {
                         }}
                         aria-label="Download current media"
                         title="Open Download Options for this media"
-                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-[#2563eb] px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-[#3b82f6]"
+                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-[#8DB9F0] px-2.5 text-[11.5px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Download</span>
@@ -1062,7 +1358,7 @@ export function Island() {
                           void handleOpenDashboard("uninstaller");
                         }}
                         aria-label="Open Uninstaller Dashboard"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14]"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
                       >
                         <PackageX className="h-3.5 w-3.5" />
                       </button>
@@ -1074,22 +1370,22 @@ export function Island() {
                   {/* Idle expanded state: Clock + Status + Dashboard shortcuts */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-white/[0.05]">
-                        <KestrelMark className="h-3.5 w-3.5 text-zinc-100" />
+                      <div className="flex h-7 w-7 items-center justify-center rounded-full border border-[#8DB9F0]/25 bg-[#8DB9F0]/15">
+                        <KestrelMark className="h-3.5 w-3.5 text-[#8DB9F0]" />
                       </div>
                       <div className="leading-tight">
                         <div
                           data-testid="island-clock-full"
-                          className="tabular-nums text-[14px] font-semibold tracking-tight text-zinc-50"
+                          className="tabular-nums text-[14px] font-semibold tracking-tight text-[#E9E8F8]"
                         >
                           {clock.timeFull}
                         </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#A8AACB]">
                           <span>{clock.dateLabel}</span>
-                          <span aria-hidden="true" className="text-zinc-600">
+                          <span aria-hidden="true" className="text-[#686B8F]">
                             ·
                           </span>
-                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                          <span className="inline-flex items-center gap-1 text-[#8DB9F0]">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                             Drop / Ctrl+V URL
                           </span>
@@ -1099,7 +1395,7 @@ export function Island() {
 
                     <div className="flex items-center gap-1.5">
                       {status?.platform === "linux-mock" && (
-                        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        <span className="rounded-full border border-[#F5B69E]/30 bg-[#F5B69E]/15 px-2 py-0.5 text-[11px] font-medium text-[#F5B69E]">
                           Mock
                         </span>
                       )}
@@ -1115,7 +1411,7 @@ export function Island() {
                             : "Pin Island open"
                         }
                         title={pinned ? "Unpin and collapse" : "Pin open"}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.1] hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
                       >
                         {pinned ? (
                           <PinOff className="h-3.5 w-3.5" />
@@ -1133,16 +1429,16 @@ export function Island() {
                         event.stopPropagation();
                         void handleOpenDashboard("downloads");
                       }}
-                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-[#3b82f6]/45 hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
+                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
                     >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-zinc-200 transition-colors group-hover:bg-[#2563eb]/25 group-hover:text-[#93c5fd]">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#8DB9F0]/18 text-[#8DB9F0] transition-colors group-hover:bg-[#8DB9F0]/28">
                         <Download className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] font-medium text-zinc-100">
+                        <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">
                           Downloads
                         </span>
-                        <span className="block truncate text-[11px] text-zinc-500">
+                        <span className="block truncate text-[11px] text-[#A8AACB]">
                           Queue &amp; links
                         </span>
                       </span>
@@ -1154,16 +1450,16 @@ export function Island() {
                         event.stopPropagation();
                         void handleOpenDashboard("uninstaller");
                       }}
-                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-white/20 hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5B69E]"
                     >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-zinc-200 transition-colors group-hover:bg-white/[0.14] group-hover:text-zinc-50">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5B69E]/18 text-[#F5B69E] transition-colors group-hover:bg-[#F5B69E]/28">
                         <PackageX className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] font-medium text-zinc-100">
+                        <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">
                           Uninstaller
                         </span>
-                        <span className="block truncate text-[11px] text-zinc-500">
+                        <span className="block truncate text-[11px] text-[#A8AACB]">
                           Deep clean
                         </span>
                       </span>

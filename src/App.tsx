@@ -2,12 +2,14 @@ import { useEffect } from "react";
 
 import { Dashboard } from "./components/Dashboard";
 import { Island } from "./components/Island";
-import type { DashboardTab } from "./lib/tauri";
+import type { DashboardTab, KestrelTheme } from "./lib/tauri";
+import { applyTheme, getInitialTheme } from "./lib/theme";
 
 declare global {
   interface Window {
     __KESTREL_WINDOW__?: "island" | "dashboard";
     __KESTREL_INITIAL_TAB__?: DashboardTab;
+    __KESTREL_THEME__?: KestrelTheme;
   }
 }
 
@@ -32,6 +34,7 @@ export function App() {
   const { mode, tab } = resolveWindowRoute();
 
   useEffect(() => {
+    applyTheme(getInitialTheme());
     document.body.classList.remove(
       "kestrel-island-window",
       "kestrel-dashboard-window",

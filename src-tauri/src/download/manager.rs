@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, broadcast};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::platform;
+use crate::state::AppState;
+use crate::{island, platform};
 
 use super::aria2::{Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
@@ -19,7 +20,7 @@ use super::routing::{
 };
 use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
-    DownloadsSnapshot, MediaTabReport,
+    DownloadsSnapshot, InterceptDownloadRequest, MediaTabReport, PendingIntercept,
 };
 use super::ytdlp::{
     YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
@@ -770,6 +771,61 @@ impl DownloadManager {
         };
 
         platform::open_in_file_manager(&target_path)
+    }
+
+    /// Validates an incoming download intercept (from Chrome Extension or Island drop/paste),
+    /// queues it in `AppState`, and springs the Dynamic Island open for IDM-style confirmation.
+    pub fn stage_intercept(
+        &self,
+        req: InterceptDownloadRequest,
+    ) -> Result<PendingIntercept, String> {
+        let parsed_url = validate_download_url(&req.url)?;
+        let filename = req
+            .filename
+            .as_deref()
+            .and_then(sanitize_filename)
+            .unwrap_or_else(|| infer_filename_from_url(&parsed_url));
+        let host = parsed_url.host_str().unwrap_or("unknown").to_string();
+        let engine = if is_video_platform_url(&parsed_url) {
+            DownloadEngine::YtDlp
+        } else {
+            DownloadEngine::Aria2
+        };
+
+        let intercept = PendingIntercept {
+            id: format!("icpt-{}", Uuid::new_v4().simple()),
+            url: parsed_url.to_string(),
+            filename,
+            host,
+            file_size_bytes: req.file_size_bytes.filter(|&size| size > 0),
+            engine,
+            save_dir: self.default_download_dir().display().to_string(),
+            source: req
+                .source
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "browser".to_string()),
+            cookies: req.cookies,
+            user_agent: req.user_agent,
+            referer: req.referer,
+        };
+
+        if let Ok(guard) = self.inner.app_handle.read()
+            && let Some(app) = guard.as_ref()
+        {
+            let queue = app
+                .state::<AppState>()
+                .push_pending_intercept(intercept.clone());
+            island::present_download_intercept(app, &queue);
+        }
+
+        info!(
+            id = %intercept.id,
+            filename = %intercept.filename,
+            source = %intercept.source,
+            "staged download intercept for Dynamic Island confirmation"
+        );
+        Ok(intercept)
     }
 
     /// Records or removes an active browser media tab reported by the Chrome Extension.

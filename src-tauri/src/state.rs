@@ -1,7 +1,8 @@
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use crate::download::DownloadPrefill;
+use crate::download::{DownloadPrefill, PendingIntercept};
 
 /// Visual display footprint of the Dynamic Island host window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,9 +40,11 @@ pub struct AppState {
     auto_hidden: AtomicBool,
     has_active_media: AtomicBool,
     has_active_toast: AtomicBool,
+    has_pending_intercept: AtomicBool,
     ignoring_cursor: AtomicBool,
     island_mode: AtomicU8,
     pending_download_prefill: Mutex<Option<DownloadPrefill>>,
+    pending_intercepts: Mutex<VecDeque<PendingIntercept>>,
 }
 
 impl AppState {
@@ -93,6 +96,50 @@ impl AppState {
         self.has_active_toast.store(active, Ordering::Relaxed);
     }
 
+    pub fn has_pending_intercept(&self) -> bool {
+        self.has_pending_intercept.load(Ordering::Relaxed)
+    }
+
+    pub fn push_pending_intercept(&self, intercept: PendingIntercept) -> Vec<PendingIntercept> {
+        let queue = if let Ok(mut guard) = self.pending_intercepts.lock() {
+            // Avoid duplicate rapid intercepts for the exact same URL.
+            guard.retain(|existing| existing.url != intercept.url);
+            guard.push_back(intercept);
+            while guard.len() > 8 {
+                guard.pop_front();
+            }
+            guard.iter().cloned().collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        self.has_pending_intercept
+            .store(!queue.is_empty(), Ordering::Relaxed);
+        queue
+    }
+
+    pub fn list_pending_intercepts(&self) -> Vec<PendingIntercept> {
+        self.pending_intercepts
+            .lock()
+            .map(|guard| guard.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn take_pending_intercept(
+        &self,
+        id: &str,
+    ) -> (Option<PendingIntercept>, Vec<PendingIntercept>) {
+        if let Ok(mut guard) = self.pending_intercepts.lock() {
+            let pos = guard.iter().position(|item| item.id == id);
+            let removed = pos.and_then(|idx| guard.remove(idx));
+            let remaining: Vec<PendingIntercept> = guard.iter().cloned().collect();
+            self.has_pending_intercept
+                .store(!remaining.is_empty(), Ordering::Relaxed);
+            (removed, remaining)
+        } else {
+            (None, Vec::new())
+        }
+    }
+
     pub fn is_ignoring_cursor(&self) -> bool {
         self.ignoring_cursor.load(Ordering::Relaxed)
     }
@@ -131,6 +178,8 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::{AppState, IslandMode};
+    use crate::download::PendingIntercept;
+    use crate::download::types::DownloadEngine;
 
     #[test]
     fn visibility_and_mode_reflect_state_flags() {
@@ -153,5 +202,41 @@ mod tests {
 
         state.set_user_hidden(true);
         assert!(!state.is_island_visible());
+    }
+
+    #[test]
+    fn queues_deduplicates_and_consumes_pending_download_intercepts() {
+        let state = AppState::default();
+        assert!(!state.has_pending_intercept());
+
+        let item = PendingIntercept {
+            id: "icpt-1".to_string(),
+            url: "https://example.com/app.zip".to_string(),
+            filename: "app.zip".to_string(),
+            host: "example.com".to_string(),
+            file_size_bytes: Some(10_485_760),
+            engine: DownloadEngine::Aria2,
+            save_dir: "/downloads".to_string(),
+            source: "Chrome".to_string(),
+            cookies: Some("sid=abc".to_string()),
+            user_agent: None,
+            referer: None,
+        };
+
+        let queue = state.push_pending_intercept(item.clone());
+        assert_eq!(queue.len(), 1);
+        assert!(state.has_pending_intercept());
+
+        // Duplicate URL replaces rather than stacking.
+        let mut updated = item;
+        updated.id = "icpt-2".to_string();
+        let queue = state.push_pending_intercept(updated);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].id, "icpt-2");
+
+        let (taken, remaining) = state.take_pending_intercept("icpt-2");
+        assert!(taken.is_some());
+        assert!(remaining.is_empty());
+        assert!(!state.has_pending_intercept());
     }
 }

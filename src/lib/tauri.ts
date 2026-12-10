@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type DashboardTab = "downloads" | "uninstaller" | "settings";
+export type KestrelTheme = "light" | "dark";
 export type IslandMode = "idle" | "active" | "expanded";
 export type DownloadEngine = "aria2" | "ytdlp";
 export type DownloadStatus =
@@ -22,12 +23,14 @@ export interface SystemStatus {
   autostartEnabled: boolean;
   autoHideWhenIdle: boolean;
   globalShortcut: string;
+  theme: KestrelTheme;
 }
 
 export interface AppSettings {
   autoHideWhenIdle: boolean;
   defaultDownloadDir: string | null;
   globalShortcut: string;
+  theme: KestrelTheme;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -160,6 +163,27 @@ export interface DownloadPrefill {
   urlSource: string | null;
 }
 
+export interface InterceptDownloadInput {
+  url: string;
+  filename?: string;
+  fileSizeBytes?: number;
+  cookies?: string;
+  userAgent?: string;
+  referer?: string;
+  source?: string;
+}
+
+export interface PendingIntercept {
+  id: string;
+  url: string;
+  filename: string;
+  host: string;
+  fileSizeBytes: number | null;
+  engine: DownloadEngine;
+  saveDir: string;
+  source: string;
+}
+
 export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu";
 export type LeftoverKind = "file" | "directory" | "registryKey";
 export type LeftoverConfidence = "high" | "medium";
@@ -234,6 +258,7 @@ const FALLBACK_STATUS: SystemStatus = {
   autostartEnabled: false,
   autoHideWhenIdle: false,
   globalShortcut: "Alt+K",
+  theme: "light",
 };
 
 export const EMPTY_MEDIA_SESSION: MediaSessionInfo = {
@@ -407,9 +432,22 @@ export async function setAutoHideWhenIdle(
       autoHideWhenIdle: enabled,
       defaultDownloadDir: null,
       globalShortcut: "Alt+K",
+      theme: "light",
     };
   }
   return invoke<AppSettings>("set_auto_hide_when_idle", { enabled });
+}
+
+export async function setAppTheme(theme: KestrelTheme): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme,
+    };
+  }
+  return invoke<AppSettings>("set_app_theme", { theme });
 }
 
 export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
@@ -622,6 +660,93 @@ export async function addDownload(input: AddDownloadInput): Promise<DownloadItem
     return null;
   }
   return invoke<DownloadItem>("add_download", { request: input });
+}
+
+export async function stageDownloadIntercept(
+  input: InterceptDownloadInput,
+): Promise<PendingIntercept | null> {
+  if (!isTauriRuntime()) {
+    let host = "example.com";
+    let filename = input.filename || "download";
+    try {
+      const parsed = new URL(input.url);
+      host = parsed.hostname;
+      const seg = parsed.pathname.split("/").filter(Boolean).pop();
+      if (!input.filename && seg) {
+        filename = seg;
+      }
+    } catch {
+      // Ignore malformed preview URL.
+    }
+    const lowerHost = host.toLowerCase();
+    const isVideo =
+      lowerHost.includes("youtube.com") ||
+      lowerHost.includes("youtu.be") ||
+      lowerHost.includes("tiktok.com") ||
+      lowerHost.includes("facebook.com");
+    return {
+      id: `icpt-preview-${Date.now()}`,
+      url: input.url,
+      filename,
+      host,
+      fileSizeBytes: input.fileSizeBytes ?? null,
+      engine: isVideo ? "ytdlp" : "aria2",
+      saveDir: "~/Downloads",
+      source: input.source ?? "drop",
+    };
+  }
+  return invoke<PendingIntercept>("stage_download_intercept", {
+    request: input,
+  });
+}
+
+export async function getPendingIntercepts(): Promise<PendingIntercept[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  try {
+    return await invoke<PendingIntercept[]>("get_pending_intercepts");
+  } catch {
+    return [];
+  }
+}
+
+export async function confirmInterceptDownload(
+  id: string,
+  qualityPreset?: DownloadQualityPreset,
+): Promise<DownloadItem | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<DownloadItem>("confirm_intercept_download", {
+    id,
+    qualityPreset: qualityPreset ?? null,
+  });
+}
+
+export async function openInterceptInDashboard(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_intercept_in_dashboard", { id });
+}
+
+export async function dismissInterceptDownload(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("dismiss_intercept_download", { id });
+}
+
+export async function onIslandInterceptQueue(
+  handler: (queue: PendingIntercept[]) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<PendingIntercept[]>("island:intercept-queue", (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function pauseDownload(id: string): Promise<void> {

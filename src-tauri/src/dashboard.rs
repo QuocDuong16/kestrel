@@ -6,6 +6,7 @@ use tracing::{info, warn};
 
 use crate::download::DownloadPrefill;
 use crate::platform;
+use crate::settings::{SettingsStore, normalize_theme};
 use crate::state::AppState;
 
 pub const DASHBOARD_LABEL: &str = "dashboard";
@@ -32,8 +33,16 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
         return Ok(());
     }
 
+    let saved_theme = normalize_theme(&app.state::<SettingsStore>().get().theme);
+    let is_dark = saved_theme == "dark";
+    let (native_theme, bg_color) = if is_dark {
+        (Theme::Dark, Color(18, 19, 30, 255))
+    } else {
+        (Theme::Light, Color(233, 232, 248, 255))
+    };
+
     let init_script = format!(
-        "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}';"
+        "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}'; window.__KESTREL_THEME__ = '{saved_theme}'; document.documentElement.dataset.theme = '{saved_theme}';"
     );
     let window = WebviewWindowBuilder::new(
         app,
@@ -45,8 +54,8 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
     .min_inner_size(860.0, 580.0)
     .decorations(false)
     .shadow(true)
-    .theme(Some(Theme::Dark))
-    .background_color(Color(20, 20, 22, 255))
+    .theme(Some(native_theme))
+    .background_color(bg_color)
     .initialization_script(init_script)
     .center()
     .resizable(true)

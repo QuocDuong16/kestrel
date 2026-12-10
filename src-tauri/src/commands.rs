@@ -1,16 +1,17 @@
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
-    DownloadsSnapshot, FfmpegStatus, current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
+    DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest, PendingIntercept,
+    current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
 };
 use crate::media::{
     MediaSessionInfo, media_next, media_play_pause, media_previous, query_media_session,
 };
-use crate::settings::{AppSettings, SettingsStore};
+use crate::settings::{AppSettings, SettingsStore, normalize_theme};
 use crate::state::{AppState, IslandMode};
 use crate::uninstaller::{
     CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
@@ -30,6 +31,7 @@ pub struct SystemStatus {
     pub autostart_enabled: bool,
     pub auto_hide_when_idle: bool,
     pub global_shortcut: String,
+    pub theme: String,
 }
 
 #[tauri::command]
@@ -123,12 +125,32 @@ pub fn get_system_status(
         autostart_enabled,
         auto_hide_when_idle: current_settings.auto_hide_when_idle,
         global_shortcut: current_settings.global_shortcut,
+        theme: normalize_theme(&current_settings.theme).to_string(),
     }
 }
 
 #[tauri::command]
 pub fn get_app_settings(settings: State<'_, SettingsStore>) -> AppSettings {
     settings.get()
+}
+
+#[tauri::command]
+pub fn set_app_theme(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    theme: String,
+) -> Result<AppSettings, String> {
+    let normalized = normalize_theme(&theme);
+    let updated = settings.update(|s| s.theme = normalized.to_string())?;
+    if let Some(dashboard_window) = app.get_webview_window(dashboard::DASHBOARD_LABEL) {
+        let native_theme = if normalized == "dark" {
+            Theme::Dark
+        } else {
+            Theme::Light
+        };
+        let _ = dashboard_window.set_theme(Some(native_theme));
+    }
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -178,6 +200,78 @@ pub async fn add_download(
     request: AddDownloadRequest,
 ) -> Result<DownloadItem, String> {
     manager.add_download(request).await
+}
+
+#[tauri::command]
+pub fn stage_download_intercept(
+    manager: State<'_, DownloadManager>,
+    request: InterceptDownloadRequest,
+) -> Result<PendingIntercept, String> {
+    manager.stage_intercept(request)
+}
+
+#[tauri::command]
+pub fn get_pending_intercepts(state: State<'_, AppState>) -> Vec<PendingIntercept> {
+    state.list_pending_intercepts()
+}
+
+#[tauri::command]
+pub async fn confirm_intercept_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manager: State<'_, DownloadManager>,
+    id: String,
+    quality_preset: Option<String>,
+) -> Result<DownloadItem, String> {
+    let (taken, remaining) = state.take_pending_intercept(&id);
+    island::emit_intercept_queue(&app, &remaining);
+
+    let intercept = taken.ok_or_else(|| "Download prompt is no longer pending.".to_string())?;
+    manager
+        .add_download(AddDownloadRequest {
+            url: intercept.url,
+            filename: Some(intercept.filename),
+            save_dir: None,
+            cookies: intercept.cookies,
+            user_agent: intercept.user_agent,
+            referer: intercept.referer,
+            force_engine: Some(intercept.engine),
+            quality_preset,
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn open_intercept_in_dashboard(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let (taken, remaining) = state.take_pending_intercept(&id);
+    island::emit_intercept_queue(&app, &remaining);
+
+    let intercept = taken.ok_or_else(|| "Download prompt is no longer pending.".to_string())?;
+    let prefill = DownloadPrefill {
+        url: Some(intercept.url.clone()),
+        title: Some(intercept.filename),
+        artist: Some(intercept.host),
+        source_app: Some(intercept.source),
+        thumbnail_data_url: None,
+        cookies: intercept.cookies,
+        referer: intercept.referer.or(Some(intercept.url)),
+        user_agent: intercept.user_agent,
+        url_source: Some("extension".to_string()),
+    };
+
+    tokio::task::spawn_blocking(move || dashboard::open_dashboard_with_prefill(&app, prefill))
+        .await
+        .map_err(|err| format!("dashboard intercept handoff failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn dismiss_intercept_download(app: AppHandle, state: State<'_, AppState>, id: String) {
+    let (_removed, remaining) = state.take_pending_intercept(&id);
+    island::emit_intercept_queue(&app, &remaining);
 }
 
 #[tauri::command]

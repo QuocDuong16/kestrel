@@ -3,12 +3,13 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WebviewWindow};
 use tracing::{debug, warn};
 
-use crate::download::DownloadManager;
+use crate::download::{DownloadManager, PendingIntercept};
 use crate::platform;
 use crate::state::{AppState, IslandMode};
 
 pub const ISLAND_LABEL: &str = "island";
 pub const ISLAND_TOGGLE_EXPAND_EVENT: &str = "island:toggle-expand";
+pub const ISLAND_INTERCEPT_QUEUE_EVENT: &str = "island:intercept-queue";
 
 /// Compact transparent window footprint around the ~160x34px idle pill.
 pub const COLLAPSED_WINDOW_WIDTH: f64 = 192.0;
@@ -18,9 +19,9 @@ pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
 pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
 pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
-/// Expanded transparent window footprint giving the ~384x158px spring card room for overshoot + shadow.
-pub const EXPANDED_WINDOW_WIDTH: f64 = 424.0;
-pub const EXPANDED_WINDOW_HEIGHT: f64 = 194.0;
+/// Expanded transparent window footprint giving the ~388x164px spring card room for overshoot + shadow.
+pub const EXPANDED_WINDOW_WIDTH: f64 = 428.0;
+pub const EXPANDED_WINDOW_HEIGHT: f64 = 200.0;
 
 /// Logical offset from the top edge of the primary monitor.
 pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
@@ -44,7 +45,7 @@ pub const fn pill_hit_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
     match mode {
         IslandMode::Idle => (176.0, 48.0),
         IslandMode::Active => (276.0, 52.0),
-        IslandMode::Expanded => (404.0, 174.0),
+        IslandMode::Expanded => (408.0, 180.0),
     }
 }
 
@@ -247,6 +248,30 @@ pub fn set_island_expanded(app: &AppHandle, expanded: bool) -> Result<(), String
     )
 }
 
+/// Reveals and expands the Dynamic Island when a download link is intercepted so the user
+/// can choose quality/options and confirm without leaving their browser.
+pub fn present_download_intercept(app: &AppHandle, queue: &[PendingIntercept]) {
+    let state = app.state::<AppState>();
+    if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        if !state.is_fullscreen_hidden() {
+            state.set_user_hidden(false);
+            state.set_auto_hidden(false);
+            let _ = set_island_mode(app, IslandMode::Expanded);
+            let _ = platform::configure_island_window(&window);
+            let _ = set_island_ignore_cursor(app, false);
+            let _ = window.show();
+        }
+        let _ = window.emit(ISLAND_INTERCEPT_QUEUE_EVENT, queue);
+    }
+}
+
+/// Emits the updated pending intercept queue to the Island window after confirm/dismiss.
+pub fn emit_intercept_queue(app: &AppHandle, queue: &[PendingIntercept]) {
+    if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        let _ = window.emit(ISLAND_INTERCEPT_QUEUE_EVENT, queue);
+    }
+}
+
 /// Reveals the Island (clearing auto-hide / user-hide) and emits `island:toggle-expand` for Alt+K.
 pub fn trigger_global_shortcut_toggle(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -386,7 +411,8 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
             let has_activity = mode != IslandMode::Idle
                 || download_active
                 || state.has_active_media()
-                || state.has_active_toast();
+                || state.has_active_toast()
+                || state.has_pending_intercept();
 
             let cursor = platform::cursor_position();
             let monitor = window

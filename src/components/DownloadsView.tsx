@@ -46,10 +46,10 @@ interface DownloadsViewProps {
 }
 
 const SUBTLE_BTN_CLASS =
-  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#2e2e35] bg-[#222227] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 const COMPACT_BTN_CLASS =
-  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[#2d2d34] bg-[#202026] px-2.5 text-[11.5px] font-medium text-zinc-300 transition-colors hover:border-[#3c3c45] hover:bg-[#292931] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 export function DownloadsView({
   bridge,
@@ -111,15 +111,15 @@ export function DownloadsView({
       aria-labelledby="downloads-heading"
       className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5"
     >
-      {/* Top workbench action strip — underline URL input + secondary controls + cobalt primary CTA */}
+      {/* Top workbench action strip — underline URL input + secondary controls + primary CTA */}
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="flex flex-wrap items-end justify-between gap-4 border-b border-[#25252a] pb-4"
+        className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-4"
       >
         <div className="min-w-[260px] flex-1">
           <h2
             id="downloads-heading"
-            className="mb-1 text-[11px] font-medium tracking-wide text-zinc-500 uppercase"
+            className="mb-1 text-[11px] font-semibold tracking-wide text-ink-muted uppercase"
           >
             Downloads
           </h2>
@@ -131,7 +131,7 @@ export function DownloadsView({
               placeholder="Paste direct file URL or YouTube / TikTok link..."
               aria-label="Download URL"
               required
-              className="min-w-[240px] flex-1 border-b border-[#34343c] bg-transparent pb-1.5 text-[14px] text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-[#3b82f6] focus:outline-none"
+              className="min-w-[240px] flex-1 border-b border-border-strong bg-transparent pb-1.5 text-[14px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
             />
             <input
               type="text"
@@ -139,7 +139,7 @@ export function DownloadsView({
               onChange={(event) => setFilenameDraft(event.target.value)}
               placeholder="Filename (optional)"
               aria-label="Optional filename"
-              className="w-44 border-b border-[#2b2b32] bg-transparent pb-1.5 text-[13px] text-zinc-200 placeholder:text-zinc-500 transition-colors focus:border-[#3b82f6] focus:outline-none"
+              className="w-44 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
             />
           </div>
         </div>
@@ -148,9 +148,9 @@ export function DownloadsView({
           {ffmpeg?.installed ? (
             <span
               title={ffmpeg.path ?? "FFmpeg ready"}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#2b2b32] bg-[#1a1a1e] px-2.5 text-xs text-zinc-300"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs text-ink-secondary"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
               <span>FFmpeg ready (1080p/4K)</span>
             </span>
           ) : (
@@ -178,7 +178,7 @@ export function DownloadsView({
                 </>
               ) : (
                 <>
-                  <Film className="h-3.5 w-3.5 text-zinc-400" />
+                  <Film className="h-3.5 w-3.5 text-sunset-text" />
                   <span>Download FFmpeg (for 1080p/4K)</span>
                 </>
               )}
@@ -195,7 +195,7 @@ export function DownloadsView({
             }
             className={SUBTLE_BTN_CLASS}
           >
-            <FolderOpen className="h-3.5 w-3.5 text-zinc-400" />
+            <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
             <span>Change Folder</span>
           </button>
 
@@ -210,7 +210,7 @@ export function DownloadsView({
           <button
             type="submit"
             disabled={submitting || !urlDraft.trim()}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#2563eb] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#3b82f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span>{submitting ? "Adding..." : "Download"}</span>
           </button>
@@ -220,17 +220,17 @@ export function DownloadsView({
       {(actionError || downloads.aria2Error) && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-xs text-rose-200"
+          className="flex items-center gap-2 rounded-lg border border-status-error-border bg-status-error-soft px-3 py-2 text-xs text-status-error"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           <span>{actionError ?? downloads.aria2Error}</span>
         </div>
       )}
 
       {/* Main structured workbench container */}
-      <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e]">
-        {/* Cobalt underline tab header */}
-        <div className="flex items-center justify-between border-b border-[#27272d] px-4">
+      <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
+        {/* Sky-accent underline tab header */}
+        <div className="flex items-center justify-between border-b border-border-subtle bg-panel-alt px-4">
           <div className="flex items-center gap-5 text-xs">
             {(["all", "active", "completed"] as const).map((tabKey) => (
               <button
@@ -239,8 +239,8 @@ export function DownloadsView({
                 onClick={() => setFilter(tabKey)}
                 className={`-mb-px cursor-pointer border-b-2 py-2.5 font-medium capitalize transition-colors ${
                   filter === tabKey
-                    ? "border-[#3b82f6] text-zinc-50"
-                    : "border-transparent text-zinc-400 hover:text-zinc-200"
+                    ? "border-sky-accent text-ink"
+                    : "border-transparent text-ink-muted hover:text-ink"
                 }`}
               >
                 {tabKey}
@@ -255,12 +255,12 @@ export function DownloadsView({
               <button
                 type="button"
                 onClick={() => void onClearCompleted()}
-                className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-100"
+                className="cursor-pointer text-ink-secondary transition-colors hover:text-ink"
               >
                 Clear Completed
               </button>
             )}
-            <span className="text-zinc-500 tabular-nums">
+            <span className="text-ink-muted tabular-nums">
               {filteredItems.length}{" "}
               {filteredItems.length === 1 ? "transfer" : "transfers"}
             </span>
@@ -270,17 +270,17 @@ export function DownloadsView({
         {/* Transfer rows */}
         {filteredItems.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-            <p className="text-[13.5px] font-medium text-zinc-300">
+            <p className="text-[13.5px] font-medium text-ink">
               No transfers in queue
             </p>
-            <p className="mt-1 max-w-md text-xs text-zinc-500">
+            <p className="mt-1 max-w-md text-xs text-ink-muted">
               Paste a URL in the command bar above, drop a link onto the Dynamic
               Island, or connect the Chrome Extension below.
             </p>
           </div>
         ) : (
           <ul
-            className="divide-y divide-[#25252b] bg-[#151518]"
+            className="divide-y divide-border-subtle bg-row"
             aria-label="Download queue"
           >
             {filteredItems.map((item) => {
@@ -293,15 +293,15 @@ export function DownloadsView({
               return (
                 <li
                   key={item.id}
-                  className="px-4 py-3 transition-colors hover:bg-[#1c1c21]"
+                  className="px-4 py-3 transition-colors hover:bg-row-hover"
                 >
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2.5">
-                        <span className="truncate text-[13px] font-medium text-zinc-100">
+                        <span className="truncate text-[13px] font-medium text-ink">
                           {item.filename}
                         </span>
-                        <span className="shrink-0 rounded border border-[#2d2d34] bg-[#1f1f24] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
+                        <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
                           {item.engine === "aria2"
                             ? `aria2c ×${item.connections || 16}`
                             : "yt-dlp"}
@@ -310,7 +310,7 @@ export function DownloadsView({
                           <button
                             type="button"
                             onClick={() => setInspectedErrorItem(item)}
-                            className="shrink-0 cursor-pointer text-[11px] font-medium text-rose-400 underline-offset-2 transition-colors hover:text-rose-300 hover:underline"
+                            className="shrink-0 cursor-pointer text-[11px] font-medium text-status-error underline-offset-2 transition-colors hover:underline"
                           >
                             Error
                           </button>
@@ -318,10 +318,10 @@ export function DownloadsView({
                           <span
                             className={`shrink-0 text-[11px] font-medium capitalize ${
                               isComplete
-                                ? "text-emerald-400"
+                                ? "text-status-ready"
                                 : isPaused
-                                  ? "text-amber-300"
-                                  : "text-[#60a5fa]"
+                                  ? "text-sunset-text"
+                                  : "text-sky-text"
                             }`}
                           >
                             {item.status}
@@ -346,7 +346,7 @@ export function DownloadsView({
                               : `Pause ${item.filename}`
                           }
                           title={isPaused ? "Resume" : "Pause"}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-[#292931] hover:text-zinc-100"
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                         >
                           {isPaused ? (
                             <Play className="h-3.5 w-3.5" />
@@ -361,7 +361,7 @@ export function DownloadsView({
                         onClick={() => void onItemAction("folder", item)}
                         aria-label={`Open folder for ${item.filename}`}
                         title="Open folder"
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-[#292931] hover:text-zinc-100"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>
@@ -371,23 +371,23 @@ export function DownloadsView({
                         onClick={() => void onItemAction("cancel", item)}
                         aria-label={`Cancel or remove ${item.filename}`}
                         title={isComplete ? "Remove from list" : "Cancel"}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-status-error-soft hover:text-status-error"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-[#26262c]">
+                  <div className="mt-2 h-[3.5px] w-full overflow-hidden rounded-full bg-track">
                     <div
                       className={`h-full rounded-full transition-[width] duration-200 ${
                         isComplete
-                          ? "bg-emerald-400"
+                          ? "bg-status-ready-dot"
                           : isError
-                            ? "bg-rose-400/75"
+                            ? "bg-status-error"
                             : isPaused
-                              ? "bg-amber-400/75"
-                              : "bg-[#3b82f6]"
+                              ? "bg-sunset-accent"
+                              : "bg-sky-accent"
                       }`}
                       style={{
                         width: `${Math.max(0, Math.min(100, item.progress))}%`,
@@ -395,7 +395,7 @@ export function DownloadsView({
                     />
                   </div>
 
-                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-500 tabular-nums">
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted tabular-nums">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate">{extractHost(item.url)}</span>
                       <span aria-hidden="true">·</span>
@@ -411,7 +411,7 @@ export function DownloadsView({
                     <div className="flex items-center gap-2.5">
                       {isActive && (
                         <>
-                          <span className="font-medium text-zinc-200">
+                          <span className="font-medium text-ink">
                             {formatSpeed(item.speedBytesPerSec)}
                           </span>
                           <span>ETA {formatEta(item.etaSeconds)}</span>
@@ -422,9 +422,9 @@ export function DownloadsView({
                           type="button"
                           onClick={() => setInspectedErrorItem(item)}
                           aria-label={`View error details for ${item.filename}`}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
                         >
-                          <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" />
+                          <AlertCircle className="h-3 w-3 shrink-0" />
                           <span>View error details</span>
                         </button>
                       )}
@@ -438,12 +438,12 @@ export function DownloadsView({
       </div>
 
       {/* Compound endpoint bar for Chrome Extension pairing */}
-      <footer className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] p-2.5">
-        <div className="flex min-w-0 items-center overflow-hidden rounded-md border border-[#2d2d34] bg-[#131316] text-xs">
-          <span className="border-r border-[#2d2d34] bg-[#202026] px-2.5 py-1.5 font-mono text-[11px] text-zinc-400">
+      <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel p-2.5">
+        <div className="flex min-w-0 items-center overflow-hidden rounded-lg border border-border-subtle bg-recessed text-xs">
+          <span className="border-r border-border-subtle bg-panel-alt px-2.5 py-1.5 font-mono text-[11px] text-ink-secondary">
             {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
           </span>
-          <span className="truncate px-2.5 py-1.5 text-[11.5px] text-zinc-300">
+          <span className="truncate px-2.5 py-1.5 text-[11.5px] text-ink">
             Chrome Extension Bridge
           </span>
         </div>
@@ -455,7 +455,7 @@ export function DownloadsView({
             title="Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions"
             className={COMPACT_BTN_CLASS}
           >
-            <Download className="h-3 w-3 text-zinc-400" />
+            <Download className="h-3 w-3 text-sky-text" />
             <span>Get Extension (.zip)</span>
           </button>
 
@@ -467,12 +467,12 @@ export function DownloadsView({
           >
             {copiedMode === "token" ? (
               <>
-                <Check className="h-3 w-3 text-emerald-400" />
+                <Check className="h-3 w-3 text-status-ready" />
                 <span>Token Copied</span>
               </>
             ) : (
               <>
-                <Copy className="h-3 w-3 text-zinc-400" />
+                <Copy className="h-3 w-3 text-ink-secondary" />
                 <span>Copy Token</span>
               </>
             )}
@@ -486,7 +486,7 @@ export function DownloadsView({
           >
             {copiedMode === "pairing" ? (
               <>
-                <Check className="h-3 w-3 text-emerald-400" />
+                <Check className="h-3 w-3 text-status-ready" />
                 <span>Copied</span>
               </>
             ) : (
@@ -502,7 +502,7 @@ export function DownloadsView({
             className={COMPACT_BTN_CLASS}
           >
             <RefreshCw
-              className={`h-3 w-3 text-zinc-400 ${regeneratingToken ? "animate-spin" : ""}`}
+              className={`h-3 w-3 text-ink-secondary ${regeneratingToken ? "animate-spin" : ""}`}
             />
             <span>Regenerate</span>
           </button>

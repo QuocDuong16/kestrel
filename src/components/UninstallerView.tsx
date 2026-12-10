@@ -71,10 +71,10 @@ function minKbForSizeFilter(filter: SizeFilter): number {
 }
 
 const SELECT_CLASS =
-  "h-9 w-full rounded-md border border-[#2d2d34] bg-[#141417] px-2.5 text-xs text-zinc-200 transition-colors focus:border-[#3b82f6] focus:outline-none";
+  "h-9 w-full rounded-lg border border-border-subtle bg-recessed px-2.5 text-xs text-ink transition-colors focus:border-sky-accent focus:outline-none";
 
 const SUBTLE_BTN_CLASS =
-  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#2e2e35] bg-[#222227] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#3d3d46] hover:bg-[#2a2a31] hover:text-white disabled:opacity-50";
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50";
 
 export function UninstallerView() {
   const [apps, setApps] = useState<InstalledApp[]>([]);
@@ -296,16 +296,16 @@ export function UninstallerView() {
       className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4"
     >
       {/* Top workbench strip */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#25252a] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
         <div className="flex flex-wrap items-center gap-3">
           <h2
             id="uninstaller-heading"
-            className="text-base font-semibold tracking-tight text-zinc-100"
+            className="text-base font-semibold tracking-tight text-ink"
           >
             Deep Uninstaller
           </h2>
-          <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+            <ShieldCheck className="h-3.5 w-3.5 text-status-ready" />
             <span>
               System32 &amp; core Windows paths blocked · .reg backup + Recycle
               Bin
@@ -321,7 +321,7 @@ export function UninstallerView() {
             className={SUBTLE_BTN_CLASS}
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-zinc-400 ${loading ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 text-ink-secondary ${loading ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
           </button>
@@ -331,36 +331,36 @@ export function UninstallerView() {
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-xs text-rose-200"
+          className="flex items-center gap-2 rounded-lg border border-status-error-border bg-status-error-soft px-3 py-2 text-xs text-status-error"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {stage.kind === "list" && (
-        <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e]">
-          {/* Requestly-style structured filter row */}
-          <div className="grid grid-cols-1 gap-3 border-b border-[#27272d] p-4 md:grid-cols-12">
+        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
+          {/* Structured filter row */}
+          <div className="grid grid-cols-1 gap-3 border-b border-border-subtle p-4 md:grid-cols-12">
             <div className="md:col-span-5">
-              <label className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
                 Application
               </label>
-              <div className="flex h-9 items-center gap-2 rounded-md border border-[#2d2d34] bg-[#141417] px-2.5 transition-colors focus-within:border-[#3b82f6]">
-                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
+                <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder="Search installed apps or publisher..."
                   aria-label="Filter installed applications"
-                  className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-ink-muted focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="md:col-span-3">
-              <label className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
                 Publisher
               </label>
               <select
@@ -379,7 +379,7 @@ export function UninstallerView() {
             </div>
 
             <div className="md:col-span-2">
-              <label className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
                 Minimum size
               </label>
               <select
@@ -398,7 +398,7 @@ export function UninstallerView() {
             </div>
 
             <div className="md:col-span-2">
-              <label className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
                 Sort
               </label>
               <select
@@ -415,7 +415,7 @@ export function UninstallerView() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between border-b border-[#25252b] bg-[#17171b] px-4 py-2 text-[11px] text-zinc-500">
+          <div className="flex items-center justify-between border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11px] text-ink-muted">
             <span className="tabular-nums">
               {filteredApps.length} installed{" "}
               {filteredApps.length === 1 ? "application" : "applications"}
@@ -424,47 +424,47 @@ export function UninstallerView() {
           </div>
 
           {loading ? (
-            <div className="flex flex-1 flex-col items-center justify-center py-16 text-xs text-zinc-500">
-              <Loader2 className="mb-2 h-4 w-4 animate-spin text-zinc-400" />
+            <div className="flex flex-1 flex-col items-center justify-center py-16 text-xs text-ink-muted">
+              <Loader2 className="mb-2 h-4 w-4 animate-spin text-sky-text" />
               <span>Reading installed applications...</span>
             </div>
           ) : filteredApps.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
-              <p className="text-[13px] font-medium text-zinc-300">
+              <p className="text-[13px] font-medium text-ink">
                 No matching applications
               </p>
-              <p className="mt-1 max-w-sm text-xs text-zinc-500">
+              <p className="mt-1 max-w-sm text-xs text-ink-muted">
                 Try clearing the search term or adjusting the publisher and size
                 filters.
               </p>
             </div>
           ) : (
             <ul
-              className="divide-y divide-[#25252b] bg-[#151518]"
+              className="divide-y divide-border-subtle bg-row"
               aria-label="Installed applications"
             >
               {filteredApps.map((app) => (
                 <li
                   key={app.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-[#1c1c21]"
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-zinc-100">
+                      <span className="truncate text-[13px] font-medium text-ink">
                         {app.displayName}
                       </span>
                       {app.displayVersion && (
-                        <span className="shrink-0 font-mono text-[11px] text-zinc-500 tabular-nums">
+                        <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
                           v{app.displayVersion}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-zinc-500">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-muted">
                       <span>{app.publisher ?? "Unknown publisher"}</span>
                       {app.estimatedSizeKb > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-zinc-300 tabular-nums">
+                          <span className="font-medium text-ink-secondary tabular-nums">
                             {formatBytes(app.estimatedSizeKb * 1024)}
                           </span>
                         </>
@@ -485,7 +485,7 @@ export function UninstallerView() {
                       type="button"
                       onClick={() => void handleScanOnly(app)}
                       title="Dry-run leftover scan without launching vendor uninstaller"
-                      className="h-7 cursor-pointer rounded-md border border-[#2d2d34] bg-[#202026] px-2.5 text-[11.5px] font-medium text-zinc-300 transition-colors hover:border-[#3c3c45] hover:bg-[#292931] hover:text-white"
+                      className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
                     >
                       Scan Leftovers
                     </button>
@@ -493,7 +493,7 @@ export function UninstallerView() {
                       type="button"
                       onClick={() => void handleStartUninstall(app)}
                       aria-label={`Uninstall ${app.displayName}`}
-                      className="h-7 cursor-pointer rounded-md bg-[#2563eb] px-3 text-[11.5px] font-medium text-white transition-colors hover:bg-[#3b82f6]"
+                      className="h-7 cursor-pointer rounded-lg bg-cta px-3 text-[11.5px] font-semibold text-cta-ink transition-colors hover:bg-cta-hover"
                     >
                       Uninstall
                     </button>
@@ -506,20 +506,20 @@ export function UninstallerView() {
       )}
 
       {stage.kind === "confirm-close-processes" && (
-        <div className="rounded-lg border border-[#2e2e36] bg-[#1a1a1e] p-5">
+        <div className="rounded-xl border border-border-subtle bg-panel p-5">
           <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-zinc-100">
+              <h3 className="text-sm font-semibold text-ink">
                 {stage.app.displayName} is currently running
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+              <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                 Close these background processes before uninstalling to prevent
                 file-in-use locks during removal and leftover cleanup.
               </p>
 
               <ul
-                className="mt-3 divide-y divide-[#25252b] overflow-hidden rounded-md border border-[#2a2a2f] bg-[#141417] text-xs"
+                className="mt-3 divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-recessed text-xs"
                 aria-label="Running processes"
               >
                 {stage.processes.map((proc) => (
@@ -527,10 +527,10 @@ export function UninstallerView() {
                     key={proc.pid}
                     className="flex items-center justify-between gap-2 px-3 py-2"
                   >
-                    <span className="font-mono font-medium text-zinc-200">
+                    <span className="font-mono font-medium text-ink">
                       {proc.name}
                     </span>
-                    <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    <span className="font-mono text-[11px] text-ink-muted tabular-nums">
                       PID {proc.pid}
                     </span>
                   </li>
@@ -558,7 +558,7 @@ export function UninstallerView() {
                   type="button"
                   disabled={stage.closing}
                   onClick={() => void handleCloseProcessesAndUninstall()}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#2563eb] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3b82f6] disabled:opacity-60"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-60"
                 >
                   {stage.closing && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -572,12 +572,12 @@ export function UninstallerView() {
       )}
 
       {stage.kind === "running-native" && (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] py-16 text-center">
-          <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#3b82f6]" />
-          <h3 className="text-sm font-semibold text-zinc-100">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border-subtle bg-panel py-16 text-center">
+          <Loader2 className="mb-3 h-6 w-6 animate-spin text-sky-text" />
+          <h3 className="text-sm font-semibold text-ink">
             Uninstalling {stage.app.displayName}
           </h3>
-          <p className="mt-1 max-w-md text-xs text-zinc-500">
+          <p className="mt-1 max-w-md text-xs text-ink-muted">
             Waiting for the vendor&apos;s uninstaller to finish before scanning
             for leftovers...
           </p>
@@ -585,13 +585,13 @@ export function UninstallerView() {
       )}
 
       {stage.kind === "review-leftovers" && (
-        <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-[#2a2a2f] bg-[#1a1a1e]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272d] px-4 py-3">
+        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
             <div>
-              <h3 className="text-sm font-semibold text-zinc-100">
+              <h3 className="text-sm font-semibold text-ink">
                 Dry-Run Leftover Preview — {stage.app.displayName}
               </h3>
-              <p className="mt-0.5 text-xs text-zinc-400">
+              <p className="mt-0.5 text-xs text-ink-secondary">
                 {stage.nativeResult
                   ? stage.nativeResult.message
                   : "Dry-run scan complete. Only High-confidence items are pre-selected."}
@@ -602,12 +602,12 @@ export function UninstallerView() {
               onClick={() => setStage({ kind: "list" })}
               className={SUBTLE_BTN_CLASS}
             >
-              <ArrowLeft className="h-3.5 w-3.5 text-zinc-400" />
+              <ArrowLeft className="h-3.5 w-3.5 text-ink-secondary" />
               <span>Back to Apps</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25252b] bg-[#17171b] px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2 text-xs">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -620,7 +620,7 @@ export function UninstallerView() {
                     ),
                   )
                 }
-                className="h-7 cursor-pointer rounded-md border border-[#2d2d34] bg-[#202026] px-2.5 text-[11.5px] font-medium text-zinc-300 hover:bg-[#292931]"
+                className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink hover:bg-subtle-hover"
               >
                 Select High Only
               </button>
@@ -629,26 +629,26 @@ export function UninstallerView() {
                 onClick={() =>
                   setSelectedIds(new Set(stage.scan.items.map((i) => i.id)))
                 }
-                className="h-7 cursor-pointer rounded-md border border-[#2d2d34] bg-[#202026] px-2.5 text-[11.5px] font-medium text-zinc-300 hover:bg-[#292931]"
+                className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink hover:bg-subtle-hover"
               >
                 Select All
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="h-7 cursor-pointer rounded-md border border-[#2d2d34] bg-[#202026] px-2.5 text-[11.5px] font-medium text-zinc-400 hover:bg-[#292931]"
+                className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink-secondary hover:bg-subtle-hover hover:text-ink"
               >
                 Clear
               </button>
             </div>
 
-            <div className="flex items-center gap-3 text-[11.5px] text-zinc-500 tabular-nums">
+            <div className="flex items-center gap-3 text-[11.5px] text-ink-muted tabular-nums">
               <span>
                 {stage.scan.items.length} found (
                 {formatBytes(stage.scan.totalReclaimableBytes)})
               </span>
               {stage.scan.skippedBlockedCount > 0 && (
-                <span className="text-emerald-400">
+                <span className="font-medium text-status-ready">
                   {stage.scan.skippedBlockedCount} protected paths shielded
                 </span>
               )}
@@ -657,17 +657,17 @@ export function UninstallerView() {
 
           {stage.scan.items.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
-              <CheckCircle2 className="mb-2 h-5 w-5 text-emerald-400" />
-              <h3 className="text-[13px] font-medium text-zinc-200">
+              <CheckCircle2 className="mb-2 h-5 w-5 text-status-ready" />
+              <h3 className="text-[13px] font-medium text-ink">
                 No leftover files or registry entries found
               </h3>
-              <p className="mt-1 max-w-sm text-xs text-zinc-500">
+              <p className="mt-1 max-w-sm text-xs text-ink-muted">
                 The vendor uninstaller left this system clean.
               </p>
             </div>
           ) : (
             <ul
-              className="divide-y divide-[#25252b] bg-[#151518]"
+              className="divide-y divide-border-subtle bg-row"
               aria-label="Detected leftover items"
             >
               {stage.scan.items.map((item) => {
@@ -677,7 +677,7 @@ export function UninstallerView() {
                   <li
                     key={item.id}
                     className={`px-4 py-2.5 transition-colors ${
-                      checked ? "bg-[#2563eb]/[0.08]" : "hover:bg-[#1c1c21]"
+                      checked ? "bg-sky-soft" : "hover:bg-row-hover"
                     }`}
                   >
                     <label className="flex cursor-pointer items-start gap-3">
@@ -686,32 +686,34 @@ export function UninstallerView() {
                         checked={checked}
                         onChange={() => toggleItemSelection(item.id)}
                         aria-label={`Select ${item.path}`}
-                        className="mt-0.5 h-3.5 w-3.5 accent-[#2563eb]"
+                        className="mt-0.5 h-3.5 w-3.5 accent-cta"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           {item.kind === "registryKey" ? (
-                            <Database className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <Database className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                           ) : item.kind === "directory" ? (
-                            <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <Folder className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                           ) : (
-                            <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <File className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                           )}
-                          <span className="break-all font-mono text-xs text-zinc-200">
+                          <span className="break-all font-mono text-xs text-ink">
                             {item.path}
                           </span>
                           <span
-                            className={`shrink-0 text-[10.5px] font-semibold uppercase ${
-                              isHigh ? "text-emerald-400" : "text-amber-300"
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
+                              isHigh
+                                ? "bg-status-ready-soft text-status-ready"
+                                : "bg-sunset-soft text-sunset-text"
                             }`}
                           >
                             {item.confidence}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-500">
+                        <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted">
                           <span>{item.reason}</span>
                           {item.sizeBytes > 0 && (
-                            <span className="text-zinc-400 tabular-nums">
+                            <span className="text-ink-secondary tabular-nums">
                               {formatBytes(item.sizeBytes)}
                             </span>
                           )}
@@ -724,15 +726,15 @@ export function UninstallerView() {
             </ul>
           )}
 
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-[#27272d] bg-[#1a1a1e] px-4 py-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle bg-panel-alt px-4 py-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
               <input
                 type="checkbox"
                 checked={createRestorePoint}
                 onChange={(event) =>
                   setCreateRestorePoint(event.target.checked)
                 }
-                className="h-3.5 w-3.5 accent-[#2563eb]"
+                className="h-3.5 w-3.5 accent-cta"
               />
               <span>
                 Create Windows System Restore Point (if Admin) &amp; export{" "}
@@ -744,7 +746,7 @@ export function UninstallerView() {
               type="button"
               disabled={selectedIds.size === 0}
               onClick={() => void handleConfirmCleanup()}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#2563eb] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#3b82f6] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Move to Recycle Bin ({selectedIds.size})</span>
@@ -754,12 +756,12 @@ export function UninstallerView() {
       )}
 
       {stage.kind === "cleaning" && (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] py-16 text-center">
-          <Loader2 className="mb-3 h-6 w-6 animate-spin text-[#3b82f6]" />
-          <h3 className="text-sm font-semibold text-zinc-100">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border-subtle bg-panel py-16 text-center">
+          <Loader2 className="mb-3 h-6 w-6 animate-spin text-sky-text" />
+          <h3 className="text-sm font-semibold text-ink">
             Backing up Registry &amp; moving leftovers to Recycle Bin...
           </h3>
-          <p className="mt-1 max-w-md text-xs text-zinc-500">
+          <p className="mt-1 max-w-md text-xs text-ink-muted">
             Exporting selected registry keys to <code>.reg</code> files before
             cleanup.
           </p>
@@ -767,15 +769,15 @@ export function UninstallerView() {
       )}
 
       {stage.kind === "done" && (
-        <div className="rounded-lg border border-[#2a2a2f] bg-[#1a1a1e] p-5">
+        <div className="rounded-xl border border-border-subtle bg-panel p-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-ready" />
               <div>
-                <h3 className="text-sm font-semibold text-zinc-100">
+                <h3 className="text-sm font-semibold text-ink">
                   Deep cleanup complete — {stage.app.displayName}
                 </h3>
-                <p className="mt-0.5 text-xs text-zinc-400">
+                <p className="mt-0.5 text-xs text-ink-secondary">
                   {stage.report.restorePointNote}
                 </p>
               </div>
@@ -789,33 +791,33 @@ export function UninstallerView() {
             </button>
           </div>
 
-          <dl className="mt-4 grid grid-cols-3 divide-x divide-[#26262c] rounded-md border border-[#2a2a2f] bg-[#141417] text-xs">
+          <dl className="mt-4 grid grid-cols-3 divide-x divide-border-subtle rounded-lg border border-border-subtle bg-recessed text-xs">
             <div className="px-3.5 py-2.5">
-              <dt className="text-zinc-500">Moved to Recycle Bin</dt>
-              <dd className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
+              <dt className="text-ink-muted">Moved to Recycle Bin</dt>
+              <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
                 {stage.report.trashedFiles.length}
               </dd>
             </div>
             <div className="px-3.5 py-2.5">
-              <dt className="text-zinc-500">Registry Keys Removed</dt>
-              <dd className="mt-1 text-base font-semibold text-zinc-100 tabular-nums">
+              <dt className="text-ink-muted">Registry Keys Removed</dt>
+              <dd className="mt-1 text-base font-semibold text-ink tabular-nums">
                 {stage.report.deletedRegistryKeys.length}
               </dd>
             </div>
             <div className="px-3.5 py-2.5">
-              <dt className="text-zinc-500">Blocked by Safety Layer</dt>
-              <dd className="mt-1 text-base font-semibold text-emerald-400 tabular-nums">
+              <dt className="text-ink-muted">Blocked by Safety Layer</dt>
+              <dd className="mt-1 text-base font-semibold text-status-ready tabular-nums">
                 {stage.report.blockedItems.length}
               </dd>
             </div>
           </dl>
 
           {stage.report.backupRegFiles.length > 0 && (
-            <div className="mt-4 border-t border-[#26262c] pt-3 text-xs">
-              <div className="mb-1.5 font-medium text-zinc-300">
+            <div className="mt-4 border-t border-border-subtle pt-3 text-xs">
+              <div className="mb-1.5 font-medium text-ink">
                 Registry Backups (.reg)
               </div>
-              <ul className="space-y-1 font-mono text-[11px] text-zinc-500">
+              <ul className="space-y-1 font-mono text-[11px] text-ink-muted">
                 {stage.report.backupRegFiles.map((file) => (
                   <li key={file} className="break-all">
                     {file}
@@ -826,7 +828,7 @@ export function UninstallerView() {
           )}
 
           {stage.report.failedItems.length > 0 && (
-            <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/[0.08] p-3 text-xs text-rose-200">
+            <div className="mt-3 rounded-lg border border-status-error-border bg-status-error-soft p-3 text-xs text-status-error">
               <div className="mb-1 font-medium">Skipped due to errors</div>
               <ul className="space-y-1">
                 {stage.report.failedItems.map((fail) => (
@@ -838,7 +840,7 @@ export function UninstallerView() {
               {stage.report.failedItems.some((fail) =>
                 /uac|administrator|access denied/i.test(fail.error),
               ) && (
-                <p className="mt-2 border-t border-rose-400/20 pt-2 text-[11.5px] text-amber-200">
+                <p className="mt-2 border-t border-status-error-border pt-2 text-[11.5px] text-sunset-text">
                   Some HKLM registry keys or Program Files folders require
                   Administrator (UAC) rights. Close Kestrel from the system tray
                   and relaunch with <strong>Run as administrator</strong> to
