@@ -49,6 +49,7 @@ pub fn run() {
             commands::get_system_status,
             commands::get_downloads_snapshot,
             commands::get_bridge_info,
+            commands::regenerate_bridge_token,
             commands::add_download,
             commands::pause_download,
             commands::resume_download,

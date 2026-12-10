@@ -473,11 +473,67 @@ pub fn create_backup_directory_path(app_name: &str) -> PathBuf {
         .join(format!("{timestamp}-{safe_slug}"))
 }
 
+/// Parses a Windows `UninstallString` into `(executable, arguments)` without invoking `cmd.exe`.
+/// Handles quoted executables with inner-quoted arguments, unquoted paths with spaces ending in
+/// `.exe`/`.msi`/`.bat`/`.cmd`, and bare commands such as `msiexec /X{GUID}`.
+pub fn parse_uninstall_command(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    // Case 1: Quoted executable path, e.g. `"C:\Program Files\App\unins000.exe" /S /LOG="a b.log"`.
+    if let Some(after_open) = trimmed.strip_prefix('"') {
+        let close_idx = after_open.find('"')?;
+        let exe = after_open[..close_idx].trim();
+        if exe.is_empty() {
+            return None;
+        }
+        let args = after_open[close_idx + 1..].trim();
+        return Some((exe.to_string(), args.to_string()));
+    }
+
+    // Case 2: Unquoted path containing an executable extension (even if the path itself has spaces).
+    let lower = trimmed.to_ascii_lowercase();
+    for ext in [".exe", ".msi", ".bat", ".cmd", ".com"] {
+        let mut search_from = 0usize;
+        while let Some(rel_idx) = lower[search_from..].find(ext) {
+            let end_idx = search_from + rel_idx + ext.len();
+            let boundary_ok = trimmed[end_idx..]
+                .chars()
+                .next()
+                .is_none_or(char::is_whitespace);
+            if boundary_ok {
+                let exe = trimmed[..end_idx].trim();
+                let args = trimmed[end_idx..].trim();
+                if !exe.is_empty() {
+                    return Some((exe.to_string(), args.to_string()));
+                }
+            }
+            search_from = end_idx;
+        }
+    }
+
+    // Case 3: Bare executable name + arguments, e.g. `msiexec /X{GUID}`.
+    match trimmed.find(char::is_whitespace) {
+        Some(ws_idx) => {
+            let exe = trimmed[..ws_idx].trim();
+            let args = trimmed[ws_idx..].trim();
+            if exe.is_empty() {
+                None
+            } else {
+                Some((exe.to_string(), args.to_string()))
+            }
+        }
+        None => Some((trimmed.to_string(), String::new())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         extract_search_tokens, is_blocked_fs_path, is_blocked_registry_key,
-        is_generic_or_too_short_token, matches_candidate_name,
+        is_generic_or_too_short_token, matches_candidate_name, parse_uninstall_command,
     };
 
     #[test]
@@ -553,5 +609,39 @@ mod tests {
         assert!(matches_candidate_name("VLC Media Player", &tokens).is_some());
         assert!(matches_candidate_name("Update", &tokens).is_none());
         assert!(matches_candidate_name("Microsoft", &tokens).is_none());
+    }
+
+    #[test]
+    fn parses_complex_windows_uninstall_strings() {
+        assert_eq!(
+            parse_uninstall_command("msiexec /X{12345678-1234-1234-1234-1234567890AB}"),
+            Some((
+                "msiexec".to_string(),
+                "/X{12345678-1234-1234-1234-1234567890AB}".to_string()
+            ))
+        );
+
+        assert_eq!(
+            parse_uninstall_command(r#""C:\Program Files\App\unins000.exe" /S /LOG="a b.log""#),
+            Some((
+                r"C:\Program Files\App\unins000.exe".to_string(),
+                r#"/S /LOG="a b.log""#.to_string()
+            ))
+        );
+
+        assert_eq!(
+            parse_uninstall_command(r"C:\Path\uninst.exe /SILENT"),
+            Some((r"C:\Path\uninst.exe".to_string(), "/SILENT".to_string()))
+        );
+
+        assert_eq!(
+            parse_uninstall_command(r"C:\Program Files\Legacy App\uninst.exe /S"),
+            Some((
+                r"C:\Program Files\Legacy App\uninst.exe".to_string(),
+                "/S".to_string()
+            ))
+        );
+
+        assert_eq!(parse_uninstall_command("   "), None);
     }
 }

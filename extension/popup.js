@@ -1,7 +1,7 @@
 const DEFAULT_SETTINGS = {
   enabled: true,
   minSizeMb: 5,
-  interceptUnknownSize: false,
+  interceptUnknownSize: true,
   serverUrl: "http://127.0.0.1:47921",
   token: "",
 };

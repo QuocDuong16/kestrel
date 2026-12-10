@@ -62,6 +62,11 @@ pub fn get_bridge_info(manager: State<'_, DownloadManager>) -> BridgeInfo {
 }
 
 #[tauri::command]
+pub fn regenerate_bridge_token(manager: State<'_, DownloadManager>) -> Result<BridgeInfo, String> {
+    manager.regenerate_bridge_token()
+}
+
+#[tauri::command]
 pub async fn add_download(
     manager: State<'_, DownloadManager>,
     request: AddDownloadRequest,

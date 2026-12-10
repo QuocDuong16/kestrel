@@ -7,23 +7,31 @@ use std::process::Command;
 
 use tracing::{debug, info, warn};
 use uuid::Uuid;
-use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
     KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegDeleteTreeW,
     RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
 };
+use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
 
 use super::safety::{
     create_backup_directory_path, extract_search_tokens, is_blocked_fs_path,
     is_blocked_registry_key, matches_candidate_name, normalize_registry_key,
-    normalize_windows_path,
+    normalize_windows_path, parse_uninstall_command,
 };
 use super::types::{
     CleanupFailure, CleanupReport, CleanupRequest, InstalledApp, LeftoverConfidence, LeftoverItem,
     LeftoverKind, LeftoverScanResult, RegistryHive, UninstallRunResult,
 };
+
+/// Prevents background `reg.exe` / `powershell.exe` child processes from flashing a black console window.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const UNINSTALL_BRANCHES: &[(HKEY, &str, &str, RegistryHive)] = &[
     (
@@ -64,7 +72,11 @@ fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn open_subkey(root: HKEY, subkey: &str, access: u32) -> Option<OwnedHkey> {
+fn open_subkey_status(
+    root: HKEY,
+    subkey: &str,
+    access: u32,
+) -> Result<OwnedHkey, windows::Win32::Foundation::WIN32_ERROR> {
     let wide = to_wide_null(subkey);
     let mut handle = HKEY::default();
     // SAFETY: `wide` is NUL-terminated UTF-16 and `handle` is stack-allocated.
@@ -78,10 +90,14 @@ fn open_subkey(root: HKEY, subkey: &str, access: u32) -> Option<OwnedHkey> {
         )
     };
     if status == ERROR_SUCCESS {
-        Some(OwnedHkey(handle))
+        Ok(OwnedHkey(handle))
     } else {
-        None
+        Err(status)
     }
+}
+
+fn open_subkey(root: HKEY, subkey: &str, access: u32) -> Option<OwnedHkey> {
+    open_subkey_status(root, subkey, access).ok()
 }
 
 fn enum_subkey_names(key: HKEY) -> Vec<String> {
@@ -218,7 +234,6 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
                 continue;
             };
 
-            // Skip hidden Windows system components and patches.
             if query_reg_dword(app_key.0, "SystemComponent") == Some(1) {
                 continue;
             }
@@ -280,7 +295,9 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
     Ok(apps)
 }
 
-/// Runs the application's native vendor uninstaller (`UninstallString`) and waits for exit.
+/// Runs the application's native vendor uninstaller via `ShellExecuteExW` (`SEE_MASK_NOCLOSEPROCESS`,
+/// verb `"open"`) so Windows handles complex quoting cleanly and displays the UAC prompt natively
+/// whenever the vendor uninstaller requires elevation.
 pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
     let raw_cmd = app
         .uninstall_string
@@ -290,17 +307,53 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("{} does not register an UninstallString.", app.display_name))?;
 
-    info!(app = %app.display_name, cmd = %raw_cmd, "launching native uninstaller");
+    let (exe, args) = parse_uninstall_command(raw_cmd)
+        .ok_or_else(|| format!("Could not parse UninstallString: {raw_cmd}"))?;
 
-    // Preserve Windows Registry quoting verbatim by passing through `cmd.exe /C` via `raw_arg`.
-    let status = Command::new("cmd.exe")
-        .arg("/C")
-        .raw_arg(raw_cmd)
-        .status()
-        .map_err(|err| format!("failed to launch native uninstaller: {err}"))?;
+    info!(app = %app.display_name, exe = %exe, args = %args, "launching native uninstaller via ShellExecuteExW");
 
-    let exit_code = status.code();
-    let succeeded = status.success() || exit_code == Some(3010);
+    let verb_w = to_wide_null("open");
+    let exe_w = to_wide_null(&exe);
+    let args_w = if args.is_empty() {
+        None
+    } else {
+        Some(to_wide_null(&args))
+    };
+
+    let mut info_struct = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or_default(),
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: PCWSTR(verb_w.as_ptr()),
+        lpFile: PCWSTR(exe_w.as_ptr()),
+        lpParameters: args_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |buf| PCWSTR(buf.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+
+    // SAFETY: All wide string pointers remain valid for the duration of `ShellExecuteExW`.
+    unsafe {
+        ShellExecuteExW(&mut info_struct).map_err(|err| {
+            format!("Failed to launch vendor uninstaller (UAC may have been cancelled): {err}")
+        })?;
+    }
+
+    let mut exit_code: Option<i32> = None;
+    let process_handle = info_struct.hProcess;
+    if !process_handle.is_invalid() {
+        // SAFETY: `process_handle` was returned by `ShellExecuteExW` with `SEE_MASK_NOCLOSEPROCESS`.
+        unsafe {
+            let _ = WaitForSingleObject(process_handle, INFINITE);
+            let mut raw_exit: u32 = 0;
+            if GetExitCodeProcess(process_handle, &mut raw_exit).is_ok() {
+                exit_code = Some(raw_exit as i32);
+            }
+            let _ = CloseHandle(process_handle);
+        }
+    }
+
+    let succeeded = matches!(exit_code, None | Some(0) | Some(3010));
     let message = if succeeded {
         "Vendor uninstaller completed. Ready to scan for leftover files and registry entries."
             .to_string()
@@ -363,7 +416,6 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
     let mut seen_paths = HashSet::new();
     let mut skipped_blocked_count = 0usize;
 
-    // 1. High-confidence check: previous InstallLocation directory.
     if let Some(install_loc) = app
         .install_location
         .as_deref()
@@ -397,7 +449,6 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
 
     let tokens = extract_search_tokens(&app.display_name, app.publisher.as_deref());
     if !tokens.is_empty() {
-        // 2. Scan %AppData%, %LocalAppData%, %ProgramData%, Program Files, Program Files (x86).
         let roots: Vec<(&str, PathBuf)> = [
             ("%AppData%", env::var_os("APPDATA")),
             ("%LocalAppData%", env::var_os("LOCALAPPDATA")),
@@ -445,7 +496,6 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
             }
         }
 
-        // 3. Scan HKCU\Software, HKLM\SOFTWARE, HKLM\SOFTWARE\WOW6432Node.
         let reg_roots: &[(HKEY, &str, &str)] = &[
             (HKEY_CURRENT_USER, "Software", "HKCU\\Software"),
             (HKEY_LOCAL_MACHINE, "SOFTWARE", "HKLM\\SOFTWARE"),
@@ -520,6 +570,7 @@ fn export_registry_backup(
     let out_file = backup_dir.join(format!("{index:02}-{slug}.reg"));
 
     let output = Command::new("reg.exe")
+        .creation_flags(CREATE_NO_WINDOW)
         .args(["export", key_path, &out_file.display().to_string(), "/y"])
         .output()
         .map_err(|err| format!("failed to run reg.exe export: {err}"))?;
@@ -555,21 +606,46 @@ fn delete_registry_key_tree(key_path: &str) -> Result<(), String> {
         .rsplit_once('\\')
         .ok_or_else(|| format!("refusing to delete top-level registry branch: {key_path}"))?;
 
-    let parent_handle = open_subkey(root, parent_path, KEY_WRITE.0).ok_or_else(|| {
-        format!("could not open parent key for write (may require Admin): {parent_path}")
-    })?;
+    let parent_handle = match open_subkey_status(root, parent_path, KEY_WRITE.0) {
+        Ok(handle) => handle,
+        Err(status) if status == ERROR_ACCESS_DENIED => {
+            return Err(format!(
+                "UAC / Administrator privileges required (Access Denied) to remove {key_path}. Relaunch Kestrel as Administrator and retry."
+            ));
+        }
+        Err(status) => {
+            return Err(format!(
+                "could not open parent key {parent_path} for write: Win32 error {}",
+                status.0
+            ));
+        }
+    };
 
     let wide_child = to_wide_null(child_name);
     // SAFETY: `parent_handle.0` is an open HKEY with KEY_WRITE access and `wide_child` is NUL-terminated.
     let status = unsafe { RegDeleteTreeW(parent_handle.0, PCWSTR(wide_child.as_ptr())) };
     if status == ERROR_SUCCESS {
         Ok(())
+    } else if status == ERROR_ACCESS_DENIED {
+        Err(format!(
+            "UAC / Administrator privileges required (Access Denied) to delete {key_path}. Relaunch Kestrel as Administrator and retry."
+        ))
     } else {
         Err(format!(
             "RegDeleteTreeW failed for {key_path}: code {}",
             status.0
         ))
     }
+}
+
+fn is_likely_uac_fs_error(path: &str, err_text: &str) -> bool {
+    let lower_err = err_text.to_ascii_lowercase();
+    let lower_path = normalize_windows_path(path);
+    lower_err.contains("access is denied")
+        || lower_err.contains("permission denied")
+        || lower_err.contains("privilege")
+        || lower_err.contains("0x80070005")
+        || (lower_path.contains("\\program files") && lower_err.contains("denied"))
 }
 
 fn try_create_system_restore_point(app_name: &str) -> (bool, String) {
@@ -584,6 +660,7 @@ fn try_create_system_restore_point(app_name: &str) -> (bool, String) {
     );
 
     match Command::new("powershell.exe")
+        .creation_flags(CREATE_NO_WINDOW)
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps_cmd])
         .output()
     {
@@ -596,7 +673,7 @@ fn try_create_system_restore_point(app_name: &str) -> (bool, String) {
             debug!(stderr = %stderr, "Checkpoint-Computer did not create restore point");
             (
                 false,
-                "System Restore Point skipped (requires Administrator privileges or System Protection enabled)."
+                "UAC / Administrator privileges required for System Restore Point (skipped; .reg backups were still exported)."
                     .to_string(),
             )
         }
@@ -636,7 +713,6 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
         });
     }
 
-    // Layer 2a: System Restore Point (best-effort when requested).
     let (restore_point_created, restore_point_note) = if request.create_restore_point {
         try_create_system_restore_point(&request.app_name)
     } else {
@@ -652,14 +728,12 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
     for item in &request.selected_items {
         match item.kind {
             LeftoverKind::File | LeftoverKind::Directory => {
-                // Layer 1 defense-in-depth blocklist check.
                 if is_blocked_fs_path(&item.path) {
                     warn!(path = %item.path, "blocked deletion of protected system path");
                     blocked_items.push(item.path.clone());
                     continue;
                 }
 
-                // Layer 3 soft delete -> Recycle Bin.
                 let target = Path::new(&item.path);
                 if !target.exists() {
                     continue;
@@ -670,22 +744,29 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
                         trashed_files.push(item.path.clone());
                     }
                     Err(err) => {
+                        let err_str = err.to_string();
+                        let message = if is_likely_uac_fs_error(&item.path, &err_str) {
+                            format!(
+                                "UAC / Administrator privileges required (Access Denied) to remove {}. Relaunch Kestrel as Administrator and retry.",
+                                item.path
+                            )
+                        } else {
+                            format!("Recycle Bin move failed: {err_str}")
+                        };
                         failed_items.push(CleanupFailure {
                             path: item.path.clone(),
-                            error: format!("Recycle Bin move failed: {err}"),
+                            error: message,
                         });
                     }
                 }
             }
             LeftoverKind::RegistryKey => {
-                // Layer 1 defense-in-depth blocklist check.
                 if is_blocked_registry_key(&item.path) {
                     warn!(key = %item.path, "blocked deletion of protected registry key");
                     blocked_items.push(item.path.clone());
                     continue;
                 }
 
-                // Layer 2b mandatory `.reg` backup before touching Registry.
                 match export_registry_backup(&item.path, &backup_dir, reg_export_idx) {
                     Ok(backup_path) => {
                         reg_export_idx += 1;

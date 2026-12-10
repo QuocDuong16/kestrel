@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   PlugZap,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -26,6 +27,7 @@ import {
   onDownloadsProgress,
   openDownloadFolder,
   pauseDownload,
+  regenerateBridgeToken,
   resumeDownload,
   type BridgeInfo,
   type DashboardTab,
@@ -55,6 +57,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<"token" | "pairing" | null>(null);
+  const [regeneratingToken, setRegeneratingToken] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -167,6 +170,20 @@ export function Dashboard({ initialTab }: DashboardProps) {
     },
     [bridge],
   );
+
+  const handleRegenerateToken = useCallback(async () => {
+    setRegeneratingToken(true);
+    setActionError(null);
+    try {
+      const updated = await regenerateBridgeToken();
+      setBridge(updated);
+      setCopiedMode(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRegeneratingToken(false);
+    }
+  }, []);
 
   const handleItemAction = useCallback(
     async (action: "pause" | "resume" | "cancel" | "folder", item: DownloadItem) => {
@@ -371,6 +388,19 @@ export function Dashboard({ initialTab }: DashboardProps) {
                   ) : (
                     <span>Copy Connect JSON</span>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRegenerateToken()}
+                  disabled={!bridge || regeneratingToken}
+                  title="Generate a new secret token and revoke the previous one"
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-amber-400/40 hover:bg-amber-400/12 hover:text-amber-200 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${regeneratingToken ? "animate-spin" : ""}`}
+                  />
+                  <span>Regenerate</span>
                 </button>
               </div>
             </div>

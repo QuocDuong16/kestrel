@@ -109,4 +109,25 @@ describe("Island", () => {
     fireEvent.click(folderBtn);
     expect(folderSpy).toHaveBeenCalledWith("gid-1");
   });
+
+  it("does not shrink the host window synchronously in useEffect when collapsing from expanded", async () => {
+    const modeSpy = vi
+      .spyOn(tauriBridge, "setIslandMode")
+      .mockResolvedValue();
+
+    render(<Island />);
+
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.click(island);
+    expect(island).toHaveAttribute("data-expanded", "true");
+    expect(await screen.findByRole("button", { name: /downloads/i })).toBeInTheDocument();
+
+    modeSpy.mockClear();
+
+    // Trigger collapse via Escape: useEffect must NOT immediately call setIslandMode("idle")
+    // before Framer Motion's onAnimationComplete fires.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(island).toHaveAttribute("data-expanded", "false");
+    expect(modeSpy).not.toHaveBeenCalledWith("idle");
+  });
 });

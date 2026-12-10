@@ -116,7 +116,8 @@ async fn list_downloads_handler(
     State(manager): State<DownloadManager>,
     headers: HeaderMap,
 ) -> Response {
-    if !is_authorized(manager.bridge_token(), &headers, None) {
+    let expected = manager.bridge_token();
+    if !is_authorized(&expected, &headers, None) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
@@ -131,7 +132,8 @@ async fn add_download_handler(
     headers: HeaderMap,
     Json(payload): Json<AddDownloadRequest>,
 ) -> Response {
-    if !is_authorized(manager.bridge_token(), &headers, None) {
+    let expected = manager.bridge_token();
+    if !is_authorized(&expected, &headers, None) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
@@ -151,7 +153,8 @@ async fn ws_handler(
     headers: HeaderMap,
     Query(query): Query<WsQuery>,
 ) -> Response {
-    if !is_authorized(manager.bridge_token(), &headers, query.token.as_deref()) {
+    let expected = manager.bridge_token();
+    if !is_authorized(&expected, &headers, query.token.as_deref()) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),

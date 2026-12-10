@@ -80,4 +80,29 @@ describe("Dashboard", () => {
       });
     });
   });
+
+  it("regenerates the persistent bridge token when clicking Regenerate", async () => {
+    const regenSpy = vi
+      .spyOn(tauriBridge, "regenerateBridgeToken")
+      .mockResolvedValue({
+        bridgeUrl: "http://127.0.0.1:47921",
+        wsUrl: "ws://127.0.0.1:47921/ws",
+        token: "kst_rotated_token",
+        port: 47921,
+        aria2Ready: true,
+        defaultDownloadDir: "/downloads",
+      });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const regenBtn = await screen.findByRole("button", { name: /regenerate/i });
+    await waitFor(() => {
+      expect(regenBtn).toBeEnabled();
+    });
+    fireEvent.click(regenBtn);
+
+    await waitFor(() => {
+      expect(regenSpy).toHaveBeenCalledTimes(1);
+    });
+  });
 });

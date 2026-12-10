@@ -229,6 +229,16 @@ export async function getBridgeInfo(): Promise<BridgeInfo> {
   }
 }
 
+export async function regenerateBridgeToken(): Promise<BridgeInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      ...FALLBACK_BRIDGE_INFO,
+      token: `kst_preview_${Date.now()}`,
+    };
+  }
+  return invoke<BridgeInfo>("regenerate_bridge_token");
+}
+
 export async function addDownload(input: AddDownloadInput): Promise<DownloadItem | null> {
   if (!isTauriRuntime()) {
     return null;

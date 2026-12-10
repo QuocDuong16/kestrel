@@ -1,10 +1,21 @@
 const DEFAULT_SETTINGS = {
   enabled: true,
   minSizeMb: 5,
-  interceptUnknownSize: false,
+  interceptUnknownSize: true,
   serverUrl: "http://127.0.0.1:47921",
   token: "",
 };
+
+const IGNORED_UNKNOWN_SIZE_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".txt",
+  ".json",
+  ".xml",
+  ".svg",
+  ".ico",
+  ".crx",
+]);
 
 const HEALTH_TIMEOUT_MS = 800;
 const HANDOFF_TIMEOUT_MS = 4000;
@@ -86,6 +97,30 @@ function extractBaseFilename(rawPath) {
   return last || undefined;
 }
 
+function extractExtension(nameOrPath) {
+  if (!nameOrPath || typeof nameOrPath !== "string") return "";
+  const base = nameOrPath.split(/[/\\]/).pop() || "";
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return "";
+  return base.slice(dotIdx).toLowerCase();
+}
+
+function hasIgnoredUnknownSizeExtension(downloadUrl, rawFilename) {
+  const filenameExt = extractExtension(rawFilename);
+  if (filenameExt && IGNORED_UNKNOWN_SIZE_EXTENSIONS.has(filenameExt)) {
+    return true;
+  }
+  try {
+    const pathnameExt = extractExtension(new URL(downloadUrl).pathname);
+    if (pathnameExt && IGNORED_UNKNOWN_SIZE_EXTENSIONS.has(pathnameExt)) {
+      return true;
+    }
+  } catch {
+    // Ignore malformed URL edge cases.
+  }
+  return false;
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const settings = await getSettings();
   if (!settings.enabled || !settings.token) {
@@ -103,8 +138,13 @@ chrome.downloads.onCreated.addListener(async (item) => {
   if (fileSize >= 0 && fileSize < minBytes) {
     return;
   }
-  if (fileSize < 0 && !settings.interceptUnknownSize && minBytes > 0) {
-    return;
+  if (fileSize < 0) {
+    if (!settings.interceptUnknownSize && minBytes > 0) {
+      return;
+    }
+    if (hasIgnoredUnknownSizeExtension(downloadUrl, item.filename)) {
+      return;
+    }
   }
 
   // Fast check: if Kestrel desktop app is not running, let Chrome download normally.

@@ -6,7 +6,7 @@ use tracing::debug;
 
 use super::safety::{
     create_backup_directory_path, extract_search_tokens, is_blocked_fs_path,
-    is_blocked_registry_key, matches_candidate_name,
+    is_blocked_registry_key, matches_candidate_name, parse_uninstall_command,
 };
 use super::types::{
     CleanupFailure, CleanupReport, CleanupRequest, InstalledApp, LeftoverConfidence, LeftoverItem,
@@ -153,7 +153,8 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         .or_else(|| app.quiet_uninstall_string.clone())
         .unwrap_or_else(|| format!("mock-uninstall {}", app.display_name));
 
-    debug!(app = %app.display_name, cmd = %cmd, "uninstaller/mock: simulated vendor uninstaller");
+    let parsed = parse_uninstall_command(&cmd);
+    debug!(app = %app.display_name, cmd = %cmd, parsed = ?parsed, "uninstaller/mock: simulated vendor uninstaller");
     Ok(UninstallRunResult {
         app_id: app.id.clone(),
         launched_command: cmd,

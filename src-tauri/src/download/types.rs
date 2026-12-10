@@ -18,7 +18,7 @@ pub enum DownloadStatus {
     Removed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadItem {
     pub id: String,
@@ -51,7 +51,7 @@ pub struct AddDownloadRequest {
     pub force_engine: Option<DownloadEngine>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsSnapshot {
     pub items: Vec<DownloadItem>,

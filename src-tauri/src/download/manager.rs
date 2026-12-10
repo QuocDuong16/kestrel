@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -18,12 +19,13 @@ use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus, DownloadsSnapshot,
 };
 use super::ytdlp::{
-    YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
-    spawn_ytdlp,
+    YtDlpTaskHandle, build_ytdlp_args, has_ffmpeg_available, parse_ytdlp_destination_line,
+    parse_ytdlp_progress_line, spawn_ytdlp,
 };
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
-pub const PROGRESS_POLL_INTERVAL: Duration = Duration::from_millis(500);
+pub const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(500);
+pub const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub const DEFAULT_BRIDGE_PORT: u16 = 47921;
 
 struct TrackedMeta {
@@ -36,7 +38,8 @@ struct ManagerInner {
     aria2: Aria2Client,
     aria2_args: Vec<String>,
     default_download_dir: PathBuf,
-    bridge_token: String,
+    bridge_token_path: PathBuf,
+    bridge_token: RwLock<String>,
     bridge_port: RwLock<u16>,
     aria2_ready: RwLock<bool>,
     aria2_error: RwLock<Option<String>>,
@@ -45,6 +48,7 @@ struct ManagerInner {
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
     snapshot: RwLock<DownloadsSnapshot>,
     broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
+    wake_poll: Notify,
     app_handle: RwLock<Option<AppHandle>>,
 }
 
@@ -66,11 +70,61 @@ fn resolve_default_download_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+fn resolve_bridge_token_path() -> PathBuf {
+    dirs::data_local_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("kestrel")
+        .join("bridge_token")
+}
+
+pub fn generate_bridge_token() -> String {
+    format!("kst_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+pub fn save_bridge_token(path: &Path, token: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("failed to create token directory: {err}"))?;
+    }
+    fs::write(path, token).map_err(|err| format!("failed to persist bridge token: {err}"))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::Permissions::from_mode(0o600);
+        fs::set_permissions(path, perms)
+            .map_err(|err| format!("failed to restrict bridge token permissions: {err}"))?;
+    }
+
+    Ok(())
+}
+
+pub fn load_or_create_bridge_token(path: &Path) -> Result<String, String> {
+    if let Ok(existing) = fs::read_to_string(path) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+
+    let fresh = generate_bridge_token();
+    save_bridge_token(path, &fresh)?;
+    Ok(fresh)
+}
+
 impl DownloadManager {
     pub fn new() -> Result<Self, String> {
         let default_download_dir = resolve_default_download_dir();
         let (aria2, aria2_args) = Aria2Client::new(&default_download_dir)?;
-        let bridge_token = format!("kst_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let bridge_token_path = resolve_bridge_token_path();
+        let bridge_token = match load_or_create_bridge_token(&bridge_token_path) {
+            Ok(token) => token,
+            Err(err) => {
+                warn!(error = %err, "could not persist bridge token to disk; using ephemeral token");
+                generate_bridge_token()
+            }
+        };
         let (broadcast_tx, _) = broadcast::channel(32);
 
         Ok(Self {
@@ -78,7 +132,8 @@ impl DownloadManager {
                 aria2,
                 aria2_args,
                 default_download_dir,
-                bridge_token,
+                bridge_token_path,
+                bridge_token: RwLock::new(bridge_token),
                 bridge_port: RwLock::new(DEFAULT_BRIDGE_PORT),
                 aria2_ready: RwLock::new(false),
                 aria2_error: RwLock::new(None),
@@ -87,6 +142,7 @@ impl DownloadManager {
                 ytdlp_tasks: Mutex::new(HashMap::new()),
                 snapshot: RwLock::new(DownloadsSnapshot::default()),
                 broadcast_tx,
+                wake_poll: Notify::new(),
                 app_handle: RwLock::new(None),
             }),
         })
@@ -98,8 +154,23 @@ impl DownloadManager {
         }
     }
 
-    pub fn bridge_token(&self) -> &str {
-        &self.inner.bridge_token
+    pub fn bridge_token(&self) -> String {
+        self.inner
+            .bridge_token
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Generates a new bridge token, updates in-memory auth state, and persists it to disk.
+    pub fn regenerate_bridge_token(&self) -> Result<BridgeInfo, String> {
+        let fresh = generate_bridge_token();
+        save_bridge_token(&self.inner.bridge_token_path, &fresh)?;
+        if let Ok(mut guard) = self.inner.bridge_token.write() {
+            *guard = fresh;
+        }
+        info!("regenerated and persisted Kestrel bridge token");
+        Ok(self.bridge_info())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<DownloadsSnapshot> {
@@ -117,7 +188,7 @@ impl DownloadManager {
         BridgeInfo {
             bridge_url: format!("http://127.0.0.1:{port}"),
             ws_url: format!("ws://127.0.0.1:{port}/ws"),
-            token: self.inner.bridge_token.clone(),
+            token: self.bridge_token(),
             port,
             aria2_ready,
             default_download_dir: self.inner.default_download_dir.display().to_string(),
@@ -132,7 +203,25 @@ impl DownloadManager {
             .unwrap_or_default()
     }
 
-    /// Initializes the `aria2c` sidecar RPC daemon and launches the 500ms progress emitter loop.
+    fn has_active_transfers(&self) -> bool {
+        let has_ytdlp = self
+            .inner
+            .ytdlp_tasks
+            .lock()
+            .map(|tasks| !tasks.is_empty())
+            .unwrap_or(false);
+        if has_ytdlp {
+            return true;
+        }
+        self.inner
+            .snapshot
+            .read()
+            .map(|snap| snap.active_count > 0)
+            .unwrap_or(false)
+    }
+
+    /// Initializes the `aria2c` sidecar RPC daemon and launches the adaptive progress poller
+    /// (500ms while transfers are active/queued, 5s when idle, woken immediately via `Notify`).
     pub fn start_services(&self, app: AppHandle) {
         if let Ok(mut guard) = self.inner.app_handle.write() {
             *guard = Some(app.clone());
@@ -165,19 +254,26 @@ impl DownloadManager {
                 }
             }
 
-            manager.refresh_and_emit(&app).await;
-
-            let mut ticker = tokio::time::interval(PROGRESS_POLL_INTERVAL);
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            manager.refresh_and_emit(&app, true).await;
 
             loop {
-                ticker.tick().await;
-                manager.refresh_and_emit(&app).await;
+                let interval = if manager.has_active_transfers() {
+                    ACTIVE_POLL_INTERVAL
+                } else {
+                    IDLE_POLL_INTERVAL
+                };
+
+                tokio::select! {
+                    _ = tokio::time::sleep(interval) => {}
+                    _ = manager.inner.wake_poll.notified() => {}
+                }
+
+                manager.refresh_and_emit(&app, false).await;
             }
         });
     }
 
-    pub async fn refresh_and_emit(&self, app: &AppHandle) {
+    pub async fn refresh_and_emit(&self, app: &AppHandle, force_emit: bool) {
         let mut combined_items: Vec<DownloadItem> = Vec::new();
         let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
 
@@ -232,11 +328,21 @@ impl DownloadManager {
             self.inner.aria2_error.read().ok().and_then(|e| e.clone()),
         );
 
-        if let Ok(mut slot) = self.inner.snapshot.write() {
-            *slot = snapshot.clone();
+        let changed = self
+            .inner
+            .snapshot
+            .write()
+            .map(|mut slot| {
+                let is_different = *slot != snapshot;
+                *slot = snapshot.clone();
+                is_different
+            })
+            .unwrap_or(true);
+
+        if force_emit || changed {
+            let _ = self.inner.broadcast_tx.send(snapshot.clone());
+            let _ = app.emit(DOWNLOADS_PROGRESS_EVENT, &snapshot);
         }
-        let _ = self.inner.broadcast_tx.send(snapshot.clone());
-        let _ = app.emit(DOWNLOADS_PROGRESS_EVENT, &snapshot);
     }
 
     pub async fn add_download(&self, req: AddDownloadRequest) -> Result<DownloadItem, String> {
@@ -286,9 +392,7 @@ impl DownloadManager {
             )?,
         };
 
-        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
-            self.refresh_and_emit(&app).await;
-        }
+        self.inner.wake_poll.notify_one();
         Ok(item)
     }
 
@@ -411,7 +515,16 @@ impl DownloadManager {
             map.insert(id.clone(), initial_item.clone());
         }
 
-        let args = build_ytdlp_args(url, save_dir, out_filename, cookies, user_agent, referer);
+        let ffmpeg_present = has_ffmpeg_available();
+        let args = build_ytdlp_args(
+            url,
+            save_dir,
+            out_filename,
+            cookies,
+            user_agent,
+            referer,
+            ffmpeg_present,
+        );
 
         let inner_for_line = Arc::clone(&self.inner);
         let id_for_line = id.clone();
@@ -474,6 +587,7 @@ impl DownloadManager {
                         }
                     }
                 }
+                inner_for_done.wake_poll.notify_one();
             },
         )?;
 
@@ -481,7 +595,12 @@ impl DownloadManager {
             tasks.insert(id.clone(), task_handle);
         }
 
-        info!(id = %id, url = %url, "started yt-dlp video download");
+        info!(
+            id = %id,
+            url = %url,
+            ffmpeg_present,
+            "started yt-dlp video download"
+        );
         Ok(initial_item)
     }
 
@@ -493,9 +612,7 @@ impl DownloadManager {
             );
         }
         let _ = self.inner.aria2.pause(id).await?;
-        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
-            self.refresh_and_emit(&app).await;
-        }
+        self.inner.wake_poll.notify_one();
         Ok(())
     }
 
@@ -504,9 +621,7 @@ impl DownloadManager {
             return Err("yt-dlp stream resume is not supported for active handles.".to_string());
         }
         let _ = self.inner.aria2.unpause(id).await?;
-        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
-            self.refresh_and_emit(&app).await;
-        }
+        self.inner.wake_poll.notify_one();
         Ok(())
     }
 
@@ -521,7 +636,6 @@ impl DownloadManager {
                 map.remove(id);
             }
         } else {
-            // Try removing active/paused transfer first, then purge stopped result.
             let _ = self.inner.aria2.force_remove(id).await;
             let _ = self.inner.aria2.remove_download_result(id).await;
             if let Ok(mut meta) = self.inner.aria2_meta.write() {
@@ -529,9 +643,7 @@ impl DownloadManager {
             }
         }
 
-        if let Some(app) = self.inner.app_handle.read().ok().and_then(|g| g.clone()) {
-            self.refresh_and_emit(&app).await;
-        }
+        self.inner.wake_poll.notify_one();
         Ok(())
     }
 
@@ -627,7 +739,13 @@ pub fn build_snapshot(
 
 #[cfg(test)]
 mod tests {
-    use super::build_snapshot;
+    use std::fs;
+
+    use uuid::Uuid;
+
+    use super::{
+        build_snapshot, generate_bridge_token, load_or_create_bridge_token, save_bridge_token,
+    };
     use crate::download::types::{DownloadEngine, DownloadItem, DownloadStatus};
 
     fn sample_item(
@@ -677,5 +795,40 @@ mod tests {
             snap.primary_item.as_ref().map(|i| i.id.as_str()),
             Some("fast")
         );
+    }
+
+    #[test]
+    fn persists_reloads_and_regenerates_bridge_token_with_restricted_permissions() {
+        let dir = std::env::temp_dir().join(format!("kestrel-tok-test-{}", Uuid::new_v4()));
+        let token_file = dir.join("bridge_token");
+
+        let first = load_or_create_bridge_token(&token_file).unwrap_or_else(|_| unreachable!());
+        assert!(first.starts_with("kst_"));
+        assert!(token_file.exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&token_file)
+                .unwrap_or_else(|_| unreachable!())
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Subsequent load returns the exact same token instead of regenerating.
+        let reloaded = load_or_create_bridge_token(&token_file).unwrap_or_else(|_| unreachable!());
+        assert_eq!(reloaded, first);
+
+        // Overwriting with a regenerated token persists cleanly.
+        let regenerated = generate_bridge_token();
+        assert_ne!(regenerated, first);
+        save_bridge_token(&token_file, &regenerated).unwrap_or_else(|_| unreachable!());
+        let after_regen =
+            load_or_create_bridge_token(&token_file).unwrap_or_else(|_| unreachable!());
+        assert_eq!(after_regen, regenerated);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

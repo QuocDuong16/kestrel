@@ -710,6 +710,16 @@ export function UninstallerView() {
                   </li>
                 ))}
               </ul>
+              {stage.report.failedItems.some((fail) =>
+                /uac|administrator|access denied/i.test(fail.error),
+              ) && (
+                <p className="mt-2.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-[11.5px] text-amber-200">
+                  Some HKLM registry keys or Program Files folders require
+                  Administrator (UAC) rights. Close Kestrel from the system tray
+                  and relaunch with <strong>Run as administrator</strong> to
+                  clean the remaining items.
+                </p>
+              )}
             </div>
           )}
         </div>

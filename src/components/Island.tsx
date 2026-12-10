@@ -54,6 +54,7 @@ export function Island() {
     EMPTY_DOWNLOADS_SNAPSHOT,
   );
   const closeTimerRef = useRef<number | null>(null);
+  const prevExpandedRef = useRef(false);
 
   const primaryItem = downloads.primaryItem;
   const hasLiveDownload =
@@ -159,9 +160,13 @@ export function Island() {
     };
   }, [clearCloseTimer]);
 
-  // Keep host window bounds in sync when switching between idle <-> active compact pills.
+  // Sync host window bounds only when already collapsed and toggling between idle <-> active.
+  // When collapsing from expanded -> collapsed, wait for Framer Motion's `onAnimationComplete`
+  // so the OS window never clips the spring animation mid-flight.
   useEffect(() => {
-    if (!expanded) {
+    const wasExpanded = prevExpandedRef.current;
+    prevExpandedRef.current = expanded;
+    if (!expanded && !wasExpanded) {
       void setIslandMode(hasLiveDownload ? "active" : "idle");
     }
   }, [expanded, hasLiveDownload]);

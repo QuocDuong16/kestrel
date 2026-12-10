@@ -1,3 +1,4 @@
+use std::env;
 use std::path::Path;
 
 use tauri::AppHandle;
@@ -28,6 +29,33 @@ impl YtDlpTaskHandle {
     }
 }
 
+/// Checks whether `ffmpeg` is available beside the executable or on `PATH`.
+pub fn has_ffmpeg_available() -> bool {
+    let exe_name = if cfg!(target_os = "windows") {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+
+    if let Ok(current_exe) = env::current_exe()
+        && let Some(dir) = current_exe.parent()
+        && (dir.join(exe_name).is_file() || dir.join("binaries").join(exe_name).is_file())
+    {
+        return true;
+    }
+
+    if let Some(path_var) = env::var_os("PATH") {
+        for entry in env::split_paths(&path_var) {
+            if entry.join(exe_name).is_file() {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn build_ytdlp_args(
     url: &str,
     save_dir: &Path,
@@ -35,6 +63,7 @@ pub fn build_ytdlp_args(
     cookies: Option<&str>,
     user_agent: Option<&str>,
     referer: Option<&str>,
+    has_ffmpeg: bool,
 ) -> Vec<String> {
     let output_template = match filename {
         Some(name) if !name.trim().is_empty() => save_dir.join(name).display().to_string(),
@@ -50,6 +79,13 @@ pub fn build_ytdlp_args(
         "-o".to_string(),
         output_template,
     ];
+
+    if !has_ffmpeg {
+        // Without ffmpeg available for stream muxing, download a single progressive stream
+        // containing both video and audio so yt-dlp never fails at the [Merger] stage.
+        args.push("-f".to_string());
+        args.push("best[ext=mp4]/best".to_string());
+    }
 
     if let Some(ua) = user_agent.filter(|v| !v.trim().is_empty()) {
         args.push("--user-agent".to_string());
@@ -275,7 +311,35 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_ytdlp_destination_line, parse_ytdlp_progress_line};
+    use std::path::Path;
+
+    use super::{build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line};
+
+    #[test]
+    fn selects_progressive_format_when_ffmpeg_is_missing() {
+        let without_ffmpeg = build_ytdlp_args(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            Path::new("/downloads"),
+            None,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert!(without_ffmpeg.contains(&"-f".to_string()));
+        assert!(without_ffmpeg.contains(&"best[ext=mp4]/best".to_string()));
+
+        let with_ffmpeg = build_ytdlp_args(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            Path::new("/downloads"),
+            None,
+            None,
+            None,
+            None,
+            true,
+        );
+        assert!(!with_ffmpeg.contains(&"-f".to_string()));
+    }
 
     #[test]
     fn parses_structured_ytdlp_progress_line() {
