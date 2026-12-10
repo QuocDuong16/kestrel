@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.6] - 2026-12-10
+
+### Added
+- **IDM-Style Quick Download Card on Dynamic Island**: Intercepted downloads from the Chrome Extension (`POST /api/v1/intercept`), drag-and-drop, and `Ctrl+V` now spring open an inline confirmation card right inside the Dynamic Island showing filename, host, file size/queue badge, 1-click video quality presets (`Best`, `1080p`, `720p`, `MP3`) or direct `aria2c ×16` save folder summary, plus **Cancel**, **Options** (opens full Dashboard options modal), and **Start Download**.
+- **Dual Theme — Twilight Light & Midnight Dark**: Rebuilt Kestrel's design system around Sky Blue (`#8DB9F0`), Soft Lavender (`#E9E8F8`), and Sunset Peach (`#F5B69E`) with a 1-click Sun/Moon switcher in the `TitleBar`, visual **Appearance** selector cards in `Settings`, persisted theme preference in `settings.json` with zero-flash lazy Dashboard window creation, and a harmonized Midnight Obsidian Dynamic Island featuring a `#8DB9F0 → #E9E8F8 → #F5B69E` media spectrum visualizer.
+
+### Fixed
+- **Windows cross-compile cleanup**: Removed duplicate `bring_window_to_front` helper in `platform/win.rs` and kept browser session cookies/headers strictly in Rust memory (`#[serde(skip_serializing)]`) during download interception.
+
 ## [0.1.5] - 2026-12-10
 
 ### Added
