@@ -22,6 +22,7 @@ import {
   EMPTY_DOWNLOADS_SNAPSHOT,
   addDownload,
   cancelDownload,
+  clearCompletedDownloads,
   getBridgeInfo,
   getDownloadsSnapshot,
   getFfmpegStatus,
@@ -32,8 +33,11 @@ import {
   onFfmpegStatus,
   openDownloadFolder,
   pauseDownload,
+  pickDownloadFolder,
   regenerateBridgeToken,
   resumeDownload,
+  setAutoHideWhenIdle,
+  setAutostartEnabled,
   type BridgeInfo,
   type DashboardTab,
   type DownloadItem,
@@ -238,6 +242,57 @@ export function Dashboard({ initialTab }: DashboardProps) {
     }
   }, []);
 
+  const handleToggleAutostart = useCallback(async () => {
+    if (!status) return;
+    setActionError(null);
+    try {
+      const enabled = await setAutostartEnabled(!status.autostartEnabled);
+      setStatus((prev) =>
+        prev ? { ...prev, autostartEnabled: enabled } : prev,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, [status]);
+
+  const handleToggleAutoHide = useCallback(async () => {
+    if (!status) return;
+    setActionError(null);
+    try {
+      const updated = await setAutoHideWhenIdle(!status.autoHideWhenIdle);
+      setStatus((prev) =>
+        prev
+          ? { ...prev, autoHideWhenIdle: updated.autoHideWhenIdle }
+          : prev,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, [status]);
+
+  const handlePickDownloadFolder = useCallback(async () => {
+    setActionError(null);
+    try {
+      const updated = await pickDownloadFolder();
+      if (updated) {
+        setBridge(updated);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handleClearCompleted = useCallback(async () => {
+    setActionError(null);
+    try {
+      await clearCompletedDownloads();
+      const refreshed = await getDownloadsSnapshot();
+      setDownloads(refreshed);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const handleItemAction = useCallback(
     async (action: "pause" | "resume" | "cancel" | "folder", item: DownloadItem) => {
       setActionError(null);
@@ -313,18 +368,50 @@ export function Dashboard({ initialTab }: DashboardProps) {
           </nav>
         </div>
 
-        <div className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-[11.5px] leading-relaxed text-zinc-400">
-          <div className="mb-1.5 flex items-center gap-1.5 font-medium text-zinc-200">
-            <Cpu className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Lazy WebView</span>
+        <div className="space-y-2.5">
+          {/* Quick desktop behavior preferences */}
+          <div className="space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-xs">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-zinc-300">
+              <span>Launch at startup</span>
+              <input
+                type="checkbox"
+                checked={Boolean(status?.autostartEnabled)}
+                onChange={() => void handleToggleAutostart()}
+                className="h-3.5 w-3.5 accent-amber-400"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-zinc-300">
+              <span>Auto-hide when idle</span>
+              <input
+                type="checkbox"
+                checked={Boolean(status?.autoHideWhenIdle)}
+                onChange={() => void handleToggleAutoHide()}
+                className="h-3.5 w-3.5 accent-amber-400"
+              />
+            </label>
+            <div className="flex items-center justify-between pt-0.5 text-[11px] text-zinc-500">
+              <span>Island hotkey</span>
+              <kbd className="rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                {status?.globalShortcut ?? "Alt+K"}
+              </kbd>
+            </div>
           </div>
-          <p>
-            Closing this window destroys its WebView process while aria2c and
-            the tray bridge stay active in Rust.
-          </p>
-          <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[11px] text-zinc-500">
-            <span>{status?.platform ?? "initializing"}</span>
-            <span className="tabular-nums">v{status?.appVersion ?? "0.1.0"}</span>
+
+          <div className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-[11.5px] leading-relaxed text-zinc-400">
+            <div className="mb-1.5 flex items-center gap-1.5 font-medium text-zinc-200">
+              <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Lazy WebView</span>
+            </div>
+            <p>
+              Closing this window destroys its WebView process while aria2c and
+              the tray bridge stay active in Rust.
+            </p>
+            <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[11px] text-zinc-500">
+              <span>{status?.platform ?? "initializing"}</span>
+              <span className="tabular-nums">
+                v{status?.appVersion ?? "0.1.0"}
+              </span>
+            </div>
           </div>
         </div>
       </aside>
@@ -396,6 +483,20 @@ export function Dashboard({ initialTab }: DashboardProps) {
                     )}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => void handlePickDownloadFolder()}
+                  title={
+                    bridge?.defaultDownloadDir
+                      ? `Current folder: ${bridge.defaultDownloadDir}`
+                      : "Change default download folder"
+                  }
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.08]"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Change Folder</span>
+                </button>
 
                 <button
                   type="button"
@@ -541,8 +642,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
               </div>
             )}
 
-            {/* Filter tabs */}
-            <div className="mb-3 flex items-center justify-between">
+            {/* Filter tabs & Clear Completed */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#10141c] p-1 text-xs">
                 {(["all", "active", "completed"] as const).map((tabKey) => (
                   <button
@@ -559,10 +660,24 @@ export function Dashboard({ initialTab }: DashboardProps) {
                   </button>
                 ))}
               </div>
-              <span className="text-xs text-zinc-500 tabular-nums">
-                {filteredItems.length}{" "}
-                {filteredItems.length === 1 ? "transfer" : "transfers"}
-              </span>
+              <div className="flex items-center gap-3">
+                {downloads.items.some(
+                  (item) =>
+                    item.status === "complete" || item.status === "error",
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearCompleted()}
+                    className="cursor-pointer rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-rose-400/35 hover:bg-rose-500/10 hover:text-rose-200"
+                  >
+                    Clear Completed
+                  </button>
+                )}
+                <span className="text-xs text-zinc-500 tabular-nums">
+                  {filteredItems.length}{" "}
+                  {filteredItems.length === 1 ? "transfer" : "transfers"}
+                </span>
+              </div>
             </div>
 
             {filteredItems.length === 0 ? (

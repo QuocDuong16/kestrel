@@ -27,11 +27,16 @@ impl IslandMode {
     }
 }
 
-/// Shared runtime state managed by Tauri across the Island, Tray, and Lazy Dashboard.
+/// Shared runtime state managed by Tauri across the Island, Tray, Media, and Lazy Dashboard.
 #[derive(Debug, Default)]
 pub struct AppState {
     user_hidden: AtomicBool,
     fullscreen_hidden: AtomicBool,
+    auto_hide_when_idle: AtomicBool,
+    auto_hidden: AtomicBool,
+    has_active_media: AtomicBool,
+    has_active_toast: AtomicBool,
+    ignoring_cursor: AtomicBool,
     island_mode: AtomicU8,
 }
 
@@ -52,6 +57,46 @@ impl AppState {
         self.fullscreen_hidden.store(hidden, Ordering::Relaxed);
     }
 
+    pub fn auto_hide_when_idle(&self) -> bool {
+        self.auto_hide_when_idle.load(Ordering::Relaxed)
+    }
+
+    pub fn set_auto_hide_when_idle(&self, enabled: bool) {
+        self.auto_hide_when_idle.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_auto_hidden(&self) -> bool {
+        self.auto_hidden.load(Ordering::Relaxed)
+    }
+
+    pub fn set_auto_hidden(&self, hidden: bool) {
+        self.auto_hidden.store(hidden, Ordering::Relaxed);
+    }
+
+    pub fn has_active_media(&self) -> bool {
+        self.has_active_media.load(Ordering::Relaxed)
+    }
+
+    pub fn set_has_active_media(&self, active: bool) {
+        self.has_active_media.store(active, Ordering::Relaxed);
+    }
+
+    pub fn has_active_toast(&self) -> bool {
+        self.has_active_toast.load(Ordering::Relaxed)
+    }
+
+    pub fn set_has_active_toast(&self, active: bool) {
+        self.has_active_toast.store(active, Ordering::Relaxed);
+    }
+
+    pub fn is_ignoring_cursor(&self) -> bool {
+        self.ignoring_cursor.load(Ordering::Relaxed)
+    }
+
+    pub fn set_ignoring_cursor(&self, ignoring: bool) {
+        self.ignoring_cursor.store(ignoring, Ordering::Relaxed);
+    }
+
     pub fn island_mode(&self) -> IslandMode {
         IslandMode::from_u8(self.island_mode.load(Ordering::Relaxed))
     }
@@ -60,9 +105,9 @@ impl AppState {
         self.island_mode.store(mode as u8, Ordering::Relaxed);
     }
 
-    /// Island is effectively visible unless either hidden by the user or suppressed by a fullscreen app.
+    /// Island is effectively visible unless hidden by the user, fullscreen app, or idle auto-hide.
     pub fn is_island_visible(&self) -> bool {
-        !self.is_user_hidden() && !self.is_fullscreen_hidden()
+        !self.is_user_hidden() && !self.is_fullscreen_hidden() && !self.is_auto_hidden()
     }
 }
 
@@ -78,6 +123,10 @@ mod tests {
 
         state.set_island_mode(IslandMode::Active);
         assert_eq!(state.island_mode(), IslandMode::Active);
+
+        state.set_auto_hidden(true);
+        assert!(!state.is_island_visible());
+        state.set_auto_hidden(false);
 
         state.set_fullscreen_hidden(true);
         assert!(!state.is_island_visible());

@@ -1,5 +1,6 @@
 pub mod aria2;
 pub mod ffmpeg;
+pub mod history;
 pub mod manager;
 pub mod routing;
 pub mod server;

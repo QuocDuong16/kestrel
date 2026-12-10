@@ -7,10 +7,17 @@ mod mock;
 mod win;
 
 #[cfg(not(target_os = "windows"))]
-pub use mock::{execute_cleanup, list_installed_apps, run_native_uninstaller, scan_leftovers};
+pub use mock::{
+    close_running_processes, execute_cleanup, find_running_processes, list_installed_apps,
+    run_native_uninstaller, scan_leftovers,
+};
 #[cfg(target_os = "windows")]
-pub use win::{execute_cleanup, list_installed_apps, run_native_uninstaller, scan_leftovers};
+pub use win::{
+    close_running_processes, execute_cleanup, find_running_processes, list_installed_apps,
+    run_native_uninstaller, scan_leftovers,
+};
 
 pub use types::{
-    CleanupReport, CleanupRequest, InstalledApp, LeftoverScanResult, UninstallRunResult,
+    CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
+    RunningProcessInfo, UninstallRunResult,
 };

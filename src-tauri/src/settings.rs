@@ -1,0 +1,140 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use serde::{Deserialize, Serialize};
+use tracing::warn;
+
+pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    #[serde(default)]
+    pub auto_hide_when_idle: bool,
+    #[serde(default)]
+    pub default_download_dir: Option<String>,
+    #[serde(default = "default_shortcut")]
+    pub global_shortcut: String,
+}
+
+fn default_shortcut() -> String {
+    DEFAULT_GLOBAL_SHORTCUT.to_string()
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            auto_hide_when_idle: false,
+            default_download_dir: None,
+            global_shortcut: default_shortcut(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct SettingsStore {
+    path: PathBuf,
+    inner: Arc<RwLock<AppSettings>>,
+}
+
+pub fn default_settings_path() -> PathBuf {
+    dirs::data_local_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("kestrel")
+        .join("settings.json")
+}
+
+pub fn load_settings_from_path(path: &Path) -> AppSettings {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return AppSettings::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_settings_to_path(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("failed to create settings directory: {err}"))?;
+    }
+    let payload = serde_json::to_string_pretty(settings)
+        .map_err(|err| format!("failed to serialize settings: {err}"))?;
+    let tmp_path = path.with_extension("json.tmp");
+    fs::write(&tmp_path, payload).map_err(|err| format!("failed to write settings file: {err}"))?;
+    fs::rename(&tmp_path, path).map_err(|err| format!("failed to replace settings file: {err}"))?;
+    Ok(())
+}
+
+impl SettingsStore {
+    pub fn load_default() -> Self {
+        Self::load_at(default_settings_path())
+    }
+
+    pub fn load_at(path: PathBuf) -> Self {
+        let loaded = load_settings_from_path(&path);
+        Self {
+            path,
+            inner: Arc::new(RwLock::new(loaded)),
+        }
+    }
+
+    pub fn get(&self) -> AppSettings {
+        self.inner
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn update<F>(&self, mutate: F) -> Result<AppSettings, String>
+    where
+        F: FnOnce(&mut AppSettings),
+    {
+        let next = {
+            let mut guard = self
+                .inner
+                .write()
+                .map_err(|_| "settings lock poisoned".to_string())?;
+            mutate(&mut guard);
+            guard.clone()
+        };
+        if let Err(err) = save_settings_to_path(&self.path, &next) {
+            warn!(error = %err, "failed to persist updated settings");
+            return Err(err);
+        }
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use uuid::Uuid;
+
+    use super::{AppSettings, DEFAULT_GLOBAL_SHORTCUT, SettingsStore};
+
+    #[test]
+    fn persists_and_reloads_app_settings() {
+        let dir = std::env::temp_dir().join(format!("kestrel-settings-{}", Uuid::new_v4()));
+        let file = dir.join("settings.json");
+
+        let store = SettingsStore::load_at(file.clone());
+        assert_eq!(store.get(), AppSettings::default());
+        assert_eq!(store.get().global_shortcut, DEFAULT_GLOBAL_SHORTCUT);
+        assert!(!store.get().auto_hide_when_idle);
+
+        let updated = store
+            .update(|s| {
+                s.auto_hide_when_idle = true;
+                s.default_download_dir = Some("/tmp/kestrel-dl".to_string());
+            })
+            .unwrap_or_else(|_| unreachable!());
+        assert!(updated.auto_hide_when_idle);
+
+        let reloaded = SettingsStore::load_at(file);
+        assert_eq!(reloaded.get(), updated);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

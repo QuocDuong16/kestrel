@@ -130,4 +130,54 @@ describe("UninstallerView", () => {
       await screen.findByText(/Deep cleanup complete — Discord/),
     ).toBeInTheDocument();
   });
+
+  it("warns when target app processes are running and closes them only after user confirmation", async () => {
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue(SAMPLE_APPS);
+    vi.spyOn(tauriBridge, "checkRunningProcesses").mockResolvedValue([
+      {
+        pid: 14208,
+        name: "Discord.exe",
+        exePath: "C:\\Users\\dev\\AppData\\Local\\Discord\\Discord.exe",
+      },
+    ]);
+    const closeSpy = vi
+      .spyOn(tauriBridge, "closeRunningProcesses")
+      .mockResolvedValue({ closedPids: [14208], failedPids: [] });
+    const nativeSpy = vi
+      .spyOn(tauriBridge, "runNativeUninstaller")
+      .mockResolvedValue({
+        appId: "hkcu-discord",
+        launchedCommand: "Update.exe --uninstall",
+        exitCode: 0,
+        succeeded: true,
+        message: "Vendor uninstaller completed.",
+      });
+    vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
+      appId: "hkcu-discord",
+      appName: "Discord",
+      skippedBlockedCount: 0,
+      totalReclaimableBytes: 0,
+      items: [],
+    });
+
+    render(<UninstallerView />);
+    expect(await screen.findByText("Discord")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall Discord" }));
+
+    expect(
+      await screen.findByText(/Discord is currently running/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Discord.exe")).toBeInTheDocument();
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Close App & Uninstall/i }),
+    );
+
+    await waitFor(() => {
+      expect(closeSpy).toHaveBeenCalledWith([14208]);
+      expect(nativeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
 });

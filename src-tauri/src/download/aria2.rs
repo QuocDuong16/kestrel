@@ -330,6 +330,10 @@ impl Aria2Client {
         .await
     }
 
+    pub async fn purge_download_result(&self) -> Result<String, String> {
+        self.call("aria2.purgeDownloadResult", Vec::new()).await
+    }
+
     pub fn kill_process(&self) {
         if let Ok(mut guard) = self.process.lock()
             && let Some(proc) = guard.take()

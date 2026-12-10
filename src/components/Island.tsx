@@ -1,30 +1,53 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
+  CheckCircle2,
   Download,
   FolderOpen,
+  Link2,
+  Music2,
   PackageX,
   Pause,
   Pin,
   PinOff,
   Play,
+  SkipBack,
+  SkipForward,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 
 import { useClock } from "../hooks/useClock";
 import { formatEta, formatSpeed } from "../lib/format";
 import {
   EMPTY_DOWNLOADS_SNAPSHOT,
+  EMPTY_MEDIA_SESSION,
+  addDownload,
+  controlMediaNext,
+  controlMediaPlayPause,
+  controlMediaPrevious,
   getDownloadsSnapshot,
+  getMediaStatus,
   getSystemStatus,
   onDownloadsProgress,
+  onIslandToggleExpand,
+  onMediaStatus,
   openDashboard,
   openDownloadFolder,
   pauseDownload,
   resumeDownload,
   setIslandMode,
+  setIslandToastActive,
   type DashboardTab,
+  type DownloadStatus,
   type DownloadsSnapshot,
   type IslandMode,
+  type MediaSessionInfo,
   type SystemStatus,
 } from "../lib/tauri";
 import { KestrelMark } from "./KestrelMark";
@@ -37,6 +60,7 @@ const ACTIVE_PILL_HEIGHT = 38;
 const EXPANDED_WIDTH = 380;
 const EXPANDED_HEIGHT = 140;
 const HOVER_CLOSE_DELAY_MS = 220;
+const TOAST_DURATION_MS = 3800;
 
 const ISLAND_SPRING = {
   type: "spring" as const,
@@ -45,27 +69,68 @@ const ISLAND_SPRING = {
   mass: 0.8,
 };
 
+interface IslandToast {
+  kind: "success" | "error" | "queued";
+  title: string;
+  itemId?: string;
+}
+
+function extractDroppedHttpUrl(raw: string): string | null {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  for (const candidate of lines) {
+    if (/^https?:\/\/\S+/i.test(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [downloads, setDownloads] = useState<DownloadsSnapshot>(
     EMPTY_DOWNLOADS_SNAPSHOT,
   );
+  const [media, setMedia] = useState<MediaSessionInfo>(EMPTY_MEDIA_SESSION);
+  const [toast, setToast] = useState<IslandToast | null>(null);
+
   const closeTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const prevExpandedRef = useRef(false);
+  const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
 
   const primaryItem = downloads.primaryItem;
   const hasLiveDownload =
     downloads.activeCount > 0 ||
     (primaryItem !== null && primaryItem.status === "paused");
+  const hasMedia = media.active;
+  const hasCompactBanner =
+    dragActive || hasLiveDownload || toast !== null || hasMedia;
 
   const visualMode: IslandMode = expanded
     ? "expanded"
-    : hasLiveDownload
+    : hasCompactBanner
       ? "active"
       : "idle";
+
+  const showToast = useCallback((nextToast: IslandToast) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast(nextToast);
+    void setIslandToastActive(true);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      void setIslandToastActive(false);
+      toastTimerRef.current = null;
+    }, TOAST_DURATION_MS);
+  }, []);
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -125,9 +190,63 @@ export function Island() {
     }
   }, [primaryItem]);
 
-  const handleOpenFolder = useCallback(async () => {
-    await openDownloadFolder(primaryItem?.id);
-  }, [primaryItem]);
+  const handleOpenFolder = useCallback(
+    async (itemId?: string) => {
+      await openDownloadFolder(itemId ?? primaryItem?.id);
+    },
+    [primaryItem],
+  );
+
+  const enqueueDroppedOrPastedUrl = useCallback(
+    async (url: string) => {
+      try {
+        const created = await addDownload({ url });
+        showToast({
+          kind: "queued",
+          title: `Queued: ${created?.filename ?? url}`,
+          itemId: created?.id,
+        });
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Could not queue link",
+        });
+      }
+    },
+    [showToast],
+  );
+
+  // Detect active/queued -> complete/error transitions for the 4-second completion toast.
+  const applyDownloadsSnapshot = useCallback(
+    (snap: DownloadsSnapshot) => {
+      const prevMap = prevStatusesRef.current;
+      for (const item of snap.items) {
+        const prevStatus = prevMap.get(item.id);
+        if (prevStatus === "active" || prevStatus === "queued") {
+          if (item.status === "complete") {
+            showToast({
+              kind: "success",
+              title: `Done: ${item.filename}`,
+              itemId: item.id,
+            });
+          } else if (item.status === "error") {
+            showToast({
+              kind: "error",
+              title: `Failed: ${item.filename}`,
+              itemId: item.id,
+            });
+          }
+        }
+      }
+      const nextMap = new Map<string, DownloadStatus>();
+      for (const item of snap.items) {
+        nextMap.set(item.id, item.status);
+      }
+      prevStatusesRef.current = nextMap;
+      setDownloads(snap);
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     let active = true;
@@ -138,27 +257,63 @@ export function Island() {
     });
     void getDownloadsSnapshot().then((snap) => {
       if (active) {
-        setDownloads(snap);
+        applyDownloadsSnapshot(snap);
+      }
+    });
+    void getMediaStatus().then((nextMedia) => {
+      if (active) {
+        setMedia(nextMedia);
       }
     });
 
-    let unlisten: (() => void) | null = null;
+    let unlistenDownloads: (() => void) | null = null;
+    let unlistenMedia: (() => void) | null = null;
+    let unlistenHotkey: (() => void) | null = null;
+
     void onDownloadsProgress((snap) => {
       if (active) {
-        setDownloads(snap);
+        applyDownloadsSnapshot(snap);
       }
     }).then((fn) => {
-      unlisten = fn;
+      unlistenDownloads = fn;
+    });
+
+    void onMediaStatus((nextMedia) => {
+      if (active) {
+        setMedia(nextMedia);
+      }
+    }).then((fn) => {
+      unlistenMedia = fn;
+    });
+
+    void onIslandToggleExpand(() => {
+      if (!active) return;
+      clearCloseTimer();
+      setExpanded((prev) => {
+        const next = !prev;
+        if (next) {
+          void setIslandMode("expanded");
+          setPinned(true);
+        } else {
+          setPinned(false);
+        }
+        return next;
+      });
+    }).then((fn) => {
+      unlistenHotkey = fn;
     });
 
     return () => {
       active = false;
       clearCloseTimer();
-      if (unlisten) {
-        unlisten();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
       }
+      if (unlistenDownloads) unlistenDownloads();
+      if (unlistenMedia) unlistenMedia();
+      if (unlistenHotkey) unlistenHotkey();
     };
-  }, [clearCloseTimer]);
+  }, [applyDownloadsSnapshot, clearCloseTimer]);
 
   // Sync host window bounds only when already collapsed and toggling between idle <-> active.
   // When collapsing from expanded -> collapsed, wait for Framer Motion's `onAnimationComplete`
@@ -167,9 +322,9 @@ export function Island() {
     const wasExpanded = prevExpandedRef.current;
     prevExpandedRef.current = expanded;
     if (!expanded && !wasExpanded) {
-      void setIslandMode(hasLiveDownload ? "active" : "idle");
+      void setIslandMode(hasCompactBanner ? "active" : "idle");
     }
-  }, [expanded, hasLiveDownload]);
+  }, [expanded, hasCompactBanner]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -179,9 +334,49 @@ export function Island() {
         setExpanded(false);
       }
     };
+    const onPaste = (event: ClipboardEvent) => {
+      if (!expanded) {
+        return;
+      }
+      const pasted = event.clipboardData?.getData("text/plain") ?? "";
+      const url = extractDroppedHttpUrl(pasted);
+      if (url) {
+        event.preventDefault();
+        void enqueueDroppedOrPastedUrl(url);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearCloseTimer, expanded]);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [clearCloseTimer, enqueueDroppedOrPastedUrl, expanded]);
+
+  const handleDragOver = useCallback((event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDragActive(true);
+  }, []);
+
+  const handleDragLeave = useCallback(() => {
+    setDragActive(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      setDragActive(false);
+      const uriData =
+        event.dataTransfer.getData("text/uri-list") ||
+        event.dataTransfer.getData("text/plain");
+      const url = extractDroppedHttpUrl(uriData);
+      if (url) {
+        void enqueueDroppedOrPastedUrl(url);
+      }
+    },
+    [enqueueDroppedOrPastedUrl],
+  );
 
   const targetWidth =
     visualMode === "expanded"
@@ -215,19 +410,32 @@ export function Island() {
         transition={ISLAND_SPRING}
         onMouseEnter={expand}
         onMouseLeave={scheduleCollapse}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         onAnimationComplete={() => {
           if (!expanded) {
-            void setIslandMode(hasLiveDownload ? "active" : "idle");
+            void setIslandMode(hasCompactBanner ? "active" : "idle");
           }
         }}
         onClick={() => {
+          if (!expanded && toast?.kind === "success" && toast.itemId) {
+            void handleOpenFolder(toast.itemId);
+            setToast(null);
+            void setIslandToastActive(false);
+            return;
+          }
           if (!expanded) {
             void setIslandMode("expanded");
             setExpanded(true);
             setPinned(true);
           }
         }}
-        className="relative overflow-hidden border border-white/[0.11] bg-[#07080b]/96 text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl"
+        className={`relative overflow-hidden border bg-[#07080b]/96 text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl transition-colors ${
+          dragActive
+            ? "border-amber-400/70 ring-2 ring-amber-400/35"
+            : "border-white/[0.11]"
+        }`}
       >
         <div
           aria-hidden="true"
@@ -235,7 +443,19 @@ export function Island() {
         />
 
         <AnimatePresence mode="popLayout" initial={false}>
-          {visualMode === "idle" ? (
+          {dragActive && !expanded ? (
+            <motion.div
+              key="pill-drop"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-amber-300"
+            >
+              <Link2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Drop link to download</span>
+            </motion.div>
+          ) : visualMode === "idle" ? (
             <motion.div
               key="pill-idle"
               initial={{ opacity: 0, scale: 0.96 }}
@@ -259,7 +479,7 @@ export function Island() {
                 {clock.timeShort}
               </span>
             </motion.div>
-          ) : visualMode === "active" && primaryItem ? (
+          ) : visualMode === "active" && hasLiveDownload && primaryItem ? (
             <motion.div
               key="pill-downloading"
               initial={{ opacity: 0, scale: 0.96 }}
@@ -297,6 +517,74 @@ export function Island() {
                   ? "Paused"
                   : formatSpeed(downloads.totalSpeedBytesPerSec)}
               </span>
+            </motion.div>
+          ) : visualMode === "active" && toast ? (
+            <motion.div
+              key="pill-toast"
+              data-testid="island-toast"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {toast.kind === "error" ? (
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                )}
+                <span
+                  className={`truncate text-[12px] font-medium ${
+                    toast.kind === "error" ? "text-rose-200" : "text-emerald-100"
+                  }`}
+                >
+                  {toast.title}
+                </span>
+              </div>
+              {toast.kind === "success" && (
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              )}
+            </motion.div>
+          ) : visualMode === "active" && hasMedia ? (
+            <motion.div
+              key="pill-media"
+              data-testid="island-media-pill"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-3"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Music2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="truncate text-[12px] font-medium text-zinc-100">
+                  {media.title || media.artist}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-end gap-0.5" aria-hidden="true">
+                <span
+                  className={`w-0.5 rounded-full bg-emerald-400 ${
+                    media.playbackState === "playing"
+                      ? "h-3 animate-pulse"
+                      : "h-1.5 opacity-50"
+                  }`}
+                />
+                <span
+                  className={`w-0.5 rounded-full bg-emerald-400 ${
+                    media.playbackState === "playing"
+                      ? "h-2 animate-pulse"
+                      : "h-1.5 opacity-50"
+                  }`}
+                />
+                <span
+                  className={`w-0.5 rounded-full bg-emerald-400 ${
+                    media.playbackState === "playing"
+                      ? "h-3.5 animate-pulse"
+                      : "h-1.5 opacity-50"
+                  }`}
+                />
+              </div>
             </motion.div>
           ) : (
             <motion.div
@@ -358,7 +646,6 @@ export function Island() {
                     </button>
                   </div>
 
-                  {/* Thin progress bar */}
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.09]">
                     <div
                       className={`h-full rounded-full transition-[width] duration-300 ${
@@ -372,7 +659,6 @@ export function Island() {
                     />
                   </div>
 
-                  {/* Quick controls: Pause/Resume, Open Folder, Dashboard */}
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -435,6 +721,118 @@ export function Island() {
                     </button>
                   </div>
                 </>
+              ) : hasMedia ? (
+                <>
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300">
+                        <Music2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 leading-tight">
+                        <div className="truncate text-[13px] font-semibold text-zinc-50">
+                          {media.title || "Now Playing"}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+                          {media.artist
+                            ? `${media.artist} · ${media.sourceApp}`
+                            : media.sourceApp}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleTogglePin();
+                      }}
+                      aria-label={
+                        pinned ? "Unpin and collapse Island" : "Pin Island open"
+                      }
+                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-zinc-400 transition-colors hover:border-white/20 hover:bg-white/[0.1] hover:text-zinc-100"
+                    >
+                      {pinned ? (
+                        <PinOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Pin className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!media.canPrevious}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void controlMediaPrevious();
+                        }}
+                        aria-label="Previous track"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:bg-white/[0.12] disabled:opacity-40"
+                      >
+                        <SkipBack className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void controlMediaPlayPause();
+                        }}
+                        aria-label={
+                          media.playbackState === "playing"
+                            ? "Pause media"
+                            : "Play media"
+                        }
+                        className="flex h-8 w-10 cursor-pointer items-center justify-center rounded-xl bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30"
+                      >
+                        {media.playbackState === "playing" ? (
+                          <Pause className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!media.canNext}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void controlMediaNext();
+                        }}
+                        aria-label="Next track"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:bg-white/[0.12] disabled:opacity-40"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleOpenDashboard("downloads");
+                        }}
+                        aria-label="Open Downloads Dashboard"
+                        className="flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-amber-400/14 px-2.5 text-[11.5px] font-medium text-amber-200 hover:bg-amber-400/24"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Downloads</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleOpenDashboard("uninstaller");
+                        }}
+                        aria-label="Open Uninstaller Dashboard"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.09] bg-sky-400/12 text-sky-300 hover:bg-sky-400/22"
+                      >
+                        <PackageX className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </>
               ) : (
                 <>
                   {/* Idle expanded state: Clock + Status + Dashboard shortcuts */}
@@ -457,7 +855,7 @@ export function Island() {
                           </span>
                           <span className="inline-flex items-center gap-1 text-emerald-400">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                            Ready
+                            Drop / Ctrl+V URL
                           </span>
                         </div>
                       </div>

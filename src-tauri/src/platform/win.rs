@@ -2,15 +2,15 @@ use std::path::Path;
 use std::process::Command;
 
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
-    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow,
+    GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::{ScreenRect, is_ignored_shell_class, is_rect_covering_monitor};
@@ -112,6 +112,19 @@ pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
                 bottom: mon_rect.bottom,
             },
         )
+    }
+}
+
+/// Queries the global physical screen cursor coordinates on Windows.
+pub fn cursor_position() -> Option<(i32, i32)> {
+    let mut pt = POINT::default();
+    // SAFETY: `pt` is a stack-allocated `POINT` output struct.
+    unsafe {
+        if GetCursorPos(&mut pt).is_ok() {
+            Some((pt.x, pt.y))
+        } else {
+            None
+        }
     }
 }
 

@@ -2,16 +2,21 @@ mod commands;
 mod dashboard;
 mod download;
 mod island;
+mod media;
 mod platform;
+mod settings;
 mod state;
 mod tray;
 mod uninstaller;
 
 use tauri::{Manager, RunEvent};
-use tracing::{error, info};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 use crate::download::DownloadManager;
+use crate::settings::SettingsStore;
 use crate::state::AppState;
 
 fn init_tracing() {
@@ -27,26 +32,56 @@ fn init_tracing() {
 pub fn run() {
     init_tracing();
 
-    let download_manager = match DownloadManager::new() {
-        Ok(manager) => manager,
-        Err(err) => {
-            error!(error = %err, "failed to initialize Kestrel download manager");
-            return;
-        }
-    };
+    let settings_store = SettingsStore::load_default();
+    let initial_settings = settings_store.get();
+
+    let download_manager =
+        match DownloadManager::new(initial_settings.default_download_dir.as_deref()) {
+            Ok(manager) => manager,
+            Err(err) => {
+                error!(error = %err, "failed to initialize Kestrel download manager");
+                return;
+            }
+        };
 
     let manager_for_setup = download_manager.clone();
+    let shortcut_combo = initial_settings.global_shortcut.clone();
+    let initial_auto_hide = initial_settings.auto_hide_when_idle;
 
     let app_result = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            info!("second Kestrel instance requested; focusing Dashboard instead");
+            let _ = dashboard::open_dashboard(app, None);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart"]),
+        ))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        island::trigger_global_shortcut_toggle(app);
+                    }
+                })
+                .build(),
+        )
         .manage(AppState::default())
+        .manage(settings_store)
         .manage(download_manager)
         .invoke_handler(tauri::generate_handler![
             commands::open_dashboard,
             commands::set_island_expanded,
             commands::set_island_mode,
+            commands::set_island_ignore_cursor,
+            commands::set_island_toast_active,
             commands::toggle_island_visibility,
             commands::get_system_status,
+            commands::get_app_settings,
+            commands::set_auto_hide_when_idle,
+            commands::set_autostart_enabled,
             commands::get_downloads_snapshot,
             commands::get_bridge_info,
             commands::regenerate_bridge_token,
@@ -54,19 +89,39 @@ pub fn run() {
             commands::pause_download,
             commands::resume_download,
             commands::cancel_download,
+            commands::clear_completed_downloads,
             commands::open_download_folder,
+            commands::pick_download_folder,
             commands::get_ffmpeg_status,
             commands::install_ffmpeg,
+            commands::get_media_status,
+            commands::control_media_play_pause,
+            commands::control_media_next,
+            commands::control_media_previous,
             commands::list_installed_apps,
+            commands::check_running_processes,
+            commands::close_running_processes,
             commands::run_native_uninstaller,
             commands::scan_app_leftovers,
             commands::execute_leftover_cleanup,
         ])
         .setup(move |app| {
             let handle = app.handle();
-            island::initialize_island(handle)?;
+            island::initialize_island(handle, initial_auto_hide)?;
             tray::setup_tray(handle)?;
             island::spawn_fullscreen_watcher(handle.clone());
+            island::spawn_cursor_interaction_watcher(handle.clone());
+            media::spawn_media_watcher(handle.clone());
+
+            if let Err(err) = handle.global_shortcut().register(shortcut_combo.as_str()) {
+                warn!(
+                    shortcut = %shortcut_combo,
+                    error = %err,
+                    "could not register global shortcut; continuing without hotkey"
+                );
+            } else {
+                info!(shortcut = %shortcut_combo, "registered global shortcut for Dynamic Island");
+            }
 
             download::server::spawn_bridge_server(manager_for_setup.clone());
             manager_for_setup.start_services(handle.clone());
@@ -75,7 +130,7 @@ pub fn run() {
                 platform = platform::platform_name(),
                 version = env!("CARGO_PKG_VERSION"),
                 event = download::DOWNLOADS_PROGRESS_EVENT,
-                "Kestrel shell and download engine initialized"
+                "Kestrel shell, media controls, download engine, and deep uninstaller initialized"
             );
             Ok(())
         })

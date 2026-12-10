@@ -130,4 +130,58 @@ describe("Island", () => {
     expect(island).toHaveAttribute("data-expanded", "false");
     expect(modeSpy).not.toHaveBeenCalledWith("idle");
   });
+
+  it("renders SMTC media pill and exposes Play/Pause/Next controls on hover", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getMediaStatus").mockResolvedValue({
+      active: true,
+      title: "Midnight City",
+      artist: "M83",
+      sourceApp: "Spotify",
+      playbackState: "playing",
+      canNext: true,
+      canPrevious: true,
+    });
+    const playPauseSpy = vi
+      .spyOn(tauriBridge, "controlMediaPlayPause")
+      .mockResolvedValue();
+
+    render(<Island />);
+
+    expect(await screen.findByTestId("island-media-pill")).toHaveTextContent(
+      "Midnight City",
+    );
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.mouseEnter(island);
+
+    const pauseMediaBtn = await screen.findByRole("button", {
+      name: /pause media/i,
+    });
+    fireEvent.click(pauseMediaBtn);
+    expect(playPauseSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues a download immediately when a URL is dropped onto the Dynamic Island", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+
+    render(<Island />);
+
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.drop(island, {
+      dataTransfer: {
+        getData: (type: string) =>
+          type === "text/uri-list" ? "https://example.com/release.zip" : "",
+      },
+    });
+
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith({
+        url: "https://example.com/release.zip",
+      });
+    });
+    expect(await screen.findByTestId("island-toast")).toHaveTextContent(
+      /Queued:/i,
+    );
+  });
 });

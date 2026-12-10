@@ -1,20 +1,33 @@
 use tauri::AppHandle;
+use tauri::Manager;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tracing::warn;
 
+use crate::settings::SettingsStore;
 use crate::{dashboard, island};
 
 const TRAY_ID: &str = "kestrel-tray";
 const MENU_TOGGLE_ISLAND: &str = "toggle_island";
 const MENU_OPEN_DASHBOARD: &str = "open_dashboard";
+const MENU_AUTO_HIDE: &str = "toggle_auto_hide";
+const MENU_AUTOSTART: &str = "toggle_autostart";
 const MENU_QUIT: &str = "quit";
 
 /// Configures the persistent System Tray icon and context menu
-/// (Show/Hide Island, Open Dashboard, Quit).
+/// (Show/Hide Island, Open Dashboard, Auto-hide when idle, Launch at Startup, Quit).
 pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
-    let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ISLAND, "Hide Island", true, None::<&str>)
+    let settings = app.state::<SettingsStore>().get();
+    let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
+
+    let toggle_label = if settings.auto_hide_when_idle {
+        "Show Island"
+    } else {
+        "Hide Island"
+    };
+    let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ISLAND, toggle_label, true, None::<&str>)
         .map_err(|err| format!("failed to create toggle tray item: {err}"))?;
     let open_dashboard_item = MenuItem::with_id(
         app,
@@ -24,19 +37,49 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|err| format!("failed to create dashboard tray item: {err}"))?;
-    let separator = PredefinedMenuItem::separator(app)
+    let sep1 = PredefinedMenuItem::separator(app)
+        .map_err(|err| format!("failed to create tray separator: {err}"))?;
+    let auto_hide_item = CheckMenuItem::with_id(
+        app,
+        MENU_AUTO_HIDE,
+        "Auto-hide when idle",
+        true,
+        settings.auto_hide_when_idle,
+        None::<&str>,
+    )
+    .map_err(|err| format!("failed to create auto-hide tray item: {err}"))?;
+    let autostart_item = CheckMenuItem::with_id(
+        app,
+        MENU_AUTOSTART,
+        "Launch at Startup",
+        true,
+        autostart_enabled,
+        None::<&str>,
+    )
+    .map_err(|err| format!("failed to create autostart tray item: {err}"))?;
+    let sep2 = PredefinedMenuItem::separator(app)
         .map_err(|err| format!("failed to create tray separator: {err}"))?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, "Quit Kestrel", true, None::<&str>)
         .map_err(|err| format!("failed to create quit tray item: {err}"))?;
 
     let menu = Menu::with_items(
         app,
-        &[&toggle_item, &open_dashboard_item, &separator, &quit_item],
+        &[
+            &toggle_item,
+            &open_dashboard_item,
+            &sep1,
+            &auto_hide_item,
+            &autostart_item,
+            &sep2,
+            &quit_item,
+        ],
     )
     .map_err(|err| format!("failed to build tray menu: {err}"))?;
 
     let toggle_item_for_menu = toggle_item.clone();
     let toggle_item_for_click = toggle_item;
+    let auto_hide_for_menu = auto_hide_item;
+    let autostart_for_menu = autostart_item;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -57,6 +100,30 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
             MENU_OPEN_DASHBOARD => {
                 if let Err(err) = dashboard::open_dashboard(app_handle, None) {
                     warn!(error = %err, "failed to open dashboard from tray menu");
+                }
+            }
+            MENU_AUTO_HIDE => {
+                let store = app_handle.state::<SettingsStore>();
+                let next_val = !store.get().auto_hide_when_idle;
+                if let Err(err) = store.update(|s| s.auto_hide_when_idle = next_val) {
+                    warn!(error = %err, "failed to save auto-hide preference");
+                } else {
+                    island::apply_auto_hide_setting(app_handle, next_val);
+                    let _ = auto_hide_for_menu.set_checked(next_val);
+                }
+            }
+            MENU_AUTOSTART => {
+                let currently = app_handle.autolaunch().is_enabled().unwrap_or(false);
+                let res = if currently {
+                    app_handle.autolaunch().disable()
+                } else {
+                    app_handle.autolaunch().enable()
+                };
+                match res {
+                    Ok(()) => {
+                        let _ = autostart_for_menu.set_checked(!currently);
+                    }
+                    Err(err) => warn!(error = %err, "failed to toggle autostart from tray"),
                 }
             }
             MENU_QUIT => {

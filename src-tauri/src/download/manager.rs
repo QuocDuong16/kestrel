@@ -13,6 +13,7 @@ use crate::platform;
 
 use super::aria2::{Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
+use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
 use super::routing::{
     infer_filename_from_url, is_video_platform_url, sanitize_filename, validate_download_url,
 };
@@ -38,7 +39,9 @@ struct TrackedMeta {
 struct ManagerInner {
     aria2: Aria2Client,
     aria2_args: Vec<String>,
-    default_download_dir: PathBuf,
+    default_download_dir: RwLock<PathBuf>,
+    history_path: PathBuf,
+    history_items: RwLock<HashMap<String, DownloadItem>>,
     bridge_token_path: PathBuf,
     bridge_token: RwLock<String>,
     bridge_port: RwLock<u16>,
@@ -115,9 +118,23 @@ pub fn load_or_create_bridge_token(path: &Path) -> Result<String, String> {
 }
 
 impl DownloadManager {
-    pub fn new() -> Result<Self, String> {
-        let default_download_dir = resolve_default_download_dir();
+    pub fn new(configured_download_dir: Option<&str>) -> Result<Self, String> {
+        let default_download_dir = configured_download_dir
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(resolve_default_download_dir);
         let (aria2, aria2_args) = Aria2Client::new(&default_download_dir)?;
+        let history_path = default_history_path();
+        let initial_history = load_history(&history_path);
+        let history_map: HashMap<String, DownloadItem> = initial_history
+            .iter()
+            .cloned()
+            .map(|item| (item.id.clone(), item))
+            .collect();
+        let initial_snapshot = build_snapshot(initial_history, false, None);
+
         let bridge_token_path = resolve_bridge_token_path();
         let bridge_token = match load_or_create_bridge_token(&bridge_token_path) {
             Ok(token) => token,
@@ -132,7 +149,9 @@ impl DownloadManager {
             inner: Arc::new(ManagerInner {
                 aria2,
                 aria2_args,
-                default_download_dir,
+                default_download_dir: RwLock::new(default_download_dir),
+                history_path,
+                history_items: RwLock::new(history_map),
                 bridge_token_path,
                 bridge_token: RwLock::new(bridge_token),
                 bridge_port: RwLock::new(DEFAULT_BRIDGE_PORT),
@@ -141,12 +160,32 @@ impl DownloadManager {
                 aria2_meta: RwLock::new(HashMap::new()),
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
-                snapshot: RwLock::new(DownloadsSnapshot::default()),
+                snapshot: RwLock::new(initial_snapshot),
                 broadcast_tx,
                 wake_poll: Notify::new(),
                 app_handle: RwLock::new(None),
             }),
         })
+    }
+
+    pub fn default_download_dir(&self) -> PathBuf {
+        self.inner
+            .default_download_dir
+            .read()
+            .map(|p| p.clone())
+            .unwrap_or_else(|_| resolve_default_download_dir())
+    }
+
+    pub fn set_default_download_dir(&self, dir: PathBuf) -> Result<String, String> {
+        if !dir.is_dir() {
+            return Err(format!("Selected folder does not exist: {}", dir.display()));
+        }
+        let text = dir.display().to_string();
+        if let Ok(mut guard) = self.inner.default_download_dir.write() {
+            *guard = dir;
+        }
+        info!(dir = %text, "updated default download directory");
+        Ok(text)
     }
 
     pub fn set_bridge_port(&self, port: u16) {
@@ -192,7 +231,7 @@ impl DownloadManager {
             token: self.bridge_token(),
             port,
             aria2_ready,
-            default_download_dir: self.inner.default_download_dir.display().to_string(),
+            default_download_dir: self.default_download_dir().display().to_string(),
         }
     }
 
@@ -321,6 +360,19 @@ impl DownloadManager {
             );
         }
 
+        // Persist newly completed / errored transfers and include historical items from previous sessions.
+        if let Ok(mut history_map) = self.inner.history_items.write() {
+            merge_and_persist_history(&self.inner.history_path, &mut history_map, &combined_items);
+            let live_ids: std::collections::HashSet<&str> =
+                combined_items.iter().map(|i| i.id.as_str()).collect();
+            let historical: Vec<DownloadItem> = history_map
+                .values()
+                .filter(|item| !live_ids.contains(item.id.as_str()))
+                .cloned()
+                .collect();
+            combined_items.extend(historical);
+        }
+
         combined_items.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
 
         let snapshot = build_snapshot(
@@ -354,7 +406,7 @@ impl DownloadManager {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| self.inner.default_download_dir.clone());
+            .unwrap_or_else(|| self.default_download_dir());
 
         let sanitized_name = req.filename.as_deref().and_then(sanitize_filename);
         let fallback_name = sanitized_name
@@ -645,8 +697,41 @@ impl DownloadManager {
             }
         }
 
+        if let Ok(mut history) = self.inner.history_items.write()
+            && history.remove(id).is_some()
+        {
+            let mut ordered: Vec<DownloadItem> = history.values().cloned().collect();
+            ordered.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
+            let _ = save_history(&self.inner.history_path, &ordered);
+        }
+
         self.inner.wake_poll.notify_one();
         Ok(())
+    }
+
+    /// Clears all completed and errored items from both live engines and persisted `history.json`.
+    pub async fn clear_completed(&self) -> Result<usize, String> {
+        let mut removed_count = 0usize;
+        if let Ok(mut history) = self.inner.history_items.write() {
+            removed_count += history.len();
+            history.clear();
+            save_history(&self.inner.history_path, &[])?;
+        }
+        if let Ok(mut yt_map) = self.inner.ytdlp_items.write() {
+            let before = yt_map.len();
+            yt_map.retain(|_, item| {
+                !matches!(
+                    item.status,
+                    DownloadStatus::Complete | DownloadStatus::Error | DownloadStatus::Removed
+                )
+            });
+            removed_count = removed_count.max(before.saturating_sub(yt_map.len()));
+        }
+        if self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false) {
+            let _ = self.inner.aria2.purge_download_result().await;
+        }
+        self.inner.wake_poll.notify_one();
+        Ok(removed_count)
     }
 
     pub fn open_download_folder(&self, id: Option<&str>) -> Result<(), String> {
@@ -664,9 +749,9 @@ impl DownloadManager {
                         PathBuf::from(&item.save_dir)
                     }
                 })
-                .unwrap_or_else(|| self.inner.default_download_dir.clone())
+                .unwrap_or_else(|| self.default_download_dir())
         } else {
-            self.inner.default_download_dir.clone()
+            self.default_download_dir()
         };
 
         platform::open_in_file_manager(&target_path)

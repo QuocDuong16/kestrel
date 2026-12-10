@@ -1,13 +1,20 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
 
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot, FfmpegStatus,
     current_ffmpeg_status, install_ffmpeg_on_demand,
 };
+use crate::media::{
+    MediaSessionInfo, media_next, media_play_pause, media_previous, query_media_session,
+};
+use crate::settings::{AppSettings, SettingsStore};
 use crate::state::{AppState, IslandMode};
 use crate::uninstaller::{
-    CleanupReport, CleanupRequest, InstalledApp, LeftoverScanResult, UninstallRunResult,
+    CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
+    RunningProcessInfo, UninstallRunResult,
 };
 use crate::{dashboard, island, platform, uninstaller};
 
@@ -19,6 +26,9 @@ pub struct SystemStatus {
     pub island_visible: bool,
     pub fullscreen_suppressed: bool,
     pub dashboard_open: bool,
+    pub autostart_enabled: bool,
+    pub auto_hide_when_idle: bool,
+    pub global_shortcut: String,
 }
 
 #[tauri::command]
@@ -37,19 +47,69 @@ pub fn set_island_mode(app: AppHandle, mode: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn set_island_ignore_cursor(app: AppHandle, ignore: bool) -> Result<(), String> {
+    island::set_island_ignore_cursor(&app, ignore)
+}
+
+#[tauri::command]
+pub fn set_island_toast_active(state: State<'_, AppState>, active: bool) {
+    state.set_has_active_toast(active);
+}
+
+#[tauri::command]
 pub fn toggle_island_visibility(app: AppHandle) -> Result<bool, String> {
     island::toggle_island_visibility(&app)
 }
 
 #[tauri::command]
-pub fn get_system_status(app: AppHandle, state: State<'_, AppState>) -> SystemStatus {
+pub fn get_system_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: State<'_, SettingsStore>,
+) -> SystemStatus {
+    let current_settings = settings.get();
+    let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
     SystemStatus {
         app_version: env!("CARGO_PKG_VERSION"),
         platform: platform::platform_name(),
         island_visible: state.is_island_visible(),
         fullscreen_suppressed: state.is_fullscreen_hidden(),
         dashboard_open: dashboard::is_dashboard_open(&app),
+        autostart_enabled,
+        auto_hide_when_idle: current_settings.auto_hide_when_idle,
+        global_shortcut: current_settings.global_shortcut,
     }
+}
+
+#[tauri::command]
+pub fn get_app_settings(settings: State<'_, SettingsStore>) -> AppSettings {
+    settings.get()
+}
+
+#[tauri::command]
+pub fn set_auto_hide_when_idle(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    enabled: bool,
+) -> Result<AppSettings, String> {
+    let updated = settings.update(|s| s.auto_hide_when_idle = enabled)?;
+    island::apply_auto_hide_setting(&app, enabled);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    if enabled {
+        manager
+            .enable()
+            .map_err(|err| format!("failed to enable autostart: {err}"))?;
+    } else {
+        manager
+            .disable()
+            .map_err(|err| format!("failed to disable autostart: {err}"))?;
+    }
+    Ok(manager.is_enabled().unwrap_or(enabled))
 }
 
 #[tauri::command]
@@ -97,11 +157,46 @@ pub async fn cancel_download(
 }
 
 #[tauri::command]
+pub async fn clear_completed_downloads(
+    manager: State<'_, DownloadManager>,
+) -> Result<usize, String> {
+    manager.clear_completed().await
+}
+
+#[tauri::command]
 pub fn open_download_folder(
     manager: State<'_, DownloadManager>,
     id: Option<String>,
 ) -> Result<(), String> {
     manager.open_download_folder(id.as_deref())
+}
+
+#[tauri::command]
+pub async fn pick_download_folder(
+    app: AppHandle,
+    manager: State<'_, DownloadManager>,
+    settings: State<'_, SettingsStore>,
+) -> Result<Option<BridgeInfo>, String> {
+    let current_dir = manager.default_download_dir();
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Choose default download folder")
+            .set_directory(current_dir)
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|err| format!("folder dialog task failed: {err}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|err| format!("selected path is not a filesystem directory: {err}"))?;
+    let updated_dir = manager.set_default_download_dir(path_buf)?;
+    let _ = settings.update(|s| s.default_download_dir = Some(updated_dir.clone()));
+    Ok(Some(manager.bridge_info()))
 }
 
 #[tauri::command]
@@ -115,10 +210,52 @@ pub async fn install_ffmpeg(app: AppHandle) -> Result<FfmpegStatus, String> {
 }
 
 #[tauri::command]
+pub async fn get_media_status() -> MediaSessionInfo {
+    tokio::task::spawn_blocking(query_media_session)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn control_media_play_pause() -> Result<(), String> {
+    tokio::task::spawn_blocking(media_play_pause)
+        .await
+        .map_err(|err| format!("media play/pause task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn control_media_next() -> Result<(), String> {
+    tokio::task::spawn_blocking(media_next)
+        .await
+        .map_err(|err| format!("media next task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn control_media_previous() -> Result<(), String> {
+    tokio::task::spawn_blocking(media_previous)
+        .await
+        .map_err(|err| format!("media previous task failed: {err}"))?
+}
+
+#[tauri::command]
 pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
     tokio::task::spawn_blocking(uninstaller::list_installed_apps)
         .await
         .map_err(|err| format!("installed app scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn check_running_processes(app: InstalledApp) -> Result<Vec<RunningProcessInfo>, String> {
+    tokio::task::spawn_blocking(move || uninstaller::find_running_processes(&app))
+        .await
+        .map_err(|err| format!("process check task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn close_running_processes(pids: Vec<u32>) -> Result<CloseProcessesResult, String> {
+    tokio::task::spawn_blocking(move || uninstaller::close_running_processes(&pids))
+        .await
+        .map_err(|err| format!("close process task failed: {err}"))?
 }
 
 #[tauri::command]

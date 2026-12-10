@@ -97,3 +97,18 @@ pub struct CleanupReport {
     pub blocked_items: Vec<String>,
     pub failed_items: Vec<CleanupFailure>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningProcessInfo {
+    pub pid: u32,
+    pub name: String,
+    pub exe_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseProcessesResult {
+    pub closed_pids: Vec<u32>,
+    pub failed_pids: Vec<u32>,
+}

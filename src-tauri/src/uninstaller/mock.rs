@@ -9,13 +9,19 @@ use super::safety::{
     is_blocked_registry_key, matches_candidate_name, parse_uninstall_command,
 };
 use super::types::{
-    CleanupFailure, CleanupReport, CleanupRequest, InstalledApp, LeftoverConfidence, LeftoverItem,
-    LeftoverKind, LeftoverScanResult, RegistryHive, UninstallRunResult,
+    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp,
+    LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
+    RunningProcessInfo, UninstallRunResult,
 };
 
 fn removed_mock_ids() -> &'static Mutex<HashSet<String>> {
     static REMOVED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     REMOVED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn closed_mock_pids() -> &'static Mutex<HashSet<u32>> {
+    static CLOSED: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
+    CLOSED.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
 fn seed_mock_apps() -> Vec<InstalledApp> {
@@ -310,6 +316,53 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
         deleted_registry_keys,
         blocked_items,
         failed_items,
+    })
+}
+
+/// Simulates detecting running background processes for selected mock apps on Linux.
+pub fn find_running_processes(app: &InstalledApp) -> Result<Vec<RunningProcessInfo>, String> {
+    let closed = closed_mock_pids()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    if app.display_name.eq_ignore_ascii_case("Discord") {
+        let candidates = vec![
+            RunningProcessInfo {
+                pid: 14208,
+                name: "Discord.exe".to_string(),
+                exe_path: Some(
+                    r"C:\Users\dev\AppData\Local\Discord\app-1.0.9175\Discord.exe".to_string(),
+                ),
+            },
+            RunningProcessInfo {
+                pid: 14244,
+                name: "DiscordHelper.exe".to_string(),
+                exe_path: Some(
+                    r"C:\Users\dev\AppData\Local\Discord\app-1.0.9175\DiscordHelper.exe"
+                        .to_string(),
+                ),
+            },
+        ];
+        return Ok(candidates
+            .into_iter()
+            .filter(|p| !closed.contains(&p.pid))
+            .collect());
+    }
+
+    Ok(Vec::new())
+}
+
+/// Simulates closing confirmed mock processes on Linux.
+pub fn close_running_processes(pids: &[u32]) -> Result<CloseProcessesResult, String> {
+    if let Ok(mut closed) = closed_mock_pids().lock() {
+        for &pid in pids {
+            closed.insert(pid);
+        }
+    }
+    Ok(CloseProcessesResult {
+        closed_pids: pids.to_vec(),
+        failed_pids: Vec::new(),
     })
 }
 

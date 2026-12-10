@@ -8,14 +8,21 @@ use std::process::Command;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
     KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegDeleteTreeW,
     RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
 };
-use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
@@ -26,8 +33,9 @@ use super::safety::{
     normalize_windows_path, parse_uninstall_command,
 };
 use super::types::{
-    CleanupFailure, CleanupReport, CleanupRequest, InstalledApp, LeftoverConfidence, LeftoverItem,
-    LeftoverKind, LeftoverScanResult, RegistryHive, UninstallRunResult,
+    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp,
+    LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
+    RunningProcessInfo, UninstallRunResult,
 };
 
 /// Prevents background `reg.exe` / `powershell.exe` child processes from flashing a black console window.
@@ -805,5 +813,169 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
         deleted_registry_keys,
         blocked_items,
         failed_items,
+    })
+}
+
+struct OwnedHandle(HANDLE);
+
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` was opened via Win32 snapshot/process handle APIs.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+fn query_process_image_path(pid: u32) -> Option<String> {
+    // SAFETY: Read-only limited query on an active process ID.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()? };
+    let guard = OwnedHandle(handle);
+
+    let mut buf = [0u16; 1024];
+    let mut len = u32::try_from(buf.len()).unwrap_or(1024);
+    // SAFETY: `buf` is a mutable UTF-16 buffer of length `len`.
+    let ok = unsafe {
+        QueryFullProcessImageNameW(
+            guard.0,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok()
+    };
+    if !ok || len == 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Detects running background processes belonging to `app` (strictly excluding Windows system
+/// processes and Kestrel itself) so the user can close them before uninstalling.
+pub fn find_running_processes(app: &InstalledApp) -> Result<Vec<RunningProcessInfo>, String> {
+    let own_pid = std::process::id();
+    let install_prefix = app
+        .install_location
+        .as_deref()
+        .map(normalize_windows_path)
+        .filter(|p| !p.is_empty() && !is_blocked_fs_path(p));
+    let tokens = extract_search_tokens(&app.display_name, None);
+
+    // SAFETY: Snapshot of running Windows processes.
+    let snapshot = unsafe {
+        CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+            .map_err(|err| format!("failed to enumerate Windows processes: {err}"))?
+    };
+    let snap_guard = OwnedHandle(snapshot);
+
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or_default(),
+        ..Default::default()
+    };
+
+    let mut matches = Vec::new();
+    // SAFETY: `entry.dwSize` is initialized before calling `Process32FirstW`.
+    if unsafe { Process32FirstW(snap_guard.0, &mut entry).is_err() } {
+        return Ok(matches);
+    }
+
+    loop {
+        let pid = entry.th32ProcessID;
+        if pid > 4 && pid != own_pid {
+            let nul_pos = entry
+                .szExeFile
+                .iter()
+                .position(|&ch| ch == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let exe_name = String::from_utf16_lossy(&entry.szExeFile[..nul_pos]);
+            let exe_path = query_process_image_path(pid);
+
+            let is_system_binary = exe_path.as_deref().is_some_and(is_blocked_fs_path);
+
+            if !is_system_binary {
+                let matched_by_dir = install_prefix.as_deref().is_some_and(|prefix| {
+                    exe_path
+                        .as_deref()
+                        .map(normalize_windows_path)
+                        .is_some_and(|norm| {
+                            norm == prefix || norm.starts_with(&format!("{prefix}\\"))
+                        })
+                });
+                let stem = exe_name
+                    .strip_suffix(".exe")
+                    .or_else(|| exe_name.strip_suffix(".EXE"))
+                    .unwrap_or(&exe_name);
+                let matched_by_name = !tokens.app_tokens.is_empty()
+                    && matches_candidate_name(stem, &tokens).is_some();
+
+                if matched_by_dir || matched_by_name {
+                    matches.push(RunningProcessInfo {
+                        pid,
+                        name: exe_name,
+                        exe_path,
+                    });
+                }
+            }
+        }
+
+        // SAFETY: Advancing process snapshot iterator.
+        if unsafe { Process32NextW(snap_guard.0, &mut entry).is_err() } {
+            break;
+        }
+    }
+
+    Ok(matches)
+}
+
+/// Closes explicitly confirmed running application processes before uninstalling,
+/// re-verifying each PID is not a protected Windows system executable.
+pub fn close_running_processes(pids: &[u32]) -> Result<CloseProcessesResult, String> {
+    let own_pid = std::process::id();
+    let mut closed_pids = Vec::new();
+    let mut failed_pids = Vec::new();
+
+    for &pid in pids {
+        if pid <= 4 || pid == own_pid {
+            failed_pids.push(pid);
+            continue;
+        }
+        if query_process_image_path(pid)
+            .as_deref()
+            .is_some_and(is_blocked_fs_path)
+        {
+            warn!(
+                pid,
+                "refusing to terminate protected Windows system process"
+            );
+            failed_pids.push(pid);
+            continue;
+        }
+
+        // SAFETY: User explicitly confirmed terminating this non-system application PID.
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) };
+        match handle {
+            Ok(proc_handle) => {
+                let guard = OwnedHandle(proc_handle);
+                // SAFETY: Valid process handle with PROCESS_TERMINATE | PROCESS_SYNCHRONIZE.
+                let term_ok = unsafe { TerminateProcess(guard.0, 0).is_ok() };
+                if term_ok {
+                    // Wait up to 3 seconds for OS handle teardown before vendor uninstaller runs.
+                    unsafe {
+                        let _ = WaitForSingleObject(guard.0, 3_000);
+                    }
+                    closed_pids.push(pid);
+                } else {
+                    failed_pids.push(pid);
+                }
+            }
+            Err(_) => failed_pids.push(pid),
+        }
+    }
+
+    Ok(CloseProcessesResult {
+        closed_pids,
+        failed_pids,
     })
 }

@@ -18,6 +18,38 @@ export interface SystemStatus {
   islandVisible: boolean;
   fullscreenSuppressed: boolean;
   dashboardOpen: boolean;
+  autostartEnabled: boolean;
+  autoHideWhenIdle: boolean;
+  globalShortcut: string;
+}
+
+export interface AppSettings {
+  autoHideWhenIdle: boolean;
+  defaultDownloadDir: string | null;
+  globalShortcut: string;
+}
+
+export type MediaPlaybackState = "playing" | "paused" | "stopped";
+
+export interface MediaSessionInfo {
+  active: boolean;
+  title: string;
+  artist: string;
+  sourceApp: string;
+  playbackState: MediaPlaybackState;
+  canNext: boolean;
+  canPrevious: boolean;
+}
+
+export interface RunningProcessInfo {
+  pid: number;
+  name: string;
+  exePath: string | null;
+}
+
+export interface CloseProcessesResult {
+  closedPids: number[];
+  failedPids: number[];
 }
 
 export interface DownloadItem {
@@ -156,6 +188,19 @@ const FALLBACK_STATUS: SystemStatus = {
   islandVisible: true,
   fullscreenSuppressed: false,
   dashboardOpen: false,
+  autostartEnabled: false,
+  autoHideWhenIdle: false,
+  globalShortcut: "Alt+K",
+};
+
+export const EMPTY_MEDIA_SESSION: MediaSessionInfo = {
+  active: false,
+  title: "",
+  artist: "",
+  sourceApp: "",
+  playbackState: "stopped",
+  canNext: false,
+  canPrevious: false,
 };
 
 export const EMPTY_DOWNLOADS_SNAPSHOT: DownloadsSnapshot = {
@@ -214,6 +259,119 @@ export async function setIslandMode(mode: IslandMode): Promise<void> {
     return;
   }
   await invoke("set_island_mode", { mode });
+}
+
+export async function setIslandToastActive(active: boolean): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("set_island_toast_active", { active });
+}
+
+export async function onIslandToggleExpand(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen("island:toggle-expand", () => {
+    handler();
+  });
+}
+
+export async function setAutoHideWhenIdle(
+  enabled: boolean,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: enabled,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+    };
+  }
+  return invoke<AppSettings>("set_auto_hide_when_idle", { enabled });
+}
+
+export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return enabled;
+  }
+  return invoke<boolean>("set_autostart_enabled", { enabled });
+}
+
+export async function clearCompletedDownloads(): Promise<number> {
+  if (!isTauriRuntime()) {
+    return 0;
+  }
+  return invoke<number>("clear_completed_downloads");
+}
+
+export async function pickDownloadFolder(): Promise<BridgeInfo | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<BridgeInfo | null>("pick_download_folder");
+}
+
+export async function getMediaStatus(): Promise<MediaSessionInfo> {
+  if (!isTauriRuntime()) {
+    return EMPTY_MEDIA_SESSION;
+  }
+  try {
+    return await invoke<MediaSessionInfo>("get_media_status");
+  } catch {
+    return EMPTY_MEDIA_SESSION;
+  }
+}
+
+export async function onMediaStatus(
+  handler: (media: MediaSessionInfo) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<MediaSessionInfo>("media:status", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function controlMediaPlayPause(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("control_media_play_pause");
+}
+
+export async function controlMediaNext(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("control_media_next");
+}
+
+export async function controlMediaPrevious(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("control_media_previous");
+}
+
+export async function checkRunningProcesses(
+  app: InstalledApp,
+): Promise<RunningProcessInfo[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<RunningProcessInfo[]>("check_running_processes", { app });
+}
+
+export async function closeRunningProcesses(
+  pids: number[],
+): Promise<CloseProcessesResult> {
+  if (!isTauriRuntime()) {
+    return { closedPids: pids, failedPids: [] };
+  }
+  return invoke<CloseProcessesResult>("close_running_processes", { pids });
 }
 
 export async function toggleIslandVisibility(): Promise<boolean> {

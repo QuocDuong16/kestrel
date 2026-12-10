@@ -26,6 +26,11 @@ pub fn is_foreground_fullscreen(_own_window: &WebviewWindow) -> bool {
     MOCK_FULLSCREEN.load(Ordering::Relaxed)
 }
 
+/// Non-Windows stub for global cursor polling (returns `None` so Linux keeps standard hit testing).
+pub fn cursor_position() -> Option<(i32, i32)> {
+    None
+}
+
 /// Opens the containing directory using `xdg-open` on Linux.
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     let target = if path.is_dir() {
