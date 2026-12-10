@@ -4,6 +4,12 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.5] - 2026-12-10
+
+### Added
+- **One-click Media Download Options from Dynamic Island**: Clicking **Download** while a video or song is playing on Dynamic Island now opens the **Download Options Modal** pre-filled with the media artwork, title, and resolved video URL, letting you pick **Best Quality (1080p/4K)**, **1080p MP4**, **720p MP4**, or **Audio Only (MP3/M4A)**, customize filename/folder, and confirm in one click.
+- **Live Browser Media Tab Bridge (`POST /api/v1/media-tab`)**: Updated the Manifest V3 Chrome Extension to report active audible/video tabs (with cookies) to Kestrel for instant 0ms exact URL pre-fill, backed by automatic `yt-dlp` title-to-URL fallback resolution when the extension is not connected.
+
 ## [0.1.4] - 2026-12-10
 
 ### Added
