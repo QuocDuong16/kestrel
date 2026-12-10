@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T09:50:00Z",
+  "title": "Design System: Kestrel",
+  "extensions": {
+    "colorMeta": {
+      "cobalt-primary": {
+        "role": "primary",
+        "displayName": "Electric Cobalt",
+        "canonical": "#2563eb",
+        "tonalRamp": [
+          "#0c1938",
+          "#13295e",
+          "#1b3e91",
+          "#2563eb",
+          "#3b82f6",
+          "#60a5fa",
+          "#93c5fd",
+          "#dbeafe"
+        ]
+      },
+      "cobalt-bright": {
+        "role": "primary",
+        "displayName": "Cobalt Bright",
+        "canonical": "#3b82f6",
+        "tonalRamp": [
+          "#0c1938",
+          "#13295e",
+          "#1b3e91",
+          "#2563eb",
+          "#3b82f6",
+          "#60a5fa",
+          "#93c5fd",
+          "#dbeafe"
+        ]
+      },
+      "cobalt-soft": {
+        "role": "primary",
+        "displayName": "Cobalt Soft",
+        "canonical": "#60a5fa",
+        "tonalRamp": [
+          "#0c1938",
+          "#13295e",
+          "#1b3e91",
+          "#2563eb",
+          "#3b82f6",
+          "#60a5fa",
+          "#93c5fd",
+          "#dbeafe"
+        ]
+      },
+      "carbon-canvas": {
+        "role": "neutral",
+        "displayName": "Carbon Canvas",
+        "canonical": "#141416",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#141416",
+          "#1a1a1e",
+          "#242429",
+          "#36363d",
+          "#52525b",
+          "#a1a1aa",
+          "#f4f4f5"
+        ]
+      },
+      "carbon-chrome": {
+        "role": "neutral",
+        "displayName": "Carbon Chrome",
+        "canonical": "#1a1a1d",
+        "tonalRamp": [
+          "#0d0d0f",
+          "#141416",
+          "#1a1a1d",
+          "#232328",
+          "#2e2e35",
+          "#52525b",
+          "#a1a1aa",
+          "#f4f4f5"
+        ]
+      },
+      "carbon-panel": {
+        "role": "neutral",
+        "displayName": "Carbon Panel",
+        "canonical": "#1a1a1e",
+        "tonalRamp": [
+          "#0d0d10",
+          "#151518",
+          "#1a1a1e",
+          "#222227",
+          "#2a2a2f",
+          "#52525b",
+          "#a1a1aa",
+          "#f4f4f5"
+        ]
+      },
+      "carbon-row": {
+        "role": "neutral",
+        "displayName": "Carbon Row",
+        "canonical": "#151518",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#121215",
+          "#151518",
+          "#1c1c21",
+          "#25252b",
+          "#52525b",
+          "#a1a1aa",
+          "#f4f4f5"
+        ]
+      },
+      "carbon-recessed": {
+        "role": "neutral",
+        "displayName": "Carbon Recessed",
+        "canonical": "#121215",
+        "tonalRamp": [
+          "#09090b",
+          "#121215",
+          "#18181c",
+          "#222227",
+          "#2d2d34",
+          "#52525b",
+          "#a1a1aa",
+          "#f4f4f5"
+        ]
+      },
+      "carbon-hover": {
+        "role": "neutral",
+        "displayName": "Carbon Hover",
+        "canonical": "#242429",
+        "tonalRamp": [
+          "#121215",
+          "#1a1a1e",
+          "#242429",
+          "#2e2e35",
+          "#3f3f46",
+          "#71717a",
+          "#d4d4d8",
+          "#fafafa"
+        ]
+      },
+      "carbon-border": {
+        "role": "neutral",
+        "displayName": "Carbon Border",
+        "canonical": "#2a2a2f",
+        "tonalRamp": [
+          "#141416",
+          "#1f1f24",
+          "#2a2a2f",
+          "#36363d",
+          "#52525b",
+          "#71717a",
+          "#a1a1aa",
+          "#e4e4e7"
+        ]
+      },
+      "carbon-border-strong": {
+        "role": "neutral",
+        "displayName": "Carbon Border Strong",
+        "canonical": "#36363d",
+        "tonalRamp": [
+          "#18181b",
+          "#27272a",
+          "#36363d",
+          "#4a4a54",
+          "#71717a",
+          "#a1a1aa",
+          "#d4d4d8",
+          "#f4f4f5"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Primary Ink",
+        "canonical": "#f4f4f5",
+        "tonalRamp": [
+          "#18181b",
+          "#27272a",
+          "#3f3f46",
+          "#71717a",
+          "#a1a1aa",
+          "#d4d4d8",
+          "#f4f4f5",
+          "#ffffff"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#a1a1aa",
+        "tonalRamp": [
+          "#18181b",
+          "#27272a",
+          "#3f3f46",
+          "#71717a",
+          "#a1a1aa",
+          "#d4d4d8",
+          "#e4e4e7",
+          "#f4f4f5"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#71717a",
+        "tonalRamp": [
+          "#18181b",
+          "#27272a",
+          "#3f3f46",
+          "#52525b",
+          "#71717a",
+          "#a1a1aa",
+          "#d4d4d8",
+          "#f4f4f5"
+        ]
+      },
+      "status-ready": {
+        "role": "semantic",
+        "displayName": "Live Emerald",
+        "canonical": "#34d399",
+        "tonalRamp": [
+          "#06281c",
+          "#0a4731",
+          "#0e6b4a",
+          "#10b981",
+          "#34d399",
+          "#6ee7b7",
+          "#a7f3d0",
+          "#ecfdf5"
+        ]
+      },
+      "status-warning": {
+        "role": "semantic",
+        "displayName": "Caution Amber",
+        "canonical": "#f59e0b",
+        "tonalRamp": [
+          "#331c03",
+          "#5c3206",
+          "#924e0a",
+          "#d97706",
+          "#f59e0b",
+          "#fbbf24",
+          "#fde68a",
+          "#fffbeb"
+        ]
+      },
+      "status-error": {
+        "role": "semantic",
+        "displayName": "Alert Rose",
+        "canonical": "#f87171",
+        "tonalRamp": [
+          "#360c0e",
+          "#5f1518",
+          "#991b1b",
+          "#dc2626",
+          "#ef4444",
+          "#f87171",
+          "#fca5a5",
+          "#fef2f2"
+        ]
+      },
+      "window-close-hover": {
+        "role": "semantic",
+        "displayName": "Windows Close Red",
+        "canonical": "#e81123",
+        "tonalRamp": [
+          "#3b060a",
+          "#6e0911",
+          "#ab0c1a",
+          "#e81123",
+          "#f04452",
+          "#f77b85",
+          "#fcb4ba",
+          "#fff0f1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "View Headline",
+        "purpose": "Top-level view headings such as Deep Uninstaller and Settings."
+      },
+      "title": {
+        "displayName": "Workbench Title",
+        "purpose": "Header brand mark, command-bar URL input, and modal titles."
+      },
+      "body": {
+        "displayName": "Row Body",
+        "purpose": "Download filenames, installed app names, and settings labels."
+      },
+      "label": {
+        "displayName": "Control Label",
+        "purpose": "Buttons, underline tabs, filter field captions, and vertical rail labels."
+      },
+      "mono": {
+        "displayName": "Technical Mono",
+        "purpose": "Local bridge URLs, file paths, registry keys, PIDs, and keyboard shortcuts."
+      }
+    },
+    "shadows": [
+      {
+        "name": "island-floating-ambient",
+        "value": "0 14px 34px -10px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.1)",
+        "purpose": "Exclusive ambient separation shadow for the floating Dynamic Island pill over Windows wallpapers."
+      }
+    ],
+    "motion": [
+      {
+        "name": "island-spring",
+        "value": "spring(stiffness: 430, damping: 32, mass: 0.8)",
+        "purpose": "Dynamic Island expand/collapse geometry transition."
+      },
+      {
+        "name": "control-transition",
+        "value": "150ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Crisp color and border state transitions across Dashboard buttons, tabs, and rows."
+      }
+    ],
+    "breakpoints": [
+      { "name": "min-window", "value": "860px" },
+      { "name": "default-window", "value": "1100px" },
+      { "name": "workbench-max", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Single Electric Cobalt primary action per workbench toolbar or confirmation footer.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Download</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 16px; border: none; border-radius: 6px; background: var(--accent-blue, #2563eb); color: #ffffff; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: var(--accent-blue-bright, #3b82f6); } .ds-btn-primary:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Subtle Toolbar Button",
+      "kind": "button",
+      "refersTo": "button-subtle",
+      "description": "Uniform neutral carbon secondary button for folder, FFmpeg, refresh, and bridge actions.",
+      "html": "<button class=\"ds-btn-subtle\" type=\"button\">Change Folder</button>",
+      "css": ".ds-btn-subtle { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid #2e2e35; border-radius: 6px; background: #222227; color: #e4e4e7; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; } .ds-btn-subtle:hover { background: #2a2a31; border-color: #3d3d46; color: #ffffff; } .ds-btn-subtle:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }"
+    },
+    {
+      "name": "Underline Command Input",
+      "kind": "input",
+      "refersTo": "input-underline",
+      "description": "Borderless top-bar URL input with a single bottom rule that lights up cobalt on focus.",
+      "html": "<input class=\"ds-input-underline\" type=\"url\" placeholder=\"Paste direct file URL or YouTube / TikTok link...\" />",
+      "css": ".ds-input-underline { width: 100%; padding: 0 0 6px 0; border: none; border-bottom: 1px solid #34343c; background: transparent; color: #f4f4f5; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 14px; transition: border-color 150ms ease; } .ds-input-underline::placeholder { color: #71717a; } .ds-input-underline:focus { outline: none; border-bottom-color: #3b82f6; }"
+    },
+    {
+      "name": "Vertical NavRail Tile",
+      "kind": "nav",
+      "refersTo": "nav-rail-tile-active",
+      "description": "78px vertical icon-above-label navigation tile with a 2.5px cobalt active bar on the left edge.",
+      "html": "<button class=\"ds-rail-tile ds-rail-tile-active\" type=\"button\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/></svg><span>Downloads</span></button>",
+      "css": ".ds-rail-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 78px; padding: 12px 6px; border: none; background: transparent; color: #a1a1aa; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-rail-tile:hover { background: #222227; color: #e4e4e7; } .ds-rail-tile-active { background: #23252c; color: #fafafa; } .ds-rail-tile-active::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2.5px; background: #3b82f6; }"
+    },
+    {
+      "name": "Live Bridge Status Capsule",
+      "kind": "chip",
+      "refersTo": "input-recessed",
+      "description": "Frameless titlebar telemetry pill showing active loopback bridge address and engine count.",
+      "html": "<div class=\"ds-bridge-pill\"><span class=\"ds-dot\"></span><span class=\"ds-muted\">Bridge listening at</span><span class=\"ds-mono\">127.0.0.1:47921</span><span class=\"ds-sep\"></span><span>aria2c ready</span><span class=\"ds-count\">0</span></div>",
+      "css": ".ds-bridge-pill { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border: 1px solid #2c2c32; border-radius: 6px; background: #121215; color: #d4d4d8; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 11.5px; font-variant-numeric: tabular-nums; } .ds-bridge-pill .ds-dot { width: 6px; height: 6px; border-radius: 9999px; background: #34d399; } .ds-bridge-pill .ds-muted { color: #a1a1aa; } .ds-bridge-pill .ds-mono { font-family: ui-monospace, monospace; font-size: 11px; color: #e4e4e7; } .ds-bridge-pill .ds-sep { width: 1px; height: 14px; background: #2b2b31; } .ds-bridge-pill .ds-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px; background: rgba(16, 185, 129, 0.15); color: #34d399; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 600; }"
+    },
+    {
+      "name": "Compound Endpoint Bar",
+      "kind": "custom",
+      "refersTo": "workbench-panel",
+      "description": "Recessed prefix-and-label bar pairing the loopback bridge endpoint with Chrome Extension controls.",
+      "html": "<div class=\"ds-endpoint\"><span class=\"ds-endpoint-prefix\">http://127.0.0.1:47921</span><span class=\"ds-endpoint-label\">Chrome Extension Bridge</span></div>",
+      "css": ".ds-endpoint { display: inline-flex; align-items: center; overflow: hidden; border: 1px solid #2d2d34; border-radius: 6px; background: #131316; font-family: 'Be Vietnam Pro', system-ui, sans-serif; font-size: 11.5px; color: #d4d4d8; } .ds-endpoint-prefix { padding: 6px 10px; border-right: 1px solid #2d2d34; background: #202026; font-family: ui-monospace, monospace; font-size: 11px; color: #a1a1aa; } .ds-endpoint-label { padding: 6px 10px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Precision Carbon Workbench",
+    "overview": "Kestrel is an Operate-mode Windows desktop utility engineered for speed, calm scannability, and zero visual noise. Every screen reads like a dedicated native developer instrument: matte dark-carbon surfaces stepped by subtle tonal shifts, crisp 1px structural hairlines, a frameless custom top bar carrying live local-bridge telemetry, and a narrow vertical icon rail that leaves maximum room for the active task.\n\nDecoration is treated as friction. The interface rejects stacked glowing cards, rainbow pill buttons, architecture marketing blurbs, and verbose onboarding boxes. One confident electric-cobalt accent anchors primary actions, active tabs, and selection indicators while semantic greens, ambers, and reds appear strictly on real system states.",
+    "keyCharacteristics": [
+      "Matte neutral carbon hierarchy (#141416 canvas, #1a1a1d chrome, #1a1a1e workbench panels, #121215 recessed wells) with zero muddy navy tint or decorative blur.",
+      "Frameless 44px custom desktop titlebar featuring live bridge status telemetry and native Windows 11 window controls.",
+      "Narrow 78px vertical icon-above-label navigation rail with a crisp 2.5px cobalt active indicator bar.",
+      "Self-hosted Be Vietnam Pro UI typography paired with tabular numerals and monospace exclusively for URLs, paths, ports, PIDs, and .reg files.",
+      "Flat hairline-divided lists inside structured workbench containers rather than floating card grids."
+    ],
+    "rules": [
+      {
+        "name": "The Single-Accent Rule",
+        "body": "Electric cobalt (#2563eb / #3b82f6) is the only brand/action color. Secondary controls always stay neutral carbon (#222227) — never assign competing amber, sky, or emerald borders to neighboring toolbar buttons.",
+        "section": "colors"
+      },
+      {
+        "name": "The State-Only Semantic Rule",
+        "body": "Green, amber, and red appear only on live status dots, text badges, and icons reflecting real runtime state — never as decorative card backgrounds or marketing callout boxes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Data Rule",
+        "body": "Every dynamic numeric readout (clock, download speed, percentage, ETA, byte size, item count, PID, version) MUST use tabular-nums so columns never jitter during live updates.",
+        "section": "typography"
+      },
+      {
+        "name": "The Offline Font Rule",
+        "body": "Never link external font CDNs; Be Vietnam Pro must stay self-hosted in dist/assets/ to satisfy Kestrel's strict offline Tauri CSP (font-src 'self').",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-Workbench Rule",
+        "body": "Inside the Dashboard window, never use drop shadows or backdrop-blur on panels, lists, or buttons; rely on tonal steps and 1px borders.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep one Electric Cobalt (#2563eb) primary CTA per toolbar or confirmation bar and style all neighboring utility actions in uniform subtle carbon (#222227).",
+      "Do present queues, installed apps, leftovers, and settings inside flat hairline-divided workbench containers (#1a1a1e frame, #151518 rows, 1px #25252b dividers).",
+      "Do place the primary user input or task immediately below the header with zero introductory marketing paragraphs.",
+      "Do use Be Vietnam Pro for all UI copy and tabular-nums on every numeric value.",
+      "Do keep all TitleBar empty space marked data-tauri-drag-region while leaving interactive buttons clickable without drag interference."
+    ],
+    "donts": [
+      "Don't nest rounded cards inside cards or wrap every individual list row in its own floating rounded-2xl box.",
+      "Don't add architecture explainers (such as 'Lazy WebView' blurbs) or permanent multi-line safety lecture banners above working toolbars.",
+      "Don't mix competing colored borders/fills (amber vs sky vs emerald buttons side-by-side) across toolbar controls.",
+      "Don't use raw browser default checkboxes in settings panels; use styled accessible switches or cobalt-accented checkboxes inside dense multi-select tables.",
+      "Don't load remote fonts from Google Fonts or CDNs; keep all typography bundled locally to honor Kestrel's CSP."
+    ]
+  }
+}

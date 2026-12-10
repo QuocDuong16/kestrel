@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use tauri::window::Color;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{info, warn};
 
 pub const DASHBOARD_LABEL: &str = "dashboard";
@@ -38,9 +38,12 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
         WebviewUrl::App(PathBuf::from("index.html")),
     )
     .title("Kestrel")
-    .inner_size(1040.0, 680.0)
-    .min_inner_size(820.0, 560.0)
-    .background_color(Color(11, 13, 17, 255))
+    .inner_size(1100.0, 720.0)
+    .min_inner_size(860.0, 580.0)
+    .decorations(false)
+    .shadow(true)
+    .theme(Some(Theme::Dark))
+    .background_color(Color(20, 20, 22, 255))
     .initialization_script(init_script)
     .center()
     .resizable(true)

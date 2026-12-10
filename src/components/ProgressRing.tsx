@@ -37,7 +37,7 @@ export function ProgressRing({
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke={paused ? "#94a3b8" : "#f59e0b"}
+        stroke={paused ? "#94a3b8" : "#3b82f6"}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}

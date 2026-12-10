@@ -431,10 +431,10 @@ export function Island() {
             setPinned(true);
           }
         }}
-        className={`relative overflow-hidden border bg-[#07080b]/96 text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl transition-colors ${
+        className={`relative overflow-hidden border bg-[#111114]/96 text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-xl transition-colors ${
           dragActive
-            ? "border-amber-400/70 ring-2 ring-amber-400/35"
-            : "border-white/[0.11]"
+            ? "border-[#3b82f6]/80 ring-2 ring-[#3b82f6]/35"
+            : "border-[#2e2e36]"
         }`}
       >
         <div
@@ -450,7 +450,7 @@ export function Island() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.94 }}
               transition={{ duration: 0.14, ease: "easeOut" }}
-              className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-amber-300"
+              className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-[#60a5fa]"
             >
               <Link2 className="h-3.5 w-3.5 shrink-0" />
               <span>Drop link to download</span>
@@ -511,7 +511,7 @@ export function Island() {
 
               <span
                 data-testid="island-download-speed"
-                className="shrink-0 tabular-nums text-[11.5px] font-semibold text-amber-300"
+                className="shrink-0 tabular-nums text-[11.5px] font-semibold text-[#60a5fa]"
               >
                 {primaryItem.status === "paused"
                   ? "Paused"
@@ -610,7 +610,7 @@ export function Island() {
                           {primaryItem.filename}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400 tabular-nums">
-                          <span className="font-medium text-amber-300">
+                          <span className="font-medium text-[#60a5fa]">
                             {primaryItem.status === "paused"
                               ? "Paused"
                               : formatSpeed(primaryItem.speedBytesPerSec)}
@@ -651,7 +651,7 @@ export function Island() {
                       className={`h-full rounded-full transition-[width] duration-300 ${
                         primaryItem.status === "paused"
                           ? "bg-slate-400"
-                          : "bg-amber-400"
+                          : "bg-[#3b82f6]"
                       }`}
                       style={{
                         width: `${Math.max(2, Math.min(100, primaryItem.progress))}%`,
@@ -667,16 +667,16 @@ export function Island() {
                         void handlePauseResume();
                       }}
                       disabled={primaryItem.engine === "ytdlp"}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:border-amber-400/40 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:border-[#3b82f6]/45 hover:bg-[#2563eb]/20 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       {primaryItem.status === "paused" ? (
                         <>
-                          <Play className="h-3.5 w-3.5 text-amber-300" />
+                          <Play className="h-3.5 w-3.5 text-[#60a5fa]" />
                           <span>Resume</span>
                         </>
                       ) : (
                         <>
-                          <Pause className="h-3.5 w-3.5 text-amber-300" />
+                          <Pause className="h-3.5 w-3.5 text-[#60a5fa]" />
                           <span>Pause</span>
                         </>
                       )}
@@ -702,7 +702,7 @@ export function Island() {
                       }}
                       aria-label="Open Downloads Dashboard"
                       title="Open Downloads Dashboard"
-                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-amber-400/15 text-amber-300 transition-colors hover:bg-amber-400/25"
+                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-[#2563eb]/25 text-[#93c5fd] transition-colors hover:bg-[#2563eb]/40"
                     >
                       <Download className="h-3.5 w-3.5" />
                     </button>
@@ -715,7 +715,7 @@ export function Island() {
                       }}
                       aria-label="Open Uninstaller Dashboard"
                       title="Open Uninstaller"
-                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-sky-400/12 text-sky-300 transition-colors hover:bg-sky-400/22"
+                      className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.06] text-zinc-200 transition-colors hover:bg-white/[0.14]"
                     >
                       <PackageX className="h-3.5 w-3.5" />
                     </button>
@@ -814,7 +814,7 @@ export function Island() {
                           void handleOpenDashboard("downloads");
                         }}
                         aria-label="Open Downloads Dashboard"
-                        className="flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-amber-400/14 px-2.5 text-[11.5px] font-medium text-amber-200 hover:bg-amber-400/24"
+                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.07] px-2.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.14]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Downloads</span>
@@ -826,7 +826,7 @@ export function Island() {
                           void handleOpenDashboard("uninstaller");
                         }}
                         aria-label="Open Uninstaller Dashboard"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.09] bg-sky-400/12 text-sky-300 hover:bg-sky-400/22"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] text-zinc-200 transition-colors hover:bg-white/[0.12]"
                       >
                         <PackageX className="h-3.5 w-3.5" />
                       </button>
@@ -897,16 +897,16 @@ export function Island() {
                         event.stopPropagation();
                         void handleOpenDashboard("downloads");
                       }}
-                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-amber-400/40 hover:bg-amber-400/[0.11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-[#3b82f6]/45 hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300 transition-colors group-hover:bg-amber-400/25">
-                        <Download className="h-4 w-4" />
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-zinc-200 transition-colors group-hover:bg-[#2563eb]/25 group-hover:text-[#93c5fd]">
+                        <Download className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] font-semibold text-zinc-100">
+                        <span className="block truncate text-[12.5px] font-medium text-zinc-100">
                           Downloads
                         </span>
-                        <span className="block truncate text-[10.5px] text-zinc-400">
+                        <span className="block truncate text-[10.5px] text-zinc-500">
                           Queue &amp; links
                         </span>
                       </span>
@@ -918,16 +918,16 @@ export function Island() {
                         event.stopPropagation();
                         void handleOpenDashboard("uninstaller");
                       }}
-                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-sky-400/40 hover:bg-sky-400/[0.11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+                      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.05] px-3 py-2 text-left transition-colors hover:border-white/20 hover:bg-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-400/15 text-sky-300 transition-colors group-hover:bg-sky-400/25">
-                        <PackageX className="h-4 w-4" />
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-zinc-200 transition-colors group-hover:bg-white/[0.14] group-hover:text-zinc-50">
+                        <PackageX className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] font-semibold text-zinc-100">
+                        <span className="block truncate text-[12.5px] font-medium text-zinc-100">
                           Uninstaller
                         </span>
-                        <span className="block truncate text-[10.5px] text-zinc-400">
+                        <span className="block truncate text-[10.5px] text-zinc-500">
                           Deep clean
                         </span>
                       </span>

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
-export type DashboardTab = "downloads" | "uninstaller";
+export type DashboardTab = "downloads" | "uninstaller" | "settings";
 export type IslandMode = "idle" | "active" | "expanded";
 export type DownloadEngine = "aria2" | "ytdlp";
 export type DownloadStatus =
@@ -269,6 +270,36 @@ export async function openDashboard(tab?: DashboardTab): Promise<void> {
     return;
   }
   await invoke("open_dashboard", { tab: tab ?? null });
+}
+
+export async function minimizeCurrentWindow(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await getCurrentWindow().minimize();
+}
+
+export async function toggleMaximizeCurrentWindow(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  const win = getCurrentWindow();
+  await win.toggleMaximize();
+  return win.isMaximized();
+}
+
+export async function isCurrentWindowMaximized(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  return getCurrentWindow().isMaximized();
+}
+
+export async function closeCurrentWindow(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await getCurrentWindow().close();
 }
 
 export async function setIslandExpanded(expanded: boolean): Promise<void> {

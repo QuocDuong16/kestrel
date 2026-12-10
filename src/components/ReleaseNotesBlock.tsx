@@ -39,7 +39,7 @@ function renderInline(text: string): ReactNode[] {
       parts.push(
         <code
           key={`c-${match.index}`}
-          className="rounded bg-white/[0.08] px-1 py-0.5 font-mono text-[11px] text-amber-200"
+          className="rounded bg-[#25252c] px-1 py-0.5 font-mono text-[11px] text-[#93c5fd]"
         >
           {token.slice(1, -1)}
         </code>,
@@ -150,7 +150,7 @@ export function ReleaseNotesBlock({
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-amber-300 hover:text-amber-200"
+          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-200"
         >
           {expanded ? (
             <>

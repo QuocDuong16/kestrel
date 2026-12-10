@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-10
+
+### Changed
+- **Precision Carbon Workbench UI**: Redesigned Dashboard and Dynamic Island around a matte-carbon neutral palette (`#141416` / `#1a1a1d` / `#1a1a1e`) with a single electric-cobalt action accent (`#2563eb` / `#3b82f6`), removing nested cards, marketing blurbs, and competing button colors.
+- **Custom Frameless TitleBar & Vertical Icon Rail**: Replaced the default Windows titlebar with a frameless `44px` draggable header featuring live local-bridge telemetry (`Bridge listening at 127.0.0.1:47921`), quick update/settings triggers, and Windows 11-proportioned window controls alongside a compact `78px` left icon rail (`Downloads`, `Uninstaller`, `Settings`).
+- **Self-Hosted Be Vietnam Pro Typography**: Bundled `@fontsource/be-vietnam-pro` (400/500/600/700, Vietnamese + Latin subsets) directly into the app assets for crisp offline rendering under Kestrel's strict CSP.
+
+### Added
+- **Dedicated Settings View**: Moved startup, Dynamic Island auto-hide, global hotkey (`Alt+K`), default download folder, FFmpeg status, and updater controls into a clean Settings workspace.
+- **Product & Design System Specs**: Added `PRODUCT.md`, `DESIGN.md`, and `.impeccable/design.json` to keep future features aligned with Kestrel's design system.
+
 ## [0.1.1] - 2026-12-10
 
 ### Fixed

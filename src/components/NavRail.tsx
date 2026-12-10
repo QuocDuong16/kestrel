@@ -1,0 +1,86 @@
+import { Download, PackageX, Settings } from "lucide-react";
+
+import type { DashboardTab } from "../lib/tauri";
+
+interface NavRailProps {
+  activeTab: DashboardTab;
+  activeDownloadsCount: number;
+  onSelectTab: (tab: DashboardTab) => void;
+}
+
+export function NavRail({
+  activeTab,
+  activeDownloadsCount,
+  onSelectTab,
+}: NavRailProps) {
+  const topItems: {
+    id: DashboardTab;
+    label: string;
+    icon: typeof Download;
+    badge?: number;
+  }[] = [
+    {
+      id: "downloads",
+      label: "Downloads",
+      icon: Download,
+      badge: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
+    },
+    {
+      id: "uninstaller",
+      label: "Uninstaller",
+      icon: PackageX,
+    },
+  ];
+
+  const renderTile = (
+    id: DashboardTab,
+    label: string,
+    Icon: typeof Download,
+    badge?: number,
+  ) => {
+    const isActive = activeTab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => onSelectTab(id)}
+        aria-current={isActive ? "page" : undefined}
+        className={`relative flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#3b82f6] ${
+          isActive
+            ? "bg-[#23252c] text-zinc-50"
+            : "text-zinc-400 hover:bg-[#222227] hover:text-zinc-200"
+        }`}
+      >
+        {isActive && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 w-[2.5px] bg-[#3b82f6]"
+          />
+        )}
+        <span className="relative">
+          <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          {badge !== undefined && (
+            <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563eb] px-1 text-[9.5px] font-semibold text-white tabular-nums">
+              {badge}
+            </span>
+          )}
+        </span>
+        <span className="leading-none">{label}</span>
+      </button>
+    );
+  };
+
+  return (
+    <aside className="flex w-[78px] shrink-0 select-none flex-col justify-between border-r border-[#2a2a2f] bg-[#1a1a1d] py-2">
+      <nav aria-label="Dashboard sections" className="flex flex-col">
+        {topItems.map((item) =>
+          renderTile(item.id, item.label, item.icon, item.badge),
+        )}
+      </nav>
+
+      <div className="border-t border-[#2a2a2f] pt-2">
+        {renderTile("settings", "Settings", Settings)}
+      </div>
+    </aside>
+  );
+}

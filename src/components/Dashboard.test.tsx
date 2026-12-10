@@ -214,4 +214,30 @@ describe("Dashboard", () => {
     });
     expect(screen.queryByTestId("whats-new-banner")).not.toBeInTheDocument();
   });
+
+  it("renders custom frameless titlebar controls and switches to Settings view", async () => {
+    const minSpy = vi
+      .spyOn(tauriBridge, "minimizeCurrentWindow")
+      .mockResolvedValue();
+    const closeSpy = vi
+      .spyOn(tauriBridge, "closeCurrentWindow")
+      .mockResolvedValue();
+
+    render(<Dashboard initialTab="downloads" />);
+
+    expect(
+      await screen.findByText(/Bridge listening at/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize window" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close window" }));
+    expect(minSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(
+      screen.getByRole("heading", { name: "Settings" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Launch at startup")).toBeInTheDocument();
+  });
 });
