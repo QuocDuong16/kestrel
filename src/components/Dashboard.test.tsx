@@ -106,6 +106,25 @@ describe("Dashboard", () => {
     });
   });
 
+  it("opens the Chrome Extension download archive when clicking Get Extension (.zip)", async () => {
+    const extSpy = vi
+      .spyOn(tauriBridge, "openChromeExtensionDownload")
+      .mockResolvedValue(
+        "https://github.com/QuocDuong16/kestrel/releases/download/v0.1.0/kestrel-extension-v0.1.0.zip",
+      );
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const extBtn = await screen.findByRole("button", {
+      name: /Get Extension \(\.zip\)/i,
+    });
+    fireEvent.click(extBtn);
+
+    await waitFor(() => {
+      expect(extSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("downloads FFmpeg on demand when clicking Download FFmpeg (for 1080p/4K)", async () => {
     const installSpy = vi.spyOn(tauriBridge, "installFfmpeg").mockResolvedValue({
       installed: true,

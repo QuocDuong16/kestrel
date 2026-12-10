@@ -48,6 +48,18 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to launch xdg-open: {err}"))
 }
 
+/// Opens an HTTPS URL using `xdg-open` on non-Windows hosts.
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("only https:// URLs may be opened externally".to_string());
+    }
+    Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("failed to launch browser via xdg-open: {err}"))
+}
+
 #[cfg(test)]
 pub fn set_mock_fullscreen(active: bool) {
     MOCK_FULLSCREEN.store(active, Ordering::Relaxed);

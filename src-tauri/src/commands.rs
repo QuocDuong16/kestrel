@@ -33,8 +33,10 @@ pub struct SystemStatus {
 }
 
 #[tauri::command]
-pub fn open_dashboard(app: AppHandle, tab: Option<String>) -> Result<(), String> {
-    dashboard::open_dashboard(&app, tab.as_deref())
+pub async fn open_dashboard(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || dashboard::open_dashboard(&app, tab.as_deref()))
+        .await
+        .map_err(|err| format!("dashboard open task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -172,6 +174,20 @@ pub fn open_download_folder(
     manager.open_download_folder(id.as_deref())
 }
 
+pub fn chrome_extension_download_url(version: &str) -> String {
+    let clean = version.trim().trim_start_matches('v');
+    format!(
+        "https://github.com/QuocDuong16/kestrel/releases/download/v{clean}/kestrel-extension-v{clean}.zip"
+    )
+}
+
+#[tauri::command]
+pub fn open_chrome_extension_download() -> Result<String, String> {
+    let url = chrome_extension_download_url(env!("CARGO_PKG_VERSION"));
+    platform::open_external_url(&url)?;
+    Ok(url)
+}
+
 #[tauri::command]
 pub async fn pick_download_folder(
     app: AppHandle,
@@ -303,4 +319,21 @@ pub fn get_whats_new_notice(settings: State<'_, SettingsStore>) -> Option<WhatsN
 #[tauri::command]
 pub fn dismiss_whats_new_notice(settings: State<'_, SettingsStore>) -> Result<(), String> {
     updater::dismiss_whats_new_notice(&settings, env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chrome_extension_download_url;
+
+    #[test]
+    fn builds_versioned_chrome_extension_release_url() {
+        assert_eq!(
+            chrome_extension_download_url("0.1.0"),
+            "https://github.com/QuocDuong16/kestrel/releases/download/v0.1.0/kestrel-extension-v0.1.0.zip"
+        );
+        assert_eq!(
+            chrome_extension_download_url("v0.2.1"),
+            "https://github.com/QuocDuong16/kestrel/releases/download/v0.2.1/kestrel-extension-v0.2.1.zip"
+        );
+    }
 }

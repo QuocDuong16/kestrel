@@ -53,7 +53,7 @@ pub fn run() {
     let app_result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             info!("second Kestrel instance requested; focusing Dashboard instead");
-            let _ = dashboard::open_dashboard(app, None);
+            dashboard::open_dashboard_async(app.clone(), None);
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -96,6 +96,7 @@ pub fn run() {
             commands::cancel_download,
             commands::clear_completed_downloads,
             commands::open_download_folder,
+            commands::open_chrome_extension_download,
             commands::pick_download_folder,
             commands::get_ffmpeg_status,
             commands::install_ffmpeg,

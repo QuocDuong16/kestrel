@@ -4,14 +4,27 @@ import { Dashboard } from "./components/Dashboard";
 import { Island } from "./components/Island";
 import type { DashboardTab } from "./lib/tauri";
 
+declare global {
+  interface Window {
+    __KESTREL_WINDOW__?: "island" | "dashboard";
+    __KESTREL_INITIAL_TAB__?: DashboardTab;
+  }
+}
+
 function resolveWindowRoute(): {
   mode: "island" | "dashboard";
   tab: DashboardTab;
 } {
   const params = new URLSearchParams(window.location.search);
-  const mode = params.get("window") === "dashboard" ? "dashboard" : "island";
+  const injectedWindow = window.__KESTREL_WINDOW__;
+  const injectedTab = window.__KESTREL_INITIAL_TAB__;
+  const mode =
+    injectedWindow === "dashboard" || params.get("window") === "dashboard"
+      ? "dashboard"
+      : "island";
+  const rawTab = injectedTab ?? params.get("tab");
   const tab: DashboardTab =
-    params.get("tab") === "uninstaller" ? "uninstaller" : "downloads";
+    rawTab === "uninstaller" ? "uninstaller" : "downloads";
   return { mode, tab };
 }
 

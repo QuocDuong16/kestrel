@@ -123,9 +123,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app_handle, event| match event.id.as_ref() {
             MENU_UPDATE_AVAILABLE => {
-                if let Err(err) = dashboard::open_dashboard(app_handle, Some("downloads")) {
-                    warn!(error = %err, "failed to open dashboard for available update");
-                }
+                dashboard::open_dashboard_async(app_handle.clone(), Some("downloads"));
             }
             MENU_TOGGLE_ISLAND => match island::toggle_island_visibility(app_handle) {
                 Ok(visible) => {
@@ -139,9 +137,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                 Err(err) => warn!(error = %err, "failed to toggle island from tray menu"),
             },
             MENU_OPEN_DASHBOARD => {
-                if let Err(err) = dashboard::open_dashboard(app_handle, None) {
-                    warn!(error = %err, "failed to open dashboard from tray menu");
-                }
+                dashboard::open_dashboard_async(app_handle.clone(), None);
             }
             MENU_AUTO_HIDE => {
                 let store = app_handle.state::<SettingsStore>();

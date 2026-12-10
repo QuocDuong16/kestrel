@@ -7,6 +7,12 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::oneshot;
 use tracing::debug;
 
+/// Sidecar binary name resolved next to the app executable (`tauri-build` strips `binaries/`).
+pub const YTDLP_SIDECAR_NAME: &str = "yt-dlp";
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct YtDlpProgress {
     pub percent: f64,
@@ -151,7 +157,7 @@ where
 {
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
 
-    if let Ok(cmd) = app.shell().sidecar("binaries/yt-dlp")
+    if let Ok(cmd) = app.shell().sidecar(YTDLP_SIDECAR_NAME)
         && let Ok((mut rx, child)) = cmd.args(&args).spawn()
     {
         tauri::async_runtime::spawn(async move {
@@ -203,7 +209,10 @@ where
         });
     }
 
-    let mut child = tokio::process::Command::new("yt-dlp")
+    let mut fallback_cmd = tokio::process::Command::new("yt-dlp");
+    #[cfg(target_os = "windows")]
+    fallback_cmd.creation_flags(CREATE_NO_WINDOW);
+    let mut child = fallback_cmd
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -289,7 +298,17 @@ where
 mod tests {
     use std::path::Path;
 
-    use super::{build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line};
+    use super::{
+        YTDLP_SIDECAR_NAME, build_ytdlp_args, parse_ytdlp_destination_line,
+        parse_ytdlp_progress_line,
+    };
+
+    #[test]
+    fn sidecar_name_omits_subdirectory_prefix() {
+        assert_eq!(YTDLP_SIDECAR_NAME, "yt-dlp");
+        assert!(!YTDLP_SIDECAR_NAME.contains('/'));
+        assert!(!YTDLP_SIDECAR_NAME.contains('\\'));
+    }
 
     #[test]
     fn passes_ffmpeg_location_when_present_and_falls_back_when_missing() {

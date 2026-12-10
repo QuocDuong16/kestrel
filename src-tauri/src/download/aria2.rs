@@ -21,6 +21,12 @@ pub const ARIA2_MAX_CONNECTIONS: &str = "16";
 pub const ARIA2_SPLIT: &str = "16";
 pub const ARIA2_MIN_SPLIT_SIZE: &str = "1M";
 
+/// Sidecar binary name resolved next to the app executable (`tauri-build` strips `binaries/`).
+pub const ARIA2_SIDECAR_NAME: &str = "aria2c";
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 enum ManagedProcess {
     Sidecar(CommandChild),
     System(Box<TokioChild>),
@@ -135,8 +141,8 @@ impl Aria2Client {
     /// Spawns `aria2c` via Tauri v2 sidecar (`externalBin`), falling back to host `aria2c`
     /// on Linux development setups when sidecar placeholders are used.
     pub async fn start(&self, app: &AppHandle, args: &[String]) -> Result<(), String> {
-        // Attempt 1: Tauri v2 bundled sidecar
-        match app.shell().sidecar("binaries/aria2c") {
+        // Attempt 1: Tauri v2 bundled sidecar (placed next to the main executable as `aria2c[.exe]`)
+        match app.shell().sidecar(ARIA2_SIDECAR_NAME) {
             Ok(cmd) => match cmd.args(args).spawn() {
                 Ok((mut rx, child)) => {
                     if let Ok(mut guard) = self.process.lock() {
@@ -167,8 +173,12 @@ impl Aria2Client {
             }
         }
 
-        // Attempt 2: System `aria2c` on PATH (helpful on Linux dev before `make sidecars-fetch`)
-        let child = tokio::process::Command::new("aria2c")
+        // Attempt 2: System `aria2c` on PATH (helpful on Linux dev before `make sidecars-fetch`).
+        // Always set `CREATE_NO_WINDOW` on Windows so a fallback launch never flashes a console.
+        let mut fallback_cmd = tokio::process::Command::new("aria2c");
+        #[cfg(target_os = "windows")]
+        fallback_cmd.creation_flags(CREATE_NO_WINDOW);
+        let child = fallback_cmd
             .args(args)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -443,10 +453,17 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Aria2FileRecord, Aria2StatusRecord, Aria2UriRecord, build_aria2_args,
+        ARIA2_SIDECAR_NAME, Aria2FileRecord, Aria2StatusRecord, Aria2UriRecord, build_aria2_args,
         record_to_download_item,
     };
     use crate::download::types::DownloadStatus;
+
+    #[test]
+    fn sidecar_name_omits_subdirectory_prefix() {
+        assert_eq!(ARIA2_SIDECAR_NAME, "aria2c");
+        assert!(!ARIA2_SIDECAR_NAME.contains('/'));
+        assert!(!ARIA2_SIDECAR_NAME.contains('\\'));
+    }
 
     #[test]
     fn builds_high_speed_aria2_arguments() {

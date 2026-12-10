@@ -556,6 +556,13 @@ export async function openDownloadFolder(id?: string): Promise<void> {
   await invoke("open_download_folder", { id: id ?? null });
 }
 
+export async function openChromeExtensionDownload(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "https://github.com/QuocDuong16/kestrel/releases/latest";
+  }
+  return invoke<string>("open_chrome_extension_download");
+}
+
 export async function onDashboardNavigate(
   handler: (tab: DashboardTab) => void,
 ): Promise<UnlistenFn> {

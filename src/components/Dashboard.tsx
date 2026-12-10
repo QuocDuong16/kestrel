@@ -41,6 +41,7 @@ import {
   onFfmpegStatus,
   onUpdaterAvailable,
   onUpdaterProgress,
+  openChromeExtensionDownload,
   openDownloadFolder,
   pauseDownload,
   pickDownloadFolder,
@@ -264,6 +265,15 @@ export function Dashboard({ initialTab }: DashboardProps) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setRegeneratingToken(false);
+    }
+  }, []);
+
+  const handleDownloadExtension = useCallback(async () => {
+    setActionError(null);
+    try {
+      await openChromeExtensionDownload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -764,13 +774,26 @@ export function Dashboard({ initialTab }: DashboardProps) {
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11.5px] text-zinc-400">
-                    Copy the bridge token into the Kestrel Chrome Extension
-                    popup to intercept downloads &gt; 5 MB automatically.
+                    Download the extension .zip, unzip, load unpacked in{" "}
+                    <code className="rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[10.5px] text-zinc-300">
+                      chrome://extensions
+                    </code>{" "}
+                    (Developer mode), then paste the token below.
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadExtension()}
+                  title="Download the Kestrel Chrome Extension (.zip) from GitHub Releases"
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-400/12 px-3 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:border-sky-400/50 hover:bg-sky-400/20"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Get Extension (.zip)</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => void handleCopyToken("token")}

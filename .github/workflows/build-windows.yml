@@ -74,8 +74,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
           $extTag = if ($env:REF_NAME.StartsWith("v")) { $env:REF_NAME } else { "v$($env:REF_NAME)" }
           $zipPath = "dist-release/kestrel-extension-$extTag.zip"
+          $latestZipPath = "dist-release/kestrel-extension-latest.zip"
           Compress-Archive -Path "extension/*" -DestinationPath $zipPath -Force
+          Copy-Item -Path $zipPath -Destination $latestZipPath -Force
           Write-Output "EXTENSION_ZIP=$zipPath" >> $env:GITHUB_ENV
+          Write-Output "EXTENSION_LATEST_ZIP=$latestZipPath" >> $env:GITHUB_ENV
 
       - name: Extract release notes from CHANGELOG.md or git history
         id: release_notes
@@ -107,7 +110,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release upload "$env:RELEASE_TAG" "$env:EXTENSION_ZIP" --clobber
+        run: gh release upload "$env:RELEASE_TAG" "$env:EXTENSION_ZIP" "$env:EXTENSION_LATEST_ZIP" --clobber
 
       - name: Build unsigned test NSIS installer (workflow_dispatch)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}

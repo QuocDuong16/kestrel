@@ -6,12 +6,14 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow,
-    GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SW_SHOWNORMAL,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
+    SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
+use windows::core::{HSTRING, w};
 
 use super::{ScreenRect, is_ignored_shell_class, is_rect_covering_monitor};
 
@@ -144,4 +146,21 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     cmd.spawn()
         .map(|_| ())
         .map_err(|err| format!("failed to open Explorer: {err}"))
+}
+
+/// Opens an HTTPS URL in the user's default Windows browser via `ShellExecuteW` without spawning a console.
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("only https:// URLs may be opened externally".to_string());
+    }
+    let wide_url = HSTRING::from(url);
+    // SAFETY: `ShellExecuteW` receives valid NUL-terminated UTF-16 strings for verb and target URL.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &wide_url, None, None, SW_SHOWNORMAL) };
+    if (result.0 as usize) <= 32 {
+        return Err(format!(
+            "Windows could not open browser URL (ShellExecuteW code {})",
+            result.0 as usize
+        ));
+    }
+    Ok(())
 }

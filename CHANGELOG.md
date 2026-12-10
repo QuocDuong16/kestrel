@@ -4,6 +4,16 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-10
+
+### Fixed
+- **No startup console window on Windows**: Fixed bundled `aria2c` / `yt-dlp` sidecar resolution (`aria2c` / `yt-dlp` next to `kestrel.exe`) and enforced `CREATE_NO_WINDOW` on fallback spawns so no black terminal window opens when Kestrel starts.
+- **Responsive Lazy Dashboard on Windows**: Moved `WebviewWindowBuilder` execution off the synchronous Win32 UI thread (for Island commands, System Tray, and Single Instance) and switched to `initialization_script` + dark `#0b0d11` window background, fixing the frozen white Dashboard window and unresponsive Close button.
+
+### Added
+- **In-app Chrome Extension download button**: Added a **Get Extension (.zip)** button inside **Dashboard → Downloads** and attached `kestrel-extension-latest.zip` alongside versioned extension archives on GitHub Releases.
+- **Project documentation**: Added a comprehensive `README.md` covering Windows installation, Chrome Extension setup, architecture, local `mise`/`Makefile` development, and signed releases.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

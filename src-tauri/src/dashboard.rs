@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tracing::info;
+use tracing::{info, warn};
 
 pub const DASHBOARD_LABEL: &str = "dashboard";
 pub const DASHBOARD_NAVIGATE_EVENT: &str = "dashboard:navigate";
@@ -28,16 +29,24 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
         return Ok(());
     }
 
-    let url = PathBuf::from(format!("index.html?window=dashboard&tab={normalized_tab}"));
-    let window = WebviewWindowBuilder::new(app, DASHBOARD_LABEL, WebviewUrl::App(url))
-        .title("Kestrel")
-        .inner_size(1040.0, 680.0)
-        .min_inner_size(820.0, 560.0)
-        .center()
-        .resizable(true)
-        .visible(true)
-        .build()
-        .map_err(|err| format!("failed to build lazy dashboard window: {err}"))?;
+    let init_script = format!(
+        "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}';"
+    );
+    let window = WebviewWindowBuilder::new(
+        app,
+        DASHBOARD_LABEL,
+        WebviewUrl::App(PathBuf::from("index.html")),
+    )
+    .title("Kestrel")
+    .inner_size(1040.0, 680.0)
+    .min_inner_size(820.0, 560.0)
+    .background_color(Color(11, 13, 17, 255))
+    .initialization_script(init_script)
+    .center()
+    .resizable(true)
+    .visible(true)
+    .build()
+    .map_err(|err| format!("failed to build lazy dashboard window: {err}"))?;
 
     // Do not call `prevent_close()` on CloseRequested: letting the window destroy itself
     // completely tears down the WebView2 process and returns its RAM to the OS.
@@ -49,6 +58,16 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
 
     info!(tab = normalized_tab, "created lazy dashboard window");
     Ok(())
+}
+
+/// Spawns `open_dashboard` off the main UI thread so Win32 tray / single-instance callbacks
+/// never deadlock WebView2's `CreateCoreWebView2Controller` on Windows.
+pub fn open_dashboard_async(app: AppHandle, tab: Option<&'static str>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(err) = open_dashboard(&app, tab) {
+            warn!(error = %err, ?tab, "failed to open lazy dashboard window");
+        }
+    });
 }
 
 /// Returns whether the lazy Dashboard window is currently instantiated.
