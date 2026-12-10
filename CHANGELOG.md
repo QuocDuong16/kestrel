@@ -4,6 +4,16 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-10
+
+### Fixed
+- **Seamless Windows auto-update & installer overwrite**: Bound `aria2c` and `yt-dlp` sidecars to a Windows Job Object (`set_process_group(true)`), shut down background engines and persisted pending release notes before NSIS extraction starts, and added an `NSIS_HOOK_PREINSTALL` hook (`src-tauri/nsis/hooks.nsh`) to release any lingering `aria2c.exe`/`yt-dlp.exe` file locks automatically.
+- **Windows Explorer folder reveal**: Normalized forward slashes from `aria2c` paths and passed `/select,"<path>"` via `CommandExt::raw_arg` so opening a downloaded file's folder highlights the file reliably even when paths contain spaces.
+- **TitleBar bridge capsule alignment**: Prevented the vertical separator inside the live bridge status pill from crowding the loopback port number on narrower windows.
+
+### Added
+- **Download Error Details Modal**: Replaced sprawling raw error strings on failed download rows with a compact **View error details** trigger opening a clean modal containing the full error log, source URL, recovery hint, **Copy Error**, and one-click **Retry Download**.
+
 ## [0.1.2] - 2026-12-10
 
 ### Changed
