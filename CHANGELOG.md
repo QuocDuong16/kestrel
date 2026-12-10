@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-10
+
+### Added
+- **Upgraded Media Dynamic Island**: Added live Windows SMTC video/album artwork (`Thumbnail()`), soft ambient artwork backdrop glow, spring artwork scale on Play/Pause, a GPU-composited 5-bar harmonic `AudioVisualizer`, vinyl disc fallback animation, and a live interpolated playback timeline bar (`GetTimelineProperties()`).
+
+### Fixed
+- **Instant Play/Pause icon sync**: Preferred actively playing SMTC sessions, used explicit `TryPauseAsync` / `TryPlayAsync`, pushed updated `media:status` immediately after transport clicks, and added 0ms optimistic Play/Pause icon morphing on the Island.
+- **Reliable Downloads button click from Dynamic Island**: Added Win32 foreground lifting (`bring_window_to_front`) when opening/focusing Dashboard from the non-activating (`WS_EX_NOACTIVATE`) Island and expanded the bottom hit-test region across Windows DPI scales.
+
 ## [0.1.3] - 2026-12-10
 
 ### Fixed
