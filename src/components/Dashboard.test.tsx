@@ -240,4 +240,75 @@ describe("Dashboard", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Launch at startup")).toBeInTheDocument();
   });
+
+  it("hides long error text behind a clickable details modal with Copy and Retry", async () => {
+    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextSpy },
+      configurable: true,
+    });
+
+    const longError =
+      "Network problem has occurred. cause:A socket operation was attempted to an unreachable network.";
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [
+        {
+          id: "gid-err",
+          gid: "gid-err",
+          engine: "aria2",
+          url: "https://www.facebook.com/video-download",
+          filename: "www.facebook.com-download",
+          saveDir: "C:/Users/niand/Downloads",
+          filePath: "C:/Users/niand/Downloads/www.facebook.com-download",
+          totalBytes: 0,
+          completedBytes: 0,
+          speedBytesPerSec: 0,
+          progress: 0,
+          etaSeconds: null,
+          connections: 16,
+          status: "error",
+          errorMessage: longError,
+          createdAtMs: 1,
+        },
+      ],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    expect(
+      await screen.findByText("www.facebook.com-download"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(longError)).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /View error details for www\.facebook\.com-download/i,
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(longError);
+
+    fireEvent.click(screen.getByRole("button", { name: /Copy Error/i }));
+    await waitFor(() => {
+      expect(writeTextSpy).toHaveBeenCalledWith(
+        expect.stringContaining(longError),
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry Download/i }));
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith({
+        url: "https://www.facebook.com/video-download",
+        filename: "www.facebook.com-download",
+      });
+    });
+  });
 });

@@ -58,9 +58,27 @@ pub fn is_ignored_shell_class(class_name: &str) -> bool {
     )
 }
 
+/// Normalizes a filesystem path into Windows Explorer's backslash format without verbatim `\\?\` prefixes.
+#[cfg(any(target_os = "windows", test))]
+pub fn normalize_windows_explorer_path(raw: &str) -> String {
+    let mut normalized = raw.trim().replace('/', "\\");
+    if let Some(stripped) = normalized.strip_prefix(r"\\?\UNC\") {
+        normalized = format!(r"\\{stripped}");
+    } else if let Some(stripped) = normalized.strip_prefix(r"\\?\") {
+        normalized = stripped.to_string();
+    }
+    while normalized.len() > 3 && normalized.ends_with('\\') {
+        normalized.pop();
+    }
+    normalized
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ScreenRect, is_ignored_shell_class, is_rect_covering_monitor};
+    use super::{
+        ScreenRect, is_ignored_shell_class, is_rect_covering_monitor,
+        normalize_windows_explorer_path,
+    };
 
     #[test]
     fn detects_exact_and_overscan_fullscreen_rects() {
@@ -123,5 +141,22 @@ mod tests {
         assert!(is_ignored_shell_class("Shell_TrayWnd"));
         assert!(!is_ignored_shell_class("Chrome_WidgetWin_1"));
         assert!(!is_ignored_shell_class("UnrealWindow"));
+    }
+
+    #[test]
+    fn normalizes_aria2_forward_slashes_and_verbatim_prefixes_for_explorer() {
+        assert_eq!(
+            normalize_windows_explorer_path("C:/Users/niand/Downloads/Kestrel_0.1.2_x64-setup.exe"),
+            r"C:\Users\niand\Downloads\Kestrel_0.1.2_x64-setup.exe"
+        );
+        assert_eq!(
+            normalize_windows_explorer_path(r"\\?\C:\Users\niand\My Downloads\file.zip"),
+            r"C:\Users\niand\My Downloads\file.zip"
+        );
+        assert_eq!(
+            normalize_windows_explorer_path("C:/Users/niand/Downloads/"),
+            r"C:\Users\niand\Downloads"
+        );
+        assert_eq!(normalize_windows_explorer_path("C:\\"), r"C:\");
     }
 }

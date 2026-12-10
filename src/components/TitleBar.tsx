@@ -115,23 +115,29 @@ export function TitleBar({
               ? `Local extension bridge active on ${bridgeAddress}`
               : "aria2c engine standing by"
           }
-          className="hidden h-7 items-center gap-2.5 rounded-md border border-[#2c2c32] bg-[#121215] px-2.5 text-[11.5px] md:flex"
+          className="hidden h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md border border-[#2c2c32] bg-[#121215] px-2.5 text-[11.5px] md:flex"
         >
-          <span className="inline-flex items-center gap-1.5 text-zinc-300">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-zinc-300">
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                 downloads.aria2Ready ? "bg-emerald-400" : "bg-amber-400"
               }`}
             />
-            <span className="text-zinc-400">Bridge listening at</span>
-            <span className="font-mono text-[11px] text-zinc-200">
+            <span className="hidden text-zinc-400 lg:inline">
+              Bridge listening at
+            </span>
+            <span className="text-zinc-400 lg:hidden">Bridge</span>
+            <span className="font-mono text-[11px] text-zinc-200 tabular-nums">
               {bridgeAddress}
             </span>
           </span>
 
-          <span aria-hidden="true" className="h-3.5 w-px bg-[#2b2b31]" />
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px shrink-0 bg-[#2b2b31]"
+          />
 
-          <span className="inline-flex items-center gap-1.5 text-zinc-300 tabular-nums">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-zinc-300 tabular-nums">
             <span>
               {downloads.activeCount > 0
                 ? formatSpeed(downloads.totalSpeedBytesPerSec)
@@ -139,7 +145,7 @@ export function TitleBar({
                   ? "aria2c ready"
                   : "standby"}
             </span>
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[10px] font-semibold text-emerald-400">
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[11px] font-semibold text-emerald-400">
               {downloads.activeCount}
             </span>
           </span>

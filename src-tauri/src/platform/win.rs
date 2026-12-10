@@ -1,3 +1,4 @@
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -15,7 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, w};
 
-use super::{ScreenRect, is_ignored_shell_class, is_rect_covering_monitor};
+use super::{
+    ScreenRect, is_ignored_shell_class, is_rect_covering_monitor, normalize_windows_explorer_path,
+};
 
 pub const fn platform_name() -> &'static str {
     "windows"
@@ -131,14 +134,19 @@ pub fn cursor_position() -> Option<(i32, i32)> {
 }
 
 /// Reveals a downloaded file or opens its containing folder in Windows Explorer.
+/// Normalizes `/` to `\` (aria2c often reports forward-slash paths on Windows) and passes
+/// `/select,"<path>"` via `raw_arg` so Explorer highlights files even when paths contain spaces.
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     let mut cmd = Command::new("explorer.exe");
     if path.is_file() {
-        cmd.arg(format!("/select,{}", path.display()));
+        let win_path = normalize_windows_explorer_path(&path.to_string_lossy());
+        cmd.raw_arg(format!("/select,\"{win_path}\""));
     } else if path.is_dir() {
-        cmd.arg(path);
+        let win_path = normalize_windows_explorer_path(&path.to_string_lossy());
+        cmd.arg(win_path);
     } else if let Some(parent) = path.parent().filter(|p| p.exists()) {
-        cmd.arg(parent);
+        let win_path = normalize_windows_explorer_path(&parent.to_string_lossy());
+        cmd.arg(win_path);
     } else {
         return Err(format!("path does not exist: {}", path.display()));
     }

@@ -20,6 +20,7 @@ import type {
   DownloadsSnapshot,
   FfmpegStatus,
 } from "../lib/tauri";
+import { DownloadErrorModal } from "./DownloadErrorModal";
 
 type DownloadFilter = "all" | "active" | "completed";
 
@@ -71,6 +72,8 @@ export function DownloadsView({
   const [urlDraft, setUrlDraft] = useState("");
   const [filenameDraft, setFilenameDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [inspectedErrorItem, setInspectedErrorItem] =
+    useState<DownloadItem | null>(null);
 
   const filteredItems = useMemo(() => {
     if (filter === "active") {
@@ -298,24 +301,32 @@ export function DownloadsView({
                         <span className="truncate text-[13px] font-medium text-zinc-100">
                           {item.filename}
                         </span>
-                        <span className="shrink-0 rounded border border-[#2d2d34] bg-[#1f1f24] px-1.5 py-0.5 font-mono text-[10.5px] text-zinc-400">
+                        <span className="shrink-0 rounded border border-[#2d2d34] bg-[#1f1f24] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
                           {item.engine === "aria2"
                             ? `aria2c ×${item.connections || 16}`
                             : "yt-dlp"}
                         </span>
-                        <span
-                          className={`shrink-0 text-[11px] font-medium capitalize ${
-                            isComplete
-                              ? "text-emerald-400"
-                              : isError
-                                ? "text-rose-400"
+                        {isError ? (
+                          <button
+                            type="button"
+                            onClick={() => setInspectedErrorItem(item)}
+                            className="shrink-0 cursor-pointer text-[11px] font-medium text-rose-400 underline-offset-2 transition-colors hover:text-rose-300 hover:underline"
+                          >
+                            Error
+                          </button>
+                        ) : (
+                          <span
+                            className={`shrink-0 text-[11px] font-medium capitalize ${
+                              isComplete
+                                ? "text-emerald-400"
                                 : isPaused
                                   ? "text-amber-300"
                                   : "text-[#60a5fa]"
-                          }`}
-                        >
-                          {item.status}
-                        </span>
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -406,10 +417,16 @@ export function DownloadsView({
                           <span>ETA {formatEta(item.etaSeconds)}</span>
                         </>
                       )}
-                      {isError && item.errorMessage && (
-                        <span className="text-rose-300/90">
-                          {item.errorMessage}
-                        </span>
+                      {isError && (
+                        <button
+                          type="button"
+                          onClick={() => setInspectedErrorItem(item)}
+                          aria-label={`View error details for ${item.filename}`}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200"
+                        >
+                          <AlertCircle className="h-3 w-3 shrink-0 text-rose-400" />
+                          <span>View error details</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -491,6 +508,16 @@ export function DownloadsView({
           </button>
         </div>
       </footer>
+
+      {inspectedErrorItem && (
+        <DownloadErrorModal
+          item={inspectedErrorItem}
+          onClose={() => setInspectedErrorItem(null)}
+          onRetry={async (failedItem) => {
+            await onAddDownload(failedItem.url, failedItem.filename);
+          }}
+        />
+      )}
     </section>
   );
 }

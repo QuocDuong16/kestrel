@@ -158,7 +158,7 @@ where
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
 
     if let Ok(cmd) = app.shell().sidecar(YTDLP_SIDECAR_NAME)
-        && let Ok((mut rx, child)) = cmd.args(&args).spawn()
+        && let Ok((mut rx, child)) = cmd.args(&args).set_process_group(true).spawn()
     {
         tauri::async_runtime::spawn(async move {
             let mut last_err: Option<String> = None;

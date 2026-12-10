@@ -266,6 +266,11 @@ pub async fn install_update(app: &AppHandle) -> Result<(), String> {
 
     let downloaded_for_chunk = Arc::clone(&downloaded);
     let last_pct_for_chunk = Arc::clone(&last_pct);
+    let pending_notes_for_finish = PendingReleaseNotes {
+        version: target_version.clone(),
+        body: target_body.clone(),
+        date: target_date.clone(),
+    };
 
     let install_res = update
         .download_and_install(
@@ -300,6 +305,19 @@ pub async fn install_update(app: &AppHandle) -> Result<(), String> {
                 }
             },
             move || {
+                // Persist release notes and shut down background sidecars BEFORE the Windows NSIS
+                // installer launches, because NSIS kills `kestrel.exe` immediately and cannot
+                // overwrite `aria2c.exe` / `yt-dlp.exe` while those child processes hold locks.
+                if let Some(settings) = app_for_finish.try_state::<SettingsStore>() {
+                    let _ = settings.update(|s| {
+                        s.pending_release_notes = Some(pending_notes_for_finish.clone());
+                    });
+                }
+                if let Some(manager) = app_for_finish.try_state::<DownloadManager>() {
+                    manager.shutdown();
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+
                 let _ = app_for_finish.emit(
                     UPDATER_PROGRESS_EVENT,
                     &UpdateProgressEvent {

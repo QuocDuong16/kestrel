@@ -141,9 +141,11 @@ impl Aria2Client {
     /// Spawns `aria2c` via Tauri v2 sidecar (`externalBin`), falling back to host `aria2c`
     /// on Linux development setups when sidecar placeholders are used.
     pub async fn start(&self, app: &AppHandle, args: &[String]) -> Result<(), String> {
-        // Attempt 1: Tauri v2 bundled sidecar (placed next to the main executable as `aria2c[.exe]`)
+        // Attempt 1: Tauri v2 bundled sidecar (placed next to the main executable as `aria2c[.exe]`).
+        // `set_process_group(true)` binds the child to a Windows Job Object (`KILL_ON_JOB_CLOSE`)
+        // so the OS terminates `aria2c.exe` automatically if Kestrel exits or updates abruptly.
         match app.shell().sidecar(ARIA2_SIDECAR_NAME) {
-            Ok(cmd) => match cmd.args(args).spawn() {
+            Ok(cmd) => match cmd.args(args).set_process_group(true).spawn() {
                 Ok((mut rx, child)) => {
                     if let Ok(mut guard) = self.process.lock() {
                         *guard = Some(ManagedProcess::Sidecar(child));

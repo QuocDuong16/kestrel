@@ -744,10 +744,13 @@ impl DownloadManager {
                 .map(|item| {
                     let file_path = PathBuf::from(&item.file_path);
                     if file_path.exists() {
-                        file_path
-                    } else {
-                        PathBuf::from(&item.save_dir)
+                        return file_path;
                     }
+                    let save_dir = PathBuf::from(&item.save_dir);
+                    if !item.save_dir.trim().is_empty() && save_dir.exists() {
+                        return save_dir;
+                    }
+                    self.default_download_dir()
                 })
                 .unwrap_or_else(|| self.default_download_dir())
         } else {
