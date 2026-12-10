@@ -135,6 +135,8 @@ export interface FfmpegStatus {
   message: string | null;
 }
 
+export type DownloadQualityPreset = "best" | "1080p" | "720p" | "audio";
+
 export interface AddDownloadInput {
   url: string;
   filename?: string;
@@ -143,6 +145,19 @@ export interface AddDownloadInput {
   userAgent?: string;
   referer?: string;
   forceEngine?: DownloadEngine;
+  qualityPreset?: DownloadQualityPreset;
+}
+
+export interface DownloadPrefill {
+  url: string | null;
+  title: string | null;
+  artist: string | null;
+  sourceApp: string | null;
+  thumbnailDataUrl: string | null;
+  cookies: string | null;
+  referer: string | null;
+  userAgent: string | null;
+  urlSource: string | null;
 }
 
 export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu";
@@ -276,6 +291,50 @@ export async function openDashboard(tab?: DashboardTab): Promise<void> {
     return;
   }
   await invoke("open_dashboard", { tab: tab ?? null });
+}
+
+export async function openMediaDownloadOptions(
+  media: MediaSessionInfo,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_media_download_options", { media });
+}
+
+export async function takePendingDownloadPrefill(): Promise<DownloadPrefill | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  try {
+    return await invoke<DownloadPrefill | null>("take_pending_download_prefill");
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveMediaUrl(
+  title: string,
+  artist?: string | null,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    return `https://www.youtube.com/results?search_query=${encodeURIComponent(title)}`;
+  }
+  return invoke<string>("resolve_media_url", {
+    title,
+    artist: artist ?? null,
+  });
+}
+
+export async function onDashboardPrefillDownload(
+  handler: (prefill: DownloadPrefill) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DownloadPrefill>("dashboard:prefill-download", (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function minimizeCurrentWindow(): Promise<void> {

@@ -159,8 +159,8 @@ describe("Island", () => {
         positionSeconds: 75,
         durationSeconds: 243,
       });
-    const openSpy = vi
-      .spyOn(tauriBridge, "openDashboard")
+    const mediaDownloadSpy = vi
+      .spyOn(tauriBridge, "openMediaDownloadOptions")
       .mockResolvedValue();
 
     render(<Island />);
@@ -195,9 +195,14 @@ describe("Island", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: /open downloads dashboard/i }),
+      screen.getByRole("button", { name: /download current media/i }),
     );
-    expect(openSpy).toHaveBeenCalledWith("downloads");
+    expect(mediaDownloadSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Midnight City",
+        artist: "M83",
+      }),
+    );
   });
 
   it("queues a download immediately when a URL is dropped onto the Dynamic Island", async () => {

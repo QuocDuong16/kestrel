@@ -1,4 +1,7 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+use crate::download::DownloadPrefill;
 
 /// Visual display footprint of the Dynamic Island host window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +41,7 @@ pub struct AppState {
     has_active_toast: AtomicBool,
     ignoring_cursor: AtomicBool,
     island_mode: AtomicU8,
+    pending_download_prefill: Mutex<Option<DownloadPrefill>>,
 }
 
 impl AppState {
@@ -108,6 +112,19 @@ impl AppState {
     /// Island is effectively visible unless hidden by the user, fullscreen app, or idle auto-hide.
     pub fn is_island_visible(&self) -> bool {
         !self.is_user_hidden() && !self.is_fullscreen_hidden() && !self.is_auto_hidden()
+    }
+
+    pub fn set_pending_download_prefill(&self, prefill: Option<DownloadPrefill>) {
+        if let Ok(mut slot) = self.pending_download_prefill.lock() {
+            *slot = prefill;
+        }
+    }
+
+    pub fn take_pending_download_prefill(&self) -> Option<DownloadPrefill> {
+        self.pending_download_prefill
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
     }
 }
 

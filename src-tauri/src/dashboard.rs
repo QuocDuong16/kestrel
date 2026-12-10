@@ -4,10 +4,13 @@ use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{info, warn};
 
+use crate::download::DownloadPrefill;
 use crate::platform;
+use crate::state::AppState;
 
 pub const DASHBOARD_LABEL: &str = "dashboard";
 pub const DASHBOARD_NAVIGATE_EVENT: &str = "dashboard:navigate";
+pub const DASHBOARD_PREFILL_EVENT: &str = "dashboard:prefill-download";
 
 /// Normalizes a requested Dashboard tab identifier into a supported route value.
 pub fn normalize_dashboard_tab(tab: Option<&str>) -> &'static str {
@@ -63,6 +66,25 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
 
     info!(tab = normalized_tab, "created lazy dashboard window");
     Ok(())
+}
+
+/// Opens (or focuses) the Dashboard on the Downloads tab and delivers a pre-filled media download
+/// payload so the user can review quality options and confirm with one click.
+pub fn open_dashboard_with_prefill(
+    app: &AppHandle,
+    prefill: DownloadPrefill,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window(DASHBOARD_LABEL) {
+        platform::bring_window_to_front(&existing);
+        let _ = existing.emit(DASHBOARD_NAVIGATE_EVENT, "downloads");
+        let _ = existing.emit(DASHBOARD_PREFILL_EVENT, &prefill);
+        info!("focused existing dashboard window with media download prefill");
+        return Ok(());
+    }
+
+    app.state::<AppState>()
+        .set_pending_download_prefill(Some(prefill));
+    open_dashboard(app, Some("downloads"))
 }
 
 /// Spawns `open_dashboard` off the main UI thread so Win32 tray / single-instance callbacks

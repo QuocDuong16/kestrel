@@ -4,8 +4,8 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::download::{
-    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadsSnapshot, FfmpegStatus,
-    current_ffmpeg_status, install_ffmpeg_on_demand,
+    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
+    DownloadsSnapshot, FfmpegStatus, current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
 };
 use crate::media::{
     MediaSessionInfo, media_next, media_play_pause, media_previous, query_media_session,
@@ -37,6 +37,48 @@ pub async fn open_dashboard(app: AppHandle, tab: Option<String>) -> Result<(), S
     tokio::task::spawn_blocking(move || dashboard::open_dashboard(&app, tab.as_deref()))
         .await
         .map_err(|err| format!("dashboard open task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn open_media_download_options(
+    app: AppHandle,
+    manager: State<'_, DownloadManager>,
+    media: MediaSessionInfo,
+) -> Result<(), String> {
+    let matched_tab = manager.find_matching_media_tab(&media.title);
+    let prefill = DownloadPrefill {
+        url: matched_tab.as_ref().map(|t| t.url.clone()),
+        title: (!media.title.trim().is_empty()).then_some(media.title),
+        artist: (!media.artist.trim().is_empty()).then_some(media.artist),
+        source_app: (!media.source_app.trim().is_empty()).then_some(media.source_app),
+        thumbnail_data_url: media.thumbnail_data_url,
+        cookies: matched_tab.as_ref().and_then(|t| t.cookies.clone()),
+        referer: matched_tab.as_ref().map(|t| t.url.clone()),
+        user_agent: matched_tab.as_ref().and_then(|t| t.user_agent.clone()),
+        url_source: matched_tab.map(|_| "extension".to_string()),
+    };
+
+    tokio::task::spawn_blocking(move || dashboard::open_dashboard_with_prefill(&app, prefill))
+        .await
+        .map_err(|err| format!("dashboard media prefill task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn take_pending_download_prefill(state: State<'_, AppState>) -> Option<DownloadPrefill> {
+    state.take_pending_download_prefill()
+}
+
+#[tauri::command]
+pub async fn resolve_media_url(
+    app: AppHandle,
+    title: String,
+    artist: Option<String>,
+) -> Result<String, String> {
+    let query = match artist.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        Some(artist_name) => format!("{} {}", title.trim(), artist_name),
+        None => title.trim().to_string(),
+    };
+    ytdlp::resolve_video_url_by_query(&app, &query).await
 }
 
 #[tauri::command]

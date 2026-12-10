@@ -17,6 +17,7 @@ import {
   installFfmpeg,
   installUpdate,
   onDashboardNavigate,
+  onDashboardPrefillDownload,
   onDownloadsProgress,
   onFfmpegStatus,
   onUpdaterAvailable,
@@ -29,9 +30,12 @@ import {
   resumeDownload,
   setAutoHideWhenIdle,
   setAutostartEnabled,
+  takePendingDownloadPrefill,
+  type AddDownloadInput,
   type BridgeInfo,
   type DashboardTab,
   type DownloadItem,
+  type DownloadPrefill,
   type DownloadsSnapshot,
   type FfmpegStatus,
   type SystemStatus,
@@ -39,6 +43,7 @@ import {
   type UpdateProgressEvent,
   type WhatsNewNotice,
 } from "../lib/tauri";
+import { DownloadOptionsModal } from "./DownloadOptionsModal";
 import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
 import { ReleaseNotesBlock } from "./ReleaseNotesBlock";
@@ -69,6 +74,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
     null,
   );
   const [regeneratingToken, setRegeneratingToken] = useState(false);
+  const [downloadPrefill, setDownloadPrefill] =
+    useState<DownloadPrefill | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -102,8 +109,15 @@ export function Dashboard({ initialTab }: DashboardProps) {
         setDownloads(next);
       }
     });
+    void takePendingDownloadPrefill().then((prefill) => {
+      if (mounted && prefill) {
+        setActiveTab("downloads");
+        setDownloadPrefill(prefill);
+      }
+    });
 
     let unlistenNav: (() => void) | null = null;
+    let unlistenPrefill: (() => void) | null = null;
     let unlistenProg: (() => void) | null = null;
     let unlistenFfmpeg: (() => void) | null = null;
     let unlistenUpdateAvail: (() => void) | null = null;
@@ -115,6 +129,15 @@ export function Dashboard({ initialTab }: DashboardProps) {
       }
     }).then((fn) => {
       unlistenNav = fn;
+    });
+
+    void onDashboardPrefillDownload((prefill) => {
+      if (mounted) {
+        setActiveTab("downloads");
+        setDownloadPrefill(prefill);
+      }
+    }).then((fn) => {
+      unlistenPrefill = fn;
     });
 
     void onDownloadsProgress((snap) => {
@@ -152,6 +175,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
     return () => {
       mounted = false;
       if (unlistenNav) unlistenNav();
+      if (unlistenPrefill) unlistenPrefill();
       if (unlistenProg) unlistenProg();
       if (unlistenFfmpeg) unlistenFfmpeg();
       if (unlistenUpdateAvail) unlistenUpdateAvail();
@@ -164,6 +188,18 @@ export function Dashboard({ initialTab }: DashboardProps) {
       setActionError(null);
       try {
         await addDownload({ url, filename });
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const handleConfirmPrefillDownload = useCallback(
+    async (input: AddDownloadInput) => {
+      setActionError(null);
+      try {
+        await addDownload(input);
       } catch (err) {
         setActionError(err instanceof Error ? err.message : String(err));
       }
@@ -516,6 +552,17 @@ export function Dashboard({ initialTab }: DashboardProps) {
           )}
         </main>
       </div>
+
+      {downloadPrefill && (
+        <DownloadOptionsModal
+          prefill={downloadPrefill}
+          bridge={bridge}
+          ffmpeg={ffmpeg}
+          onClose={() => setDownloadPrefill(null)}
+          onPickFolder={handlePickDownloadFolder}
+          onConfirm={handleConfirmPrefillDownload}
+        />
+      )}
     </div>
   );
 }

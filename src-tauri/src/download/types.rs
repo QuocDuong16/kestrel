@@ -49,6 +49,41 @@ pub struct AddDownloadRequest {
     pub user_agent: Option<String>,
     pub referer: Option<String>,
     pub force_engine: Option<DownloadEngine>,
+    #[serde(default)]
+    pub quality_preset: Option<String>,
+}
+
+/// Active browser media tab reported by the Kestrel Chrome Extension over `127.0.0.1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaTabReport {
+    pub tab_id: i64,
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub audible: bool,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub removed: bool,
+}
+
+/// Pre-filled download target passed from Dynamic Island into the Dashboard options dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadPrefill {
+    pub url: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub source_app: Option<String>,
+    pub thumbnail_data_url: Option<String>,
+    pub cookies: Option<String>,
+    pub referer: Option<String>,
+    pub user_agent: Option<String>,
+    pub url_source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

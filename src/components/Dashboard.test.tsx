@@ -311,4 +311,53 @@ describe("Dashboard", () => {
       });
     });
   });
+
+  it("opens prefilled DownloadOptionsModal from Dynamic Island, resolves video URL, and submits chosen quality preset", async () => {
+    vi.spyOn(tauriBridge, "takePendingDownloadPrefill").mockResolvedValue({
+      url: null,
+      title: "Tôi đã nấu bít tết bằng tia sét",
+      artist: "Mark Rober",
+      sourceApp: "Chrome",
+      thumbnailDataUrl: null,
+      cookies: null,
+      referer: null,
+      userAgent: null,
+      urlSource: null,
+    });
+    const resolveSpy = vi
+      .spyOn(tauriBridge, "resolveMediaUrl")
+      .mockResolvedValue("https://www.youtube.com/watch?v=markrober123");
+    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Tôi đã nấu bít tết bằng tia sét");
+
+    await waitFor(() => {
+      expect(resolveSpy).toHaveBeenCalledWith(
+        "Tôi đã nấu bít tết bằng tia sét",
+        "Mark Rober",
+      );
+    });
+
+    const urlInput = screen.getByLabelText("Media URL");
+    await waitFor(() => {
+      expect(urlInput).toHaveValue(
+        "https://www.youtube.com/watch?v=markrober123",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Audio Only/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start Download/i }));
+
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "https://www.youtube.com/watch?v=markrober123",
+          qualityPreset: "audio",
+        }),
+      );
+    });
+  });
 });

@@ -39,6 +39,7 @@ import {
   onMediaStatus,
   openDashboard,
   openDownloadFolder,
+  openMediaDownloadOptions,
   pauseDownload,
   resumeDownload,
   setIslandMode,
@@ -255,6 +256,21 @@ export function Island() {
     },
     [applyIncomingMedia, showToast],
   );
+
+  const handleDownloadCurrentMedia = useCallback(async () => {
+    clearCloseTimer();
+    try {
+      await openMediaDownloadOptions(media);
+      setPinned(false);
+      setExpanded(false);
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title:
+          err instanceof Error ? err.message : "Could not open download options",
+      });
+    }
+  }, [clearCloseTimer, media, showToast]);
 
   const handlePauseResume = useCallback(async () => {
     if (!primaryItem) {
@@ -1030,13 +1046,14 @@ export function Island() {
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          void handleOpenDashboard("downloads");
+                          void handleDownloadCurrentMedia();
                         }}
-                        aria-label="Open Downloads Dashboard"
-                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.08] px-2.5 text-[11.5px] font-medium text-zinc-100 transition-colors hover:bg-white/[0.16]"
+                        aria-label="Download current media"
+                        title="Open Download Options for this media"
+                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-[#2563eb] px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-[#3b82f6]"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>Downloads</span>
+                        <span>Download</span>
                       </button>
                       <button
                         type="button"

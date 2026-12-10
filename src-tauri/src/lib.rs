@@ -78,6 +78,9 @@ pub fn run() {
         .manage(download_manager)
         .invoke_handler(tauri::generate_handler![
             commands::open_dashboard,
+            commands::open_media_download_options,
+            commands::take_pending_download_prefill,
+            commands::resolve_media_url,
             commands::set_island_expanded,
             commands::set_island_mode,
             commands::set_island_ignore_cursor,

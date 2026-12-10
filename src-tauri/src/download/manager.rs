@@ -18,7 +18,8 @@ use super::routing::{
     infer_filename_from_url, is_video_platform_url, sanitize_filename, validate_download_url,
 };
 use super::types::{
-    AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus, DownloadsSnapshot,
+    AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
+    DownloadsSnapshot, MediaTabReport,
 };
 use super::ytdlp::{
     YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
@@ -36,6 +37,12 @@ struct TrackedMeta {
     created_at_ms: u64,
 }
 
+#[derive(Clone)]
+struct TrackedMediaTab {
+    report: MediaTabReport,
+    updated_at_ms: u64,
+}
+
 struct ManagerInner {
     aria2: Aria2Client,
     aria2_args: Vec<String>,
@@ -50,6 +57,7 @@ struct ManagerInner {
     aria2_meta: RwLock<HashMap<String, TrackedMeta>>,
     ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
+    media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
     snapshot: RwLock<DownloadsSnapshot>,
     broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
     wake_poll: Notify,
@@ -160,6 +168,7 @@ impl DownloadManager {
                 aria2_meta: RwLock::new(HashMap::new()),
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
+                media_tabs: RwLock::new(HashMap::new()),
                 snapshot: RwLock::new(initial_snapshot),
                 broadcast_tx,
                 wake_poll: Notify::new(),
@@ -442,6 +451,7 @@ impl DownloadManager {
                 req.cookies.as_deref(),
                 req.user_agent.as_deref(),
                 req.referer.as_deref(),
+                req.quality_preset.as_deref(),
             )?,
         };
 
@@ -533,6 +543,7 @@ impl DownloadManager {
         cookies: Option<&str>,
         user_agent: Option<&str>,
         referer: Option<&str>,
+        quality_preset: Option<&str>,
     ) -> Result<DownloadItem, String> {
         let app = self
             .inner
@@ -578,6 +589,7 @@ impl DownloadManager {
             user_agent,
             referer,
             resolved_ffmpeg.as_ref().map(|f| f.dir.as_path()),
+            quality_preset,
         );
 
         let inner_for_line = Arc::clone(&self.inner);
@@ -758,6 +770,59 @@ impl DownloadManager {
         };
 
         platform::open_in_file_manager(&target_path)
+    }
+
+    /// Records or removes an active browser media tab reported by the Chrome Extension.
+    pub fn record_media_tab(&self, report: MediaTabReport) {
+        if let Ok(mut tabs) = self.inner.media_tabs.write() {
+            if report.removed || report.url.trim().is_empty() {
+                tabs.remove(&report.tab_id);
+                return;
+            }
+            tabs.insert(
+                report.tab_id,
+                TrackedMediaTab {
+                    report,
+                    updated_at_ms: now_ms(),
+                },
+            );
+            // Keep memory bounded if many tabs open/close.
+            if tabs.len() > 24
+                && let Some(oldest_id) = tabs
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.updated_at_ms)
+                    .map(|(id, _)| *id)
+            {
+                tabs.remove(&oldest_id);
+            }
+        }
+    }
+
+    /// Finds the best matching browser media tab for an SMTC media title (exact/substring title match
+    /// first, then most recently audible tab).
+    pub fn find_matching_media_tab(&self, title: &str) -> Option<MediaTabReport> {
+        let tabs = self.inner.media_tabs.read().ok()?;
+        let normalized_title = title.trim().to_lowercase();
+
+        if !normalized_title.is_empty()
+            && let Some(matched) = tabs
+                .values()
+                .filter(|entry| {
+                    let tab_title = entry.report.title.trim().to_lowercase();
+                    !tab_title.is_empty()
+                        && (tab_title.contains(&normalized_title)
+                            || normalized_title.contains(&tab_title))
+                })
+                .max_by_key(|entry| (entry.report.audible, entry.updated_at_ms))
+        {
+            return Some(matched.report.clone());
+        }
+
+        tabs.values()
+            .filter(|entry| entry.report.audible)
+            .max_by_key(|entry| entry.updated_at_ms)
+            .or_else(|| tabs.values().max_by_key(|entry| entry.updated_at_ms))
+            .map(|entry| entry.report.clone())
     }
 
     pub fn shutdown(&self) {

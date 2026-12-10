@@ -43,6 +43,7 @@ pub fn build_ytdlp_args(
     user_agent: Option<&str>,
     referer: Option<&str>,
     ffmpeg_location: Option<&Path>,
+    quality_preset: Option<&str>,
 ) -> Vec<String> {
     let output_template = match filename {
         Some(name) if !name.trim().is_empty() => save_dir.join(name).display().to_string(),
@@ -59,14 +60,57 @@ pub fn build_ytdlp_args(
         output_template,
     ];
 
+    let preset = quality_preset
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("best");
+
     if let Some(ffmpeg_dir) = ffmpeg_location {
         args.push("--ffmpeg-location".to_string());
         args.push(ffmpeg_dir.display().to_string());
+        match preset {
+            "1080p" => {
+                args.push("-f".to_string());
+                args.push("bestvideo[height<=1080]+bestaudio/best[height<=1080]/best".to_string());
+                args.push("--merge-output-format".to_string());
+                args.push("mp4".to_string());
+            }
+            "720p" => {
+                args.push("-f".to_string());
+                args.push("bestvideo[height<=720]+bestaudio/best[height<=720]/best".to_string());
+                args.push("--merge-output-format".to_string());
+                args.push("mp4".to_string());
+            }
+            "audio" => {
+                args.push("-x".to_string());
+                args.push("--audio-format".to_string());
+                args.push("mp3".to_string());
+                args.push("--audio-quality".to_string());
+                args.push("0".to_string());
+            }
+            _ => {}
+        }
     } else {
-        // Without ffmpeg available for stream muxing, download a single progressive stream
-        // containing both video and audio so yt-dlp never fails at the [Merger] stage.
-        args.push("-f".to_string());
-        args.push("best[ext=mp4]/best".to_string());
+        // Without ffmpeg available for stream muxing, choose progressive single-stream formats
+        // so yt-dlp never fails at the [Merger] stage.
+        match preset {
+            "1080p" => {
+                args.push("-f".to_string());
+                args.push("best[height<=1080][ext=mp4]/best[height<=1080]/best".to_string());
+            }
+            "720p" => {
+                args.push("-f".to_string());
+                args.push("best[height<=720][ext=mp4]/best[height<=720]/best".to_string());
+            }
+            "audio" => {
+                args.push("-f".to_string());
+                args.push("bestaudio[ext=m4a]/bestaudio/best".to_string());
+            }
+            _ => {
+                args.push("-f".to_string());
+                args.push("best[ext=mp4]/best".to_string());
+            }
+        }
     }
 
     if let Some(ua) = user_agent.filter(|v| !v.trim().is_empty()) {
@@ -294,6 +338,60 @@ where
     })
 }
 
+/// Resolves a media title/artist query to its exact YouTube watch URL using bundled `yt-dlp`.
+/// Used as a seamless fallback when the Chrome Extension is not yet paired.
+pub async fn resolve_video_url_by_query(app: &AppHandle, query: &str) -> Result<String, String> {
+    let clean_query = query.trim();
+    if clean_query.is_empty() {
+        return Err("Media title is empty.".to_string());
+    }
+
+    let search_expr = format!("ytsearch1:{clean_query}");
+    let args = vec![
+        "--no-playlist".to_string(),
+        "--no-warnings".to_string(),
+        "--skip-download".to_string(),
+        "--print".to_string(),
+        "webpage_url".to_string(),
+        search_expr,
+    ];
+
+    if let Ok(cmd) = app.shell().sidecar(YTDLP_SIDECAR_NAME)
+        && let Ok(output) = cmd.args(&args).set_process_group(true).output().await
+        && output.status.success()
+    {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if let Some(url) = stdout
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("http://") || line.starts_with("https://"))
+        {
+            return Ok(url.to_string());
+        }
+    }
+
+    let mut fallback = tokio::process::Command::new("yt-dlp");
+    #[cfg(target_os = "windows")]
+    fallback.creation_flags(CREATE_NO_WINDOW);
+    let output = fallback
+        .args(&args)
+        .output()
+        .await
+        .map_err(|err| format!("could not resolve video link via yt-dlp: {err}"))?;
+
+    if !output.status.success() {
+        return Err("Could not locate a matching video URL automatically.".to_string());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("http://") || line.starts_with("https://"))
+        .map(ToString::to_string)
+        .ok_or_else(|| "No matching video URL found.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -320,6 +418,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert!(without_ffmpeg.contains(&"-f".to_string()));
         assert!(without_ffmpeg.contains(&"best[ext=mp4]/best".to_string()));
@@ -333,10 +432,36 @@ mod tests {
             None,
             None,
             Some(Path::new(r"C:\Users\dev\AppData\Local\kestrel\bin")),
+            None,
         );
         assert!(!with_ffmpeg.contains(&"-f".to_string()));
         assert!(with_ffmpeg.contains(&"--ffmpeg-location".to_string()));
         assert!(with_ffmpeg.contains(&r"C:\Users\dev\AppData\Local\kestrel\bin".to_string()));
+
+        let audio_mp3 = build_ytdlp_args(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            Path::new("/downloads"),
+            None,
+            None,
+            None,
+            None,
+            Some(Path::new(r"C:\Users\dev\AppData\Local\kestrel\bin")),
+            Some("audio"),
+        );
+        assert!(audio_mp3.contains(&"-x".to_string()));
+        assert!(audio_mp3.contains(&"mp3".to_string()));
+
+        let hd_720 = build_ytdlp_args(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            Path::new("/downloads"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("720p"),
+        );
+        assert!(hd_720.contains(&"best[height<=720][ext=mp4]/best[height<=720]/best".to_string()));
     }
 
     #[test]

@@ -203,3 +203,99 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   return false;
 });
+
+const MEDIA_HOSTS = [
+  "youtube.com",
+  "youtu.be",
+  "music.youtube.com",
+  "tiktok.com",
+  "facebook.com",
+  "fb.watch",
+  "instagram.com",
+  "vimeo.com",
+  "twitch.tv",
+  "bilibili.com",
+  "soundcloud.com",
+  "dailymotion.com",
+  "x.com",
+  "twitter.com",
+];
+
+function isKnownMediaHost(rawUrl) {
+  if (!isHttpUrl(rawUrl)) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return MEDIA_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+async function reportMediaTabToKestrel(payload) {
+  const settings = await getSettings();
+  if (!settings.token) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1000);
+  try {
+    await fetch(`${settings.serverUrl.replace(/\/$/, "")}/api/v1/media-tab`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${settings.token}`,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch {
+    // Ignore silently when Kestrel desktop app is not running.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncTabIfMedia(tab) {
+  if (!tab || typeof tab.id !== "number" || !isHttpUrl(tab.url)) {
+    return;
+  }
+  if (!tab.audible && !isKnownMediaHost(tab.url)) {
+    return;
+  }
+  const cookies = await buildCookieHeader(tab.url);
+  await reportMediaTabToKestrel({
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title || "",
+    audible: Boolean(tab.audible),
+    cookies,
+    userAgent: navigator.userAgent,
+    removed: false,
+  });
+}
+
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  if (
+    changeInfo.audible !== undefined ||
+    changeInfo.title !== undefined ||
+    changeInfo.url !== undefined ||
+    changeInfo.status === "complete"
+  ) {
+    void syncTabIfMedia(tab);
+  }
+});
+
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void chrome.tabs
+    .get(tabId)
+    .then((tab) => syncTabIfMedia(tab))
+    .catch(() => {});
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void reportMediaTabToKestrel({
+    tabId,
+    url: "",
+    title: "",
+    audible: false,
+    removed: true,
+  });
+});
