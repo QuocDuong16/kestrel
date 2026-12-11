@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.8] - 2026-12-11
+
+### Added
+- **Revo-Grade 4-Step Deep Uninstaller Wizard**: Replaced the flat leftover preview with a guided 4-step workflow: (1) **Confirm & Pre-Uninstall** with inline running-process closure and **Windows System Restore Point creation before uninstall**, (2) **Built-in Uninstaller & Scan Mode** (`Safe` / `Moderate` / `Advanced`) with manual **Scan** control, (3) **Hierarchical Registry Tree View** locking protected Windows parent hives while allowing safe selection of leftover keys and individual values, and (4) **Leftover Files & Folders** soft-deleted to Recycle Bin.
+- **Reboot-Resilient Uninstall Sessions**: Persists active uninstall session metadata (`%LocalAppData%\kestrel\pending_uninstalls.json`) before launching the vendor uninstaller; if the vendor uninstaller forces a Windows reboot mid-wizard, Kestrel automatically surfaces **Resume Leftover Scan** in the System Tray and Dashboard so leftover scanning continues even after the app disappears from Windows Registry.
+- **Real Windows App Icons & Cleaner App List**: Extracts native application icons from `DisplayIcon`/`.exe` binaries via Win32 `ExtractIconExW`, adds `64-bit`/`32-bit` architecture and install-date columns, and streamlines each row to a single **Uninstall** button plus a right-click / `⋮` menu (**Uninstall**, **Open Install Folder**, **Copy Uninstall Command**, **Force Scan Leftovers**).
+- **Deeper Leftover Engine v2**: Scans install-folder leaf tokens (e.g. `ai.opencode.desktop`), `%USERPROFILE%\.config\<app>`, `%USERPROFILE%\.<app>`, orphaned Start Menu/Desktop `.lnk` shortcuts, `HKCU\Software\Classes\<protocol>`, `App Paths`, and app-specific `RegistryValue` entries in `MuiCache`, `Run`, and `Compatibility Assistant\Store` (removed cleanly via `RegDeleteValueW` after `.reg` backup).
+- **On-Demand UAC Elevation**: Keeps Kestrel running as a standard user (preserving Windows Autostart and Chrome-to-Island drag-and-drop) while automatically invoking a single silent elevated helper (`kestrel.exe --elevated-restore-point` / `--elevated-cleanup`) via Win32 `ShellExecuteExW` (`"runas"`) whenever System Restore Points, `HKLM`, or `Program Files` cleanup require Administrator privileges.
+
 ## [0.1.7] - 2026-12-11
 
 ### Added
