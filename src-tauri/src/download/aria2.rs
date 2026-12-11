@@ -21,6 +21,10 @@ pub const ARIA2_MAX_CONNECTIONS: &str = "16";
 pub const ARIA2_SPLIT: &str = "16";
 pub const ARIA2_MIN_SPLIT_SIZE: &str = "1M";
 
+/// Fallback browser User-Agent for manual URLs so CDNs don't block `aria2/x.y.z`.
+/// Overridden per-download whenever Chrome Extension supplies the live browser UA.
+pub const DEFAULT_BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 /// Sidecar binary name resolved next to the app executable (`tauri-build` strips `binaries/`).
 pub const ARIA2_SIDECAR_NAME: &str = "aria2c";
 
@@ -103,6 +107,15 @@ pub fn build_aria2_args(port: u16, secret: &str, download_dir: &Path) -> Vec<Str
         "--rpc-listen-all=false".to_string(),
         format!("--rpc-listen-port={port}"),
         format!("--rpc-secret={secret}"),
+        // Force IPv4 so aria2c on Windows never stalls or fails with WSAENETUNREACH (10051)
+        // when dual-stack CDNs (Cloudflare, Meta, Google, etc.) publish AAAA records on
+        // IPv4-only routers or VPN/WARP interfaces without an IPv6 default route.
+        "--disable-ipv6=true".to_string(),
+        "--max-tries=5".to_string(),
+        "--retry-wait=2".to_string(),
+        "--connect-timeout=15".to_string(),
+        "--timeout=30".to_string(),
+        format!("--user-agent={DEFAULT_BROWSER_USER_AGENT}"),
         "-x".to_string(),
         ARIA2_MAX_CONNECTIONS.to_string(),
         "-s".to_string(),
@@ -257,6 +270,8 @@ impl Aria2Client {
         url: &str,
         save_dir: &Path,
         filename: Option<&str>,
+        user_agent: Option<&str>,
+        referer: Option<&str>,
         headers: &[String],
     ) -> Result<String, String> {
         let mut options = serde_json::Map::new();
@@ -276,6 +291,12 @@ impl Aria2Client {
         options.insert("continue".to_string(), Value::String("true".to_string()));
         if let Some(out) = filename {
             options.insert("out".to_string(), Value::String(out.to_string()));
+        }
+        if let Some(ua) = user_agent.map(str::trim).filter(|v| !v.is_empty()) {
+            options.insert("user-agent".to_string(), Value::String(ua.to_string()));
+        }
+        if let Some(ref_val) = referer.map(str::trim).filter(|v| !v.is_empty()) {
+            options.insert("referer".to_string(), Value::String(ref_val.to_string()));
         }
         if !headers.is_empty() {
             options.insert(
@@ -483,6 +504,15 @@ mod tests {
         assert!(args.contains(&"1M".to_string()));
         assert!(args.contains(&"--file-allocation=none".to_string()));
         assert!(args.contains(&"--continue=true".to_string()));
+        assert!(args.contains(&"--disable-ipv6=true".to_string()));
+        assert!(args.contains(&"--max-tries=5".to_string()));
+        assert!(args.contains(&"--retry-wait=2".to_string()));
+        assert!(args.contains(&"--connect-timeout=15".to_string()));
+        assert!(args.contains(&"--timeout=30".to_string()));
+        assert!(
+            args.iter()
+                .any(|arg| arg.starts_with("--user-agent=Mozilla/5.0"))
+        );
     }
 
     #[test]

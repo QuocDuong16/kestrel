@@ -506,17 +506,11 @@ impl DownloadManager {
         if let Some(cookie_val) = cookies.filter(|v| !v.trim().is_empty()) {
             headers.push(format!("Cookie: {cookie_val}"));
         }
-        if let Some(ua) = user_agent.filter(|v| !v.trim().is_empty()) {
-            headers.push(format!("User-Agent: {ua}"));
-        }
-        if let Some(ref_val) = referer.filter(|v| !v.trim().is_empty()) {
-            headers.push(format!("Referer: {ref_val}"));
-        }
 
         let gid = self
             .inner
             .aria2
-            .add_uri(url, save_dir, out_filename, &headers)
+            .add_uri(url, save_dir, out_filename, user_agent, referer, &headers)
             .await?;
 
         let created_at_ms = now_ms();
