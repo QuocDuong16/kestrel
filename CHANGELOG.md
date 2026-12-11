@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-11
+
+### Added
+- **Dynamic Island File Shelf (Dropover / Alcove style)**: Drag files or folders from File Explorer onto the top-edge Dynamic Island (or paste screenshots and text snippets with `Ctrl+V` while expanded) to park them temporarily, then drag single items or **Drag All** straight back out into Zalo, Discord, Gmail, Chrome, or Explorer via native Win32 OLE `DoDragDrop` (`CF_HDROP`) — plus 1-click **Copy to Clipboard**.
+- **Quick Convert & Compress on Drop**: Contextual one-click actions directly inside the File Shelf powered by Kestrel's managed FFmpeg and native Windows `tar.exe` — **Compress Video** (720p H.264/AAC `+faststart` for Zalo/Discord), **Extract MP3**, **→ WebP**, **→ JPG**, and **Compress ZIP** — saving cleanly beside source files with live progress and placing outputs straight onto the Shelf ready to drag out.
+- **System Glance Telemetry Strip**: Ultra-compact real-time **CPU %**, **RAM %**, and **Network ↓/↑ throughput** bar inside the expanded Dynamic Island powered by lightweight native Win32 APIs (`GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2`), polling only while expanded for 0% idle overhead.
+
 ## [0.1.9] - 2026-12-11
 
 ### Fixed

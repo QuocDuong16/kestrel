@@ -5,7 +5,9 @@ mod island;
 mod media;
 mod platform;
 mod settings;
+mod shelf;
 mod state;
+mod telemetry;
 mod tray;
 mod uninstaller;
 mod updater;
@@ -18,6 +20,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::download::DownloadManager;
 use crate::settings::SettingsStore;
+use crate::shelf::ShelfStore;
 use crate::state::AppState;
 use crate::updater::UpdaterState;
 
@@ -91,6 +94,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
+        .manage(ShelfStore::default())
         .manage(UpdaterState::default())
         .manage(settings_store)
         .manage(download_manager)
@@ -149,6 +153,17 @@ pub fn run() {
             commands::install_update,
             commands::get_whats_new_notice,
             commands::dismiss_whats_new_notice,
+            commands::get_system_glance,
+            commands::list_shelf_items,
+            commands::add_shelf_paths,
+            commands::add_shelf_text,
+            commands::add_shelf_image,
+            commands::remove_shelf_item,
+            commands::clear_shelf,
+            commands::start_shelf_drag,
+            commands::copy_shelf_items,
+            commands::convert_shelf_items,
+            commands::open_shelf_item_folder,
         ])
         .setup(move |app| {
             let handle = app.handle();

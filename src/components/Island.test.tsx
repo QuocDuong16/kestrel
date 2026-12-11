@@ -280,4 +280,146 @@ describe("Island", () => {
       expect(confirmSpy).toHaveBeenCalledWith("icpt-yt-1", "1080p");
     });
   });
+
+  it("samples System Glance only while expanded and renders CPU, RAM, and network rates", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    const glanceSpy = vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 24.6,
+      memoryPercent: 61.2,
+      memoryUsedBytes: 10 * 1024 * 1024 * 1024,
+      memoryTotalBytes: 16 * 1024 * 1024 * 1024,
+      netDownBytesPerSec: 3_500_000,
+      netUpBytesPerSec: 420_000,
+    });
+
+    render(<Island />);
+    expect(glanceSpy).not.toHaveBeenCalled();
+
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+
+    const strip = await screen.findByTestId("system-glance-strip");
+    expect(glanceSpy).toHaveBeenCalledTimes(1);
+    expect(strip).toHaveTextContent("CPU 25%");
+    expect(strip).toHaveTextContent("RAM 61%");
+    expect(strip).toHaveTextContent("3.34 MB/s");
+    expect(strip).toHaveTextContent("410 KB/s");
+  });
+
+  it("opens File Shelf on native file drop, supports drag-out, copy, and video quick convert", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    const videoItem: tauriBridge.ShelfItem = {
+      id: "shelf-vid-1",
+      name: "demo_clip.mov",
+      path: "C:\\Users\\niand\\Videos\\demo_clip.mov",
+      kind: "video",
+      extension: "mov",
+      sizeBytes: 42 * 1024 * 1024,
+      isTemp: false,
+      textPreview: null,
+      addedAtMs: 1000,
+    };
+    const compressedItem: tauriBridge.ShelfItem = {
+      id: "shelf-vid-2",
+      name: "demo_clip_compressed.mp4",
+      path: "C:\\Users\\niand\\Videos\\demo_clip_compressed.mp4",
+      kind: "video",
+      extension: "mp4",
+      sizeBytes: 8 * 1024 * 1024,
+      isTemp: false,
+      textPreview: null,
+      addedAtMs: 2000,
+    };
+
+    const dragRef: {
+      current: ((e: tauriBridge.NativeDragDropEvent) => void) | null;
+    } = { current: null };
+    vi.spyOn(tauriBridge, "onWindowDragDrop").mockImplementation(async (cb) => {
+      dragRef.current = cb;
+      return () => {};
+    });
+    const addPathsSpy = vi
+      .spyOn(tauriBridge, "addShelfPaths")
+      .mockResolvedValue([videoItem]);
+    vi.spyOn(tauriBridge, "listShelfItems")
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([compressedItem, videoItem]);
+    const dragOutSpy = vi
+      .spyOn(tauriBridge, "startShelfDrag")
+      .mockResolvedValue();
+    const copySpy = vi
+      .spyOn(tauriBridge, "copyShelfItems")
+      .mockResolvedValue();
+    const convertSpy = vi
+      .spyOn(tauriBridge, "convertShelfItems")
+      .mockResolvedValue(compressedItem);
+
+    render(<Island />);
+
+    await waitFor(() => {
+      expect(dragRef.current).not.toBeNull();
+    });
+
+    dragRef.current?.({
+      type: "drop",
+      paths: [videoItem.path],
+    });
+
+    await waitFor(() => {
+      expect(addPathsSpy).toHaveBeenCalledWith([videoItem.path]);
+    });
+
+    const shelfView = await screen.findByTestId("island-shelf-view");
+    expect(shelfView).toHaveTextContent("demo_clip.mov");
+
+    const row = screen.getByTestId("shelf-item-row");
+    fireEvent.mouseDown(row, { button: 0 });
+    expect(dragOutSpy).toHaveBeenCalledWith(["shelf-vid-1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /copy demo_clip\.mov/i }));
+    await waitFor(() => {
+      expect(copySpy).toHaveBeenCalledWith(["shelf-vid-1"]);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /compress video/i }));
+    await waitFor(() => {
+      expect(convertSpy).toHaveBeenCalledWith(["shelf-vid-1"], "compress-video");
+    });
+  });
+
+  it("parks pasted plain text snippets on File Shelf while Island is expanded", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    const snippetItem: tauriBridge.ShelfItem = {
+      id: "shelf-txt-1",
+      name: "Meeting notes for Zalo",
+      path: "/tmp/kestrel/shelf/snippet-1.txt",
+      kind: "text",
+      extension: "txt",
+      sizeBytes: 22,
+      isTemp: true,
+      textPreview: "Meeting notes for Zalo",
+      addedAtMs: 1234,
+    };
+    const addTextSpy = vi
+      .spyOn(tauriBridge, "addShelfText")
+      .mockResolvedValue([snippetItem]);
+
+    render(<Island />);
+    fireEvent.click(screen.getByTestId("dynamic-island"));
+    await screen.findByRole("button", { name: /downloads/i });
+
+    fireEvent.paste(window, {
+      clipboardData: {
+        items: [],
+        getData: (type: string) =>
+          type === "text/plain" ? "Meeting notes for Zalo" : "",
+      },
+    });
+
+    await waitFor(() => {
+      expect(addTextSpy).toHaveBeenCalledWith("Meeting notes for Zalo");
+    });
+    expect(await screen.findByTestId("island-shelf-view")).toHaveTextContent(
+      "Meeting notes for Zalo",
+    );
+  });
 });

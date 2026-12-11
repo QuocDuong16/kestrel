@@ -1,0 +1,390 @@
+import {
+  Archive,
+  Check,
+  Copy,
+  Download,
+  File,
+  FileAudio,
+  FileImage,
+  FileText,
+  FileVideo,
+  Folder,
+  FolderOpen,
+  GripVertical,
+  Loader2,
+  Paperclip,
+  Pin,
+  PinOff,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { formatBytes } from "../lib/format";
+import type {
+  ConvertAction,
+  ConvertProgressEvent,
+  ShelfItem,
+  ShelfItemKind,
+  SystemGlance,
+} from "../lib/tauri";
+import { SystemGlanceStrip } from "./SystemGlanceStrip";
+
+interface IslandShelfViewProps {
+  items: ShelfItem[];
+  pinned: boolean;
+  hasOtherActivity: boolean;
+  convertProgress: ConvertProgressEvent | null;
+  ffmpegMissing: boolean;
+  installingFfmpeg: boolean;
+  glance: SystemGlance | null;
+  onSwitchToMain: () => void;
+  onTogglePin: () => void;
+  onDragItems: (ids: string[]) => void;
+  onCopyItems: (ids: string[]) => Promise<void>;
+  onOpenFolder: (id: string) => void;
+  onRemoveItem: (id: string) => void;
+  onClearAll: () => void;
+  onConvert: (ids: string[], action: ConvertAction) => void;
+  onInstallFfmpeg: () => void;
+}
+
+function ShelfKindIcon({ kind }: { kind: ShelfItemKind }) {
+  switch (kind) {
+    case "video":
+      return <FileVideo className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+    case "image":
+      return <FileImage className="h-3.5 w-3.5 text-[#F5B69E]" />;
+    case "audio":
+      return <FileAudio className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+    case "archive":
+      return <Archive className="h-3.5 w-3.5 text-[#F5B69E]" />;
+    case "folder":
+      return <Folder className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+    case "text":
+      return <FileText className="h-3.5 w-3.5 text-[#E9E8F8]" />;
+    default:
+      return <File className="h-3.5 w-3.5 text-[#A8AACB]" />;
+  }
+}
+
+interface QuickActionDef {
+  action: ConvertAction;
+  label: string;
+  targetIds: string[];
+}
+
+export function IslandShelfView({
+  items,
+  pinned,
+  hasOtherActivity,
+  convertProgress,
+  ffmpegMissing,
+  installingFfmpeg,
+  glance,
+  onSwitchToMain,
+  onTogglePin,
+  onDragItems,
+  onCopyItems,
+  onOpenFolder,
+  onRemoveItem,
+  onClearAll,
+  onConvert,
+  onInstallFfmpeg,
+}: IslandShelfViewProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const quickActions = useMemo<QuickActionDef[]>(() => {
+    if (items.length === 0) return [];
+    const actions: QuickActionDef[] = [];
+    const firstVideo = items.find((it) => it.kind === "video");
+    const firstImage = items.find((it) => it.kind === "image");
+
+    if (firstVideo) {
+      actions.push({
+        action: "compress-video",
+        label: "Compress Video",
+        targetIds: [firstVideo.id],
+      });
+      actions.push({
+        action: "extract-mp3",
+        label: "Extract MP3",
+        targetIds: [firstVideo.id],
+      });
+    } else if (firstImage) {
+      if (firstImage.extension !== "webp") {
+        actions.push({
+          action: "convert-webp",
+          label: "→ WebP",
+          targetIds: [firstImage.id],
+        });
+      }
+      if (firstImage.extension !== "jpg" && firstImage.extension !== "jpeg") {
+        actions.push({
+          action: "convert-jpg",
+          label: "→ JPG",
+          targetIds: [firstImage.id],
+        });
+      }
+    }
+
+    const nonArchiveCount = items.filter((it) => it.kind !== "archive").length;
+    if (items.length > 1 || nonArchiveCount > 0) {
+      actions.push({
+        action: "compress-zip",
+        label: items.length > 1 ? `ZIP (${items.length})` : "Compress ZIP",
+        targetIds: items.map((it) => it.id),
+      });
+    }
+
+    return actions;
+  }, [items]);
+
+  const isConverting = convertProgress !== null && !convertProgress.done;
+
+  const handleCopyClick = async (id: string) => {
+    await onCopyItems([id]);
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 1200);
+  };
+
+  return (
+    <div
+      data-testid="island-shelf-view"
+      className="flex h-full w-full flex-col justify-between gap-2"
+    >
+      {/* Header row */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#8DB9F0]/30 bg-[#8DB9F0]/15 text-[#8DB9F0]">
+            <Paperclip className="h-3 w-3" />
+          </span>
+          <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
+            File Shelf
+          </span>
+          <span className="rounded-full bg-[#E9E8F8]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#A8AACB]">
+            {items.length}
+          </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSwitchToMain();
+            }}
+            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[10px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
+          >
+            {hasOtherActivity ? "Now Playing" : "Overview"}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {items.length > 1 && (
+            <button
+              type="button"
+              onMouseDown={(event) => {
+                if (event.button !== 0) return;
+                event.stopPropagation();
+                onDragItems(items.map((it) => it.id));
+              }}
+              onClick={(event) => event.stopPropagation()}
+              title="Drag all shelf files into another app"
+              className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-[#8DB9F0]/35 bg-[#8DB9F0]/16 px-2 text-[10.5px] font-semibold text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/26 active:cursor-grabbing"
+            >
+              <GripVertical className="h-3 w-3" />
+              <span>Drag All</span>
+            </button>
+          )}
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onClearAll();
+              }}
+              aria-label="Clear File Shelf"
+              title="Clear all items from Shelf"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onTogglePin();
+            }}
+            aria-label={pinned ? "Unpin and collapse Island" : "Pin Island open"}
+            title={pinned ? "Unpin and collapse" : "Pin open"}
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
+          >
+            {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Shelf item list / drop zone */}
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        {items.length === 0 ? (
+          <div className="flex h-full min-h-[78px] flex-col items-center justify-center rounded-xl border border-dashed border-[#E9E8F8]/16 bg-[#E9E8F8]/[0.03] px-3 text-center">
+            <span className="text-[11.5px] font-medium text-[#C9CBE6]">
+              Drop files, images, or press Ctrl+V
+            </span>
+            <span className="mt-0.5 text-[10.5px] text-[#7C7FA4]">
+              Hold items here, compress, or drag straight into Zalo / Discord / Gmail
+            </span>
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {items.map((item) => (
+              <li
+                key={item.id}
+                data-testid="shelf-item-row"
+                onMouseDown={(event) => {
+                  if (event.button !== 0) return;
+                  const target = event.target as HTMLElement;
+                  if (target.closest("button")) return;
+                  event.stopPropagation();
+                  onDragItems([item.id]);
+                }}
+                title="Drag out into Zalo, Discord, Gmail, or Explorer"
+                className="group flex cursor-grab items-center justify-between gap-2 rounded-xl border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.045] px-2 py-1.5 transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/[0.09] active:cursor-grabbing"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <GripVertical className="h-3 w-3 shrink-0 text-[#686B8F] group-hover:text-[#8DB9F0]" />
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#E9E8F8]/[0.07]">
+                    <ShelfKindIcon kind={item.kind} />
+                  </span>
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <div className="truncate text-[11.5px] font-medium text-[#E9E8F8]">
+                      {item.name}
+                    </div>
+                    <div className="truncate text-[10px] tabular-nums text-[#8F93B5]">
+                      {item.kind === "folder"
+                        ? `Folder · ${formatBytes(item.sizeBytes)}`
+                        : item.textPreview
+                          ? item.textPreview
+                          : formatBytes(item.sizeBytes)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void handleCopyClick(item.id);
+                    }}
+                    aria-label={`Copy ${item.name}`}
+                    title="Copy to Clipboard (Ctrl+V in Zalo/Discord)"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:text-[#8DB9F0]"
+                  >
+                    {copiedId === item.id ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                  </button>
+                  {!item.isTemp && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenFolder(item.id);
+                      }}
+                      aria-label={`Reveal ${item.name}`}
+                      title="Show in Explorer"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
+                    >
+                      <FolderOpen className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRemoveItem(item.id);
+                    }}
+                    aria-label={`Remove ${item.name}`}
+                    title="Remove from Shelf"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Quick Convert & Compress bar */}
+      {isConverting && convertProgress ? (
+        <div
+          data-testid="shelf-convert-progress"
+          className="space-y-1 rounded-xl border border-[#8DB9F0]/30 bg-[#8DB9F0]/10 px-2.5 py-1.5"
+        >
+          <div className="flex items-center justify-between text-[10.5px] font-medium text-[#E9E8F8]">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#8DB9F0]" />
+              <span className="truncate">{convertProgress.label}</span>
+            </span>
+            <span className="tabular-nums text-[#8DB9F0]">
+              {Math.round(convertProgress.percent)}%
+            </span>
+          </div>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[#E9E8F8]/12">
+            <div
+              className="h-full rounded-full bg-[#8DB9F0] transition-[width] duration-200"
+              style={{ width: `${Math.min(100, Math.max(4, convertProgress.percent))}%` }}
+            />
+          </div>
+        </div>
+      ) : ffmpegMissing ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F5B69E]/35 bg-[#F5B69E]/10 px-2.5 py-1.5 text-[11px]">
+          <span className="truncate text-[#F5B69E]">
+            FFmpeg required for video/image convert
+          </span>
+          <button
+            type="button"
+            disabled={installingFfmpeg}
+            onClick={(event) => {
+              event.stopPropagation();
+              onInstallFfmpeg();
+            }}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#8DB9F0] px-2 py-1 text-[10.5px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-60"
+          >
+            {installingFfmpeg ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Download className="h-3 w-3" />
+            )}
+            <span>{installingFfmpeg ? "Installing…" : "Install FFmpeg"}</span>
+          </button>
+        </div>
+      ) : quickActions.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {quickActions.map((qa) => (
+            <button
+              key={qa.action}
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onConvert(qa.targetIds, qa.action);
+              }}
+              className="cursor-pointer rounded-lg border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2 py-1 text-[10.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/18 hover:text-[#8DB9F0]"
+            >
+              {qa.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* System Glance footer */}
+      <SystemGlanceStrip glance={glance} />
+    </div>
+  );
+}

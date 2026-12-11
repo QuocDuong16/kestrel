@@ -23,6 +23,10 @@ pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 pub const EXPANDED_WINDOW_WIDTH: f64 = 428.0;
 pub const EXPANDED_WINDOW_HEIGHT: f64 = 200.0;
 
+/// Taller expanded footprint when the File Shelf & Quick Convert drawer is active.
+pub const SHELF_WINDOW_WIDTH: f64 = 436.0;
+pub const SHELF_WINDOW_HEIGHT: f64 = 268.0;
+
 /// Logical offset from the top edge of the primary monitor.
 pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
 
@@ -37,6 +41,7 @@ pub const fn window_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
         IslandMode::Idle => (COLLAPSED_WINDOW_WIDTH, COLLAPSED_WINDOW_HEIGHT),
         IslandMode::Active => (ACTIVE_WINDOW_WIDTH, ACTIVE_WINDOW_HEIGHT),
         IslandMode::Expanded => (EXPANDED_WINDOW_WIDTH, EXPANDED_WINDOW_HEIGHT),
+        IslandMode::Shelf => (SHELF_WINDOW_WIDTH, SHELF_WINDOW_HEIGHT),
     }
 }
 
@@ -46,6 +51,7 @@ pub const fn pill_hit_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
         IslandMode::Idle => (176.0, 48.0),
         IslandMode::Active => (276.0, 52.0),
         IslandMode::Expanded => (408.0, 180.0),
+        IslandMode::Shelf => (416.0, 248.0),
     }
 }
 
@@ -412,7 +418,8 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                 || download_active
                 || state.has_active_media()
                 || state.has_active_toast()
-                || state.has_pending_intercept();
+                || state.has_pending_intercept()
+                || state.has_shelf_items();
 
             let cursor = platform::cursor_position();
             let monitor = window

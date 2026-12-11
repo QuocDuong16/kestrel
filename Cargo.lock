@@ -2147,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "axum",
  "dirs 7.0.0",
@@ -2170,6 +2170,7 @@ dependencies = [
  "url",
  "uuid",
  "windows 0.101.0",
+ "windows-core 0.101.0",
 ]
 
 [[package]]

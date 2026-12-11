@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type DashboardTab = "downloads" | "uninstaller" | "settings";
 export type KestrelTheme = "light" | "dark";
-export type IslandMode = "idle" | "active" | "expanded";
+export type IslandMode = "idle" | "active" | "expanded" | "shelf";
 export type DownloadEngine = "aria2" | "ytdlp";
 export type DownloadStatus =
   | "queued"
@@ -1001,4 +1001,177 @@ export async function executeLeftoverCleanup(
     };
   }
   return invoke<CleanupReport>("execute_leftover_cleanup", { request });
+}
+
+export interface SystemGlance {
+  cpuPercent: number;
+  memoryPercent: number;
+  memoryUsedBytes: number;
+  memoryTotalBytes: number;
+  netDownBytesPerSec: number;
+  netUpBytesPerSec: number;
+}
+
+export type ShelfItemKind =
+  | "file"
+  | "image"
+  | "video"
+  | "audio"
+  | "archive"
+  | "folder"
+  | "text";
+
+export interface ShelfItem {
+  id: string;
+  name: string;
+  path: string;
+  kind: ShelfItemKind;
+  extension: string;
+  sizeBytes: number;
+  isTemp: boolean;
+  textPreview: string | null;
+  addedAtMs: number;
+}
+
+export type ConvertAction =
+  | "compress-video"
+  | "extract-mp3"
+  | "convert-webp"
+  | "convert-jpg"
+  | "compress-zip";
+
+export interface ConvertProgressEvent {
+  jobId: string;
+  action: ConvertAction;
+  label: string;
+  percent: number;
+  done: boolean;
+  error: string | null;
+  outputItem: ShelfItem | null;
+}
+
+export interface NativeDragDropEvent {
+  type: "enter" | "over" | "drop" | "leave";
+  paths?: string[];
+}
+
+export async function getSystemGlance(): Promise<SystemGlance> {
+  if (!isTauriRuntime()) {
+    return {
+      cpuPercent: 18.4,
+      memoryPercent: 54.2,
+      memoryUsedBytes: 8.7 * 1024 * 1024 * 1024,
+      memoryTotalBytes: 16 * 1024 * 1024 * 1024,
+      netDownBytesPerSec: 2_450_000,
+      netUpBytesPerSec: 185_000,
+    };
+  }
+  return invoke<SystemGlance>("get_system_glance");
+}
+
+export async function listShelfItems(): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("list_shelf_items");
+}
+
+export async function addShelfPaths(paths: string[]): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("add_shelf_paths", { paths });
+}
+
+export async function addShelfText(text: string): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("add_shelf_text", { text });
+}
+
+export async function addShelfImage(
+  base64Data: string,
+  extHint = "png",
+): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("add_shelf_image", { base64Data, extHint });
+}
+
+export async function removeShelfItem(id: string): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("remove_shelf_item", { id });
+}
+
+export async function clearShelf(): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("clear_shelf");
+}
+
+export async function startShelfDrag(ids: string[]): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("start_shelf_drag", { ids });
+}
+
+export async function copyShelfItems(ids: string[]): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("copy_shelf_items", { ids });
+}
+
+export async function convertShelfItems(
+  ids: string[],
+  action: ConvertAction,
+): Promise<ShelfItem> {
+  if (!isTauriRuntime()) {
+    throw new Error("Quick convert requires the desktop app.");
+  }
+  return invoke<ShelfItem>("convert_shelf_items", { ids, action });
+}
+
+export async function openShelfItemFolder(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_shelf_item_folder", { id });
+}
+
+export async function onShelfConvertProgress(
+  handler: (event: ConvertProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<ConvertProgressEvent>("shelf:convert-progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onWindowDragDrop(
+  handler: (event: NativeDragDropEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return getCurrentWindow().onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter") {
+      handler({ type: "enter", paths: payload.paths });
+    } else if (payload.type === "over") {
+      handler({ type: "over" });
+    } else if (payload.type === "drop") {
+      handler({ type: "drop", paths: payload.paths });
+    } else {
+      handler({ type: "leave" });
+    }
+  });
 }

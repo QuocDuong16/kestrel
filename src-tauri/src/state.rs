@@ -11,6 +11,7 @@ pub enum IslandMode {
     Idle = 0,
     Active = 1,
     Expanded = 2,
+    Shelf = 3,
 }
 
 impl IslandMode {
@@ -18,6 +19,7 @@ impl IslandMode {
         match val {
             1 => Self::Active,
             2 => Self::Expanded,
+            3 => Self::Shelf,
             _ => Self::Idle,
         }
     }
@@ -26,6 +28,7 @@ impl IslandMode {
         match raw {
             "active" => Self::Active,
             "expanded" => Self::Expanded,
+            "shelf" => Self::Shelf,
             _ => Self::Idle,
         }
     }
@@ -41,6 +44,7 @@ pub struct AppState {
     has_active_media: AtomicBool,
     has_active_toast: AtomicBool,
     has_pending_intercept: AtomicBool,
+    has_shelf_items: AtomicBool,
     ignoring_cursor: AtomicBool,
     island_mode: AtomicU8,
     pending_download_prefill: Mutex<Option<DownloadPrefill>>,
@@ -98,6 +102,14 @@ impl AppState {
 
     pub fn has_pending_intercept(&self) -> bool {
         self.has_pending_intercept.load(Ordering::Relaxed)
+    }
+
+    pub fn has_shelf_items(&self) -> bool {
+        self.has_shelf_items.load(Ordering::Relaxed)
+    }
+
+    pub fn set_has_shelf_items(&self, has_items: bool) {
+        self.has_shelf_items.store(has_items, Ordering::Relaxed);
     }
 
     pub fn push_pending_intercept(&self, intercept: PendingIntercept) -> Vec<PendingIntercept> {

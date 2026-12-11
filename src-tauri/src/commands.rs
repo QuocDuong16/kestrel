@@ -12,13 +12,15 @@ use crate::media::{
     MediaSessionInfo, media_next, media_play_pause, media_previous, query_media_session,
 };
 use crate::settings::{AppSettings, SettingsStore, normalize_theme};
+use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
+use crate::telemetry::SystemGlance;
 use crate::uninstaller::{
     CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
     PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
-use crate::{dashboard, island, platform, uninstaller, updater};
+use crate::{dashboard, island, platform, shelf, telemetry, uninstaller, updater};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -521,6 +523,134 @@ pub fn get_whats_new_notice(settings: State<'_, SettingsStore>) -> Option<WhatsN
 #[tauri::command]
 pub fn dismiss_whats_new_notice(settings: State<'_, SettingsStore>) -> Result<(), String> {
     updater::dismiss_whats_new_notice(&settings, env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
+pub fn get_system_glance() -> SystemGlance {
+    telemetry::sample_system_glance()
+}
+
+#[tauri::command]
+pub fn list_shelf_items(shelf_store: State<'_, ShelfStore>) -> Vec<ShelfItem> {
+    shelf_store.list()
+}
+
+#[tauri::command]
+pub fn add_shelf_paths(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Vec<ShelfItem> {
+    let items = shelf_store.add_paths(&paths);
+    state.set_has_shelf_items(!items.is_empty());
+    items
+}
+
+#[tauri::command]
+pub fn add_shelf_text(
+    text: String,
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<Vec<ShelfItem>, String> {
+    let (_item, items) = shelf_store.add_text_snippet(&text)?;
+    state.set_has_shelf_items(!items.is_empty());
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn add_shelf_image(
+    base64_data: String,
+    ext_hint: String,
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<Vec<ShelfItem>, String> {
+    let (_item, items) = shelf_store.add_pasted_image(&base64_data, &ext_hint)?;
+    state.set_has_shelf_items(!items.is_empty());
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn remove_shelf_item(
+    id: String,
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Vec<ShelfItem> {
+    let items = shelf_store.remove(&id);
+    state.set_has_shelf_items(!items.is_empty());
+    items
+}
+
+#[tauri::command]
+pub fn clear_shelf(
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Vec<ShelfItem> {
+    let items = shelf_store.clear();
+    state.set_has_shelf_items(false);
+    items
+}
+
+#[tauri::command]
+pub fn start_shelf_drag(
+    app: AppHandle,
+    ids: Vec<String>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<(), String> {
+    let window = app
+        .get_webview_window(island::ISLAND_LABEL)
+        .ok_or_else(|| "island window is not available".to_string())?;
+    let selected = shelf_store.items_for_ids(&ids);
+    let paths: Vec<std::path::PathBuf> = selected
+        .into_iter()
+        .map(|item| std::path::PathBuf::from(item.path))
+        .collect();
+    shelf::start_native_file_drag(&window, &paths)
+}
+
+#[tauri::command]
+pub fn copy_shelf_items(
+    ids: Vec<String>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<(), String> {
+    let selected = shelf_store.items_for_ids(&ids);
+    if selected.is_empty() {
+        return Err("No items available to copy".to_string());
+    }
+    if selected.len() == 1 && selected[0].kind == ShelfItemKind::Text && selected[0].is_temp {
+        let content = std::fs::read_to_string(&selected[0].path)
+            .map_err(|err| format!("failed to read shelf snippet: {err}"))?;
+        return shelf::copy_text_to_clipboard(&content);
+    }
+    let paths: Vec<std::path::PathBuf> = selected
+        .into_iter()
+        .map(|item| std::path::PathBuf::from(item.path))
+        .collect();
+    shelf::copy_files_to_clipboard(&paths)
+}
+
+#[tauri::command]
+pub async fn convert_shelf_items(
+    app: AppHandle,
+    ids: Vec<String>,
+    action: ConvertAction,
+    state: State<'_, AppState>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<ShelfItem, String> {
+    let out = shelf::run_convert_action(&app, &shelf_store, ids, action).await?;
+    state.set_has_shelf_items(!shelf_store.is_empty());
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn open_shelf_item_folder(
+    id: String,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<(), String> {
+    let selected = shelf_store.items_for_ids(&[id]);
+    let item = selected
+        .first()
+        .ok_or_else(|| "Shelf item not found".to_string())?;
+    platform::open_in_file_manager(std::path::Path::new(&item.path))
 }
 
 #[cfg(test)]

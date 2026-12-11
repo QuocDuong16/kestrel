@@ -9,6 +9,7 @@ import {
   Link2,
   Loader2,
   PackageX,
+  Paperclip,
   Pause,
   Pin,
   PinOff,
@@ -31,28 +32,44 @@ import { formatBytes, formatEta, formatSpeed } from "../lib/format";
 import {
   EMPTY_DOWNLOADS_SNAPSHOT,
   EMPTY_MEDIA_SESSION,
+  addShelfImage,
+  addShelfPaths,
+  addShelfText,
+  clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
   controlMediaPlayPause,
   controlMediaPrevious,
+  convertShelfItems,
+  copyShelfItems,
   dismissInterceptDownload,
   getDownloadsSnapshot,
   getMediaStatus,
   getPendingIntercepts,
+  getSystemGlance,
   getSystemStatus,
+  installFfmpeg,
+  listShelfItems,
   onDownloadsProgress,
   onIslandInterceptQueue,
   onIslandToggleExpand,
   onMediaStatus,
+  onShelfConvertProgress,
+  onWindowDragDrop,
   openDashboard,
   openDownloadFolder,
   openInterceptInDashboard,
   openMediaDownloadOptions,
+  openShelfItemFolder,
   pauseDownload,
+  removeShelfItem,
   resumeDownload,
   setIslandMode,
   setIslandToastActive,
   stageDownloadIntercept,
+  startShelfDrag,
+  type ConvertAction,
+  type ConvertProgressEvent,
   type DashboardTab,
   type DownloadQualityPreset,
   type DownloadStatus,
@@ -60,21 +77,28 @@ import {
   type IslandMode,
   type MediaSessionInfo,
   type PendingIntercept,
+  type ShelfItem,
+  type SystemGlance,
   type SystemStatus,
 } from "../lib/tauri";
 import { AudioVisualizer } from "./AudioVisualizer";
+import { IslandShelfView } from "./IslandShelfView";
 import { KestrelMark } from "./KestrelMark";
 import { ProgressRing } from "./ProgressRing";
+import { SystemGlanceStrip } from "./SystemGlanceStrip";
 
 const COLLAPSED_WIDTH = 160;
 const COLLAPSED_HEIGHT = 34;
 const ACTIVE_PILL_WIDTH = 264;
 const ACTIVE_PILL_HEIGHT = 38;
 const EXPANDED_WIDTH = 388;
-const EXPANDED_HEIGHT = 164;
+const EXPANDED_HEIGHT = 176;
+const SHELF_EXPANDED_WIDTH = 404;
+const SHELF_EXPANDED_HEIGHT = 236;
 const HOVER_CLOSE_DELAY_MS = 220;
 const TOAST_DURATION_MS = 3800;
 const OPTIMISTIC_MEDIA_LOCK_MS = 700;
+const GLANCE_POLL_MS = 1000;
 
 const ISLAND_VIDEO_PRESETS: { id: DownloadQualityPreset; label: string }[] = [
   { id: "best", label: "Best" },
@@ -129,8 +153,16 @@ export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [islandTab, setIslandTab] = useState<"main" | "shelf">("main");
   const [dragActive, setDragActive] = useState(false);
+  const [fileDragActive, setFileDragActive] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [glance, setGlance] = useState<SystemGlance | null>(null);
+  const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
+  const [convertProgress, setConvertProgress] =
+    useState<ConvertProgressEvent | null>(null);
+  const [ffmpegMissing, setFfmpegMissing] = useState(false);
+  const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
   const [downloads, setDownloads] = useState<DownloadsSnapshot>(
     EMPTY_DOWNLOADS_SNAPSHOT,
   );
@@ -156,13 +188,24 @@ export function Island() {
     downloads.activeCount > 0 ||
     (primaryItem !== null && primaryItem.status === "paused");
   const hasMedia = media.active;
+  const hasShelfItems = shelfItems.length > 0;
   const hasCompactBanner =
-    dragActive || hasLiveDownload || toast !== null || hasMedia;
+    dragActive ||
+    fileDragActive ||
+    hasLiveDownload ||
+    toast !== null ||
+    hasMedia ||
+    hasShelfItems;
 
-  const isEffectiveExpanded = expanded || activeIntercept !== null;
+  const isEffectiveExpanded =
+    expanded || activeIntercept !== null || fileDragActive;
+  const showingShelfView =
+    !activeIntercept && (islandTab === "shelf" || fileDragActive);
 
   const visualMode: IslandMode = isEffectiveExpanded
-    ? "expanded"
+    ? showingShelfView
+      ? "shelf"
+      : "expanded"
     : hasCompactBanner
       ? "active"
       : "idle";
@@ -190,13 +233,27 @@ export function Island() {
   const expand = useCallback(() => {
     clearCloseTimer();
     if (!expanded) {
-      void setIslandMode("expanded");
+      const openShelfDirectly =
+        hasShelfItems && !hasLiveDownload && !hasMedia && !activeIntercept;
+      const nextTab = openShelfDirectly ? "shelf" : islandTab;
+      if (openShelfDirectly) {
+        setIslandTab("shelf");
+      }
+      void setIslandMode(nextTab === "shelf" && !activeIntercept ? "shelf" : "expanded");
       setExpanded(true);
     }
-  }, [clearCloseTimer, expanded]);
+  }, [
+    activeIntercept,
+    clearCloseTimer,
+    expanded,
+    hasLiveDownload,
+    hasMedia,
+    hasShelfItems,
+    islandTab,
+  ]);
 
   const scheduleCollapse = useCallback(() => {
-    if (pinned || activeIntercept !== null) {
+    if (pinned || activeIntercept !== null || fileDragActive) {
       return;
     }
     clearCloseTimer();
@@ -204,7 +261,7 @@ export function Island() {
       setExpanded(false);
       closeTimerRef.current = null;
     }, HOVER_CLOSE_DELAY_MS);
-  }, [activeIntercept, clearCloseTimer, pinned]);
+  }, [activeIntercept, clearCloseTimer, fileDragActive, pinned]);
 
   const handleTogglePin = useCallback(() => {
     clearCloseTimer();
@@ -212,11 +269,114 @@ export function Island() {
       setPinned(false);
       setExpanded(false);
     } else {
-      void setIslandMode("expanded");
+      void setIslandMode(showingShelfView ? "shelf" : "expanded");
       setExpanded(true);
       setPinned(true);
     }
-  }, [clearCloseTimer, pinned]);
+  }, [clearCloseTimer, pinned, showingShelfView]);
+
+  const handleOpenShelfTab = useCallback(() => {
+    clearCloseTimer();
+    setIslandTab("shelf");
+    void setIslandMode("shelf");
+    setExpanded(true);
+  }, [clearCloseTimer]);
+
+  const handleSwitchToMainTab = useCallback(() => {
+    clearCloseTimer();
+    setIslandTab("main");
+    void setIslandMode("expanded");
+  }, [clearCloseTimer]);
+
+  const handleDragShelfItems = useCallback(
+    (ids: string[]) => {
+      void startShelfDrag(ids).catch((err) => {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Could not drag file",
+        });
+      });
+    },
+    [showToast],
+  );
+
+  const handleCopyShelfItems = useCallback(
+    async (ids: string[]) => {
+      try {
+        await copyShelfItems(ids);
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Copy failed",
+        });
+      }
+    },
+    [showToast],
+  );
+
+  const handleRemoveShelfItem = useCallback(async (id: string) => {
+    const next = await removeShelfItem(id);
+    setShelfItems(next);
+    if (next.length === 0) {
+      setFfmpegMissing(false);
+    }
+  }, []);
+
+  const handleClearShelf = useCallback(async () => {
+    const next = await clearShelf();
+    setShelfItems(next);
+    setFfmpegMissing(false);
+    setConvertProgress(null);
+  }, []);
+
+  const handleOpenShelfFolder = useCallback((id: string) => {
+    void openShelfItemFolder(id);
+  }, []);
+
+  const handleConvertShelfItems = useCallback(
+    async (ids: string[], action: ConvertAction) => {
+      setFfmpegMissing(false);
+      try {
+        const created = await convertShelfItems(ids, action);
+        const refreshed = await listShelfItems();
+        setShelfItems(refreshed);
+        showToast({
+          kind: "queued",
+          title: `Ready on Shelf: ${created.name}`,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("FFMPEG_MISSING")) {
+          setFfmpegMissing(true);
+        } else {
+          showToast({
+            kind: "error",
+            title: msg || "Conversion failed",
+          });
+        }
+      }
+    },
+    [showToast],
+  );
+
+  const handleInstallFfmpegFromShelf = useCallback(async () => {
+    setInstallingFfmpeg(true);
+    try {
+      await installFfmpeg();
+      setFfmpegMissing(false);
+      showToast({
+        kind: "queued",
+        title: "FFmpeg installed — ready to convert",
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "FFmpeg install failed",
+      });
+    } finally {
+      setInstallingFfmpeg(false);
+    }
+  }, [showToast]);
 
   const handleOpenDashboard = useCallback(
     async (tab: DashboardTab) => {
@@ -456,6 +616,11 @@ export function Island() {
         applyIncomingMedia(nextMedia, true);
       }
     });
+    void listShelfItems().then((items) => {
+      if (active) {
+        setShelfItems(items);
+      }
+    });
     void getPendingIntercepts().then((queue) => {
       if (active && queue.length > 0) {
         setPendingIntercepts(queue);
@@ -470,6 +635,8 @@ export function Island() {
     let unlistenMedia: (() => void) | null = null;
     let unlistenHotkey: (() => void) | null = null;
     let unlistenIntercept: (() => void) | null = null;
+    let unlistenConvert: (() => void) | null = null;
+    let unlistenDragDrop: (() => void) | null = null;
 
     void onDownloadsProgress((snap) => {
       if (active) {
@@ -517,6 +684,48 @@ export function Island() {
       unlistenHotkey = fn;
     });
 
+    void onShelfConvertProgress((event) => {
+      if (!active) return;
+      setConvertProgress(event);
+      if (event.done) {
+        void listShelfItems().then((items) => {
+          if (active) {
+            setShelfItems(items);
+          }
+        });
+      }
+    }).then((fn) => {
+      unlistenConvert = fn;
+    });
+
+    void onWindowDragDrop((event) => {
+      if (!active) return;
+      if (event.type === "enter" || event.type === "over") {
+        clearCloseTimer();
+        setFileDragActive(true);
+        setIslandTab("shelf");
+        void setIslandMode("shelf");
+      } else if (event.type === "drop") {
+        setFileDragActive(false);
+        const droppedPaths = event.paths ?? [];
+        if (droppedPaths.length > 0) {
+          clearCloseTimer();
+          void addShelfPaths(droppedPaths).then((items) => {
+            if (!active) return;
+            setShelfItems(items);
+            setIslandTab("shelf");
+            void setIslandMode("shelf");
+            setExpanded(true);
+            setPinned(true);
+          });
+        }
+      } else if (event.type === "leave") {
+        setFileDragActive(false);
+      }
+    }).then((fn) => {
+      unlistenDragDrop = fn;
+    });
+
     return () => {
       active = false;
       clearCloseTimer();
@@ -527,8 +736,33 @@ export function Island() {
       if (unlistenMedia) unlistenMedia();
       if (unlistenHotkey) unlistenHotkey();
       if (unlistenIntercept) unlistenIntercept();
+      if (unlistenConvert) unlistenConvert();
+      if (unlistenDragDrop) unlistenDragDrop();
     };
   }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer]);
+
+  // Poll System Glance (CPU / RAM / Net) ONLY while expanded so collapsed idle uses 0% CPU.
+  useEffect(() => {
+    if (!isEffectiveExpanded) {
+      return;
+    }
+    let active = true;
+    const sample = () => {
+      void getSystemGlance()
+        .then((next) => {
+          if (active) {
+            setGlance(next);
+          }
+        })
+        .catch(() => {});
+    };
+    sample();
+    const timer = window.setInterval(sample, GLANCE_POLL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isEffectiveExpanded]);
 
   // Smooth 1-second local timeline progression while a media session is actively playing.
   useEffect(() => {
@@ -578,11 +812,49 @@ export function Island() {
       if (!isEffectiveExpanded) {
         return;
       }
+      const clipItems = event.clipboardData?.items;
+      if (clipItems) {
+        for (const clipItem of Array.from(clipItems)) {
+          if (clipItem.type.startsWith("image/")) {
+            const file = clipItem.getAsFile();
+            if (file) {
+              event.preventDefault();
+              const ext = clipItem.type.split("/")[1] || "png";
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === "string") {
+                  void addShelfImage(reader.result, ext).then((items) => {
+                    setShelfItems(items);
+                    setIslandTab("shelf");
+                    void setIslandMode("shelf");
+                    setPinned(true);
+                  });
+                }
+              };
+              reader.readAsDataURL(file);
+              return;
+            }
+          }
+        }
+      }
+
       const pasted = event.clipboardData?.getData("text/plain") ?? "";
       const url = extractDroppedHttpUrl(pasted);
       if (url) {
         event.preventDefault();
         void enqueueDroppedOrPastedUrl(url);
+        return;
+      }
+
+      const trimmed = pasted.trim();
+      if (trimmed.length > 0) {
+        event.preventDefault();
+        void addShelfText(trimmed).then((items) => {
+          setShelfItems(items);
+          setIslandTab("shelf");
+          void setIslandMode("shelf");
+          setPinned(true);
+        });
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -626,23 +898,27 @@ export function Island() {
   );
 
   const targetWidth =
-    visualMode === "expanded"
-      ? EXPANDED_WIDTH
-      : visualMode === "active"
-        ? ACTIVE_PILL_WIDTH
-        : COLLAPSED_WIDTH;
+    visualMode === "shelf"
+      ? SHELF_EXPANDED_WIDTH
+      : visualMode === "expanded"
+        ? EXPANDED_WIDTH
+        : visualMode === "active"
+          ? ACTIVE_PILL_WIDTH
+          : COLLAPSED_WIDTH;
 
   const targetHeight =
-    visualMode === "expanded"
-      ? EXPANDED_HEIGHT
-      : visualMode === "active"
-        ? ACTIVE_PILL_HEIGHT
-        : COLLAPSED_HEIGHT;
+    visualMode === "shelf"
+      ? SHELF_EXPANDED_HEIGHT
+      : visualMode === "expanded"
+        ? EXPANDED_HEIGHT
+        : visualMode === "active"
+          ? ACTIVE_PILL_HEIGHT
+          : COLLAPSED_HEIGHT;
 
   // Use exact half-height pill radii (17px / 19px) instead of 9999px so Framer Motion's
   // spring never overshoots negative (which CSS clamps to 0px square corners mid-transition).
   const targetRadius =
-    visualMode === "expanded"
+    visualMode === "shelf" || visualMode === "expanded"
       ? 28
       : visualMode === "active"
         ? Math.round(ACTIVE_PILL_HEIGHT / 2)
@@ -680,13 +956,18 @@ export function Island() {
             return;
           }
           if (!isEffectiveExpanded) {
-            void setIslandMode("expanded");
+            const nextMode =
+              hasShelfItems && !hasLiveDownload && !hasMedia ? "shelf" : "expanded";
+            if (nextMode === "shelf") {
+              setIslandTab("shelf");
+            }
+            void setIslandMode(nextMode);
             setExpanded(true);
             setPinned(true);
           }
         }}
         className={`relative overflow-hidden border bg-[#131422]/96 text-[#E9E8F8] shadow-[0_16px_38px_-12px_rgba(10,11,24,0.88),inset_0_1px_0_rgba(233,232,248,0.14)] backdrop-blur-xl will-change-[width,height,border-radius] transition-colors ${
-          dragActive || activeIntercept !== null
+          dragActive || fileDragActive || activeIntercept !== null
             ? "border-[#8DB9F0]/80 ring-2 ring-[#8DB9F0]/35"
             : "border-[#2E314A]"
         }`}
@@ -848,6 +1129,30 @@ export function Island() {
                 size="compact"
               />
             </motion.div>
+          ) : visualMode === "active" && hasShelfItems ? (
+            <motion.div
+              key="pill-shelf"
+              data-testid="island-shelf-pill"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#8DB9F0]/20 text-[#8DB9F0]">
+                  <Paperclip className="h-3 w-3" />
+                </span>
+                <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+                  {shelfItems.length === 1
+                    ? shelfItems[0].name
+                    : `${shelfItems.length} items on Shelf`}
+                </span>
+              </div>
+              <span className="shrink-0 rounded-full bg-[#8DB9F0]/18 px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-[#8DB9F0]">
+                Shelf
+              </span>
+            </motion.div>
           ) : (
             <motion.div
               key="pill-expanded"
@@ -1006,6 +1311,33 @@ export function Island() {
                     </button>
                   </div>
                 </div>
+              ) : showingShelfView ? (
+                <IslandShelfView
+                  items={shelfItems}
+                  pinned={pinned}
+                  hasOtherActivity={hasLiveDownload || hasMedia}
+                  convertProgress={convertProgress}
+                  ffmpegMissing={ffmpegMissing}
+                  installingFfmpeg={installingFfmpeg}
+                  glance={glance}
+                  onSwitchToMain={handleSwitchToMainTab}
+                  onTogglePin={handleTogglePin}
+                  onDragItems={handleDragShelfItems}
+                  onCopyItems={handleCopyShelfItems}
+                  onOpenFolder={handleOpenShelfFolder}
+                  onRemoveItem={(id) => {
+                    void handleRemoveShelfItem(id);
+                  }}
+                  onClearAll={() => {
+                    void handleClearShelf();
+                  }}
+                  onConvert={(ids, action) => {
+                    void handleConvertShelfItems(ids, action);
+                  }}
+                  onInstallFfmpeg={() => {
+                    void handleInstallFfmpegFromShelf();
+                  }}
+                />
               ) : hasLiveDownload && primaryItem ? (
                 <>
                   <div className="flex items-center justify-between gap-2.5">
@@ -1044,23 +1376,42 @@ export function Island() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleTogglePin();
-                      }}
-                      aria-label={
-                        pinned ? "Unpin and collapse Island" : "Pin Island open"
-                      }
-                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8]"
-                    >
-                      {pinned ? (
-                        <PinOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Pin className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleOpenShelfTab();
+                        }}
+                        aria-label="Open File Shelf"
+                        title="Open File Shelf"
+                        className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 text-[10.5px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+                      >
+                        <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
+                        {shelfItems.length > 0 && (
+                          <span className="tabular-nums text-[#8DB9F0]">
+                            {shelfItems.length}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleTogglePin();
+                        }}
+                        aria-label={
+                          pinned ? "Unpin and collapse Island" : "Pin Island open"
+                        }
+                        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8]"
+                      >
+                        {pinned ? (
+                          <PinOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Pin className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E9E8F8]/[0.1]">
@@ -1199,11 +1550,28 @@ export function Island() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <AudioVisualizer
                         playing={media.playbackState === "playing"}
                         size="expanded"
                       />
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleOpenShelfTab();
+                        }}
+                        aria-label="Open File Shelf"
+                        title="Open File Shelf"
+                        className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2 text-[10.5px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+                      >
+                        <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
+                        {shelfItems.length > 0 && (
+                          <span className="tabular-nums text-[#8DB9F0]">
+                            {shelfItems.length}
+                          </span>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={(event) => {
@@ -1395,7 +1763,7 @@ export function Island() {
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#8DB9F0]">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                            Drop / Ctrl+V URL
+                            Drop files / URL
                           </span>
                         </div>
                       </div>
@@ -1407,6 +1775,24 @@ export function Island() {
                           Mock
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleOpenShelfTab();
+                        }}
+                        aria-label="Open File Shelf"
+                        title="Open File Shelf & Quick Convert"
+                        className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2.5 text-[11px] font-medium text-[#C9CBE6] transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/15 hover:text-[#E9E8F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+                      >
+                        <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
+                        <span>Shelf</span>
+                        {shelfItems.length > 0 && (
+                          <span className="rounded-full bg-[#8DB9F0]/22 px-1 text-[10px] font-semibold tabular-nums text-[#8DB9F0]">
+                            {shelfItems.length}
+                          </span>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={(event) => {
@@ -1473,6 +1859,8 @@ export function Island() {
                       </span>
                     </button>
                   </div>
+
+                  <SystemGlanceStrip glance={glance} />
                 </>
               )}
             </motion.div>
