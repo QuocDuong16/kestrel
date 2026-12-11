@@ -140,7 +140,11 @@ pub fn collect_chromium_profile_cache_dirs(user_data_dir: &Path) -> Vec<PathBuf>
         }
     }
 
-    // Per-profile safe cache subdirectories
+    // Per-profile safe cache subdirectories.
+    // IMPORTANT: Never include `Service Worker\ScriptCache` or `Service Worker\Database` —
+    // Chromium stores Manifest V3 extension service worker scripts (e.g. `background.js`) in
+    // `ScriptCache` indexed by `Database`; deleting `ScriptCache` leaves dangling resource IDs
+    // and breaks extensions with "Failed to load the script unexpectedly".
     const PROFILE_CACHE_SUBDIRS: &[&str] = &[
         r"Cache\Cache_Data",
         "Code Cache",
@@ -150,7 +154,6 @@ pub fn collect_chromium_profile_cache_dirs(user_data_dir: &Path) -> Vec<PathBuf>
         "DawnWebGPUCache",
         "GrShaderCache",
         r"Service Worker\CacheStorage",
-        r"Service Worker\ScriptCache",
     ];
 
     if let Ok(entries) = std::fs::read_dir(user_data_dir) {
@@ -320,6 +323,18 @@ mod tests {
                 .join("CacheStorage"),
         )
         .expect("p1 sw");
+        fs::create_dir_all(
+            root.join("Profile 1")
+                .join("Service Worker")
+                .join("ScriptCache"),
+        )
+        .expect("p1 sw scriptcache");
+        fs::create_dir_all(
+            root.join("Profile 1")
+                .join("Service Worker")
+                .join("Database"),
+        )
+        .expect("p1 sw db");
         fs::create_dir_all(root.join("Profile 2").join("Code Cache")).expect("p2 cc");
         fs::create_dir_all(root.join("GrShaderCache")).expect("shader");
 
@@ -336,11 +351,13 @@ mod tests {
                 .any(|s| s.contains("Profile 2") && s.contains("Code Cache"))
         );
         assert!(strs.iter().any(|s| s.contains("GrShaderCache")));
-        assert!(
-            !strs
-                .iter()
-                .any(|s| s.contains("Cookies") || s.contains("Login") || s.contains("Network"))
-        );
+        assert!(!strs.iter().any(|s| {
+            s.contains("Cookies")
+                || s.contains("Login")
+                || s.contains("Network")
+                || s.contains("ScriptCache")
+                || s.contains("Database")
+        }));
 
         assert!(is_safe_thumbnail_cache_file("thumbcache_256.db"));
         assert!(is_safe_thumbnail_cache_file("iconcache_96.db"));

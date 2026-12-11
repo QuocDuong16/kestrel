@@ -4,6 +4,11 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-11
+
+### Fixed
+- **Prevent Deep Cleaner from Breaking Manifest V3 Chrome/Edge/Brave Extensions**: Removed `Service Worker\ScriptCache` from Chromium profile cleanup in `src-tauri/src/cleaner/rules.rs` (keeping `Cache\Cache_Data`, `Code Cache`, `GPUCache`, `Dawn*`, `GrShaderCache`, and `Service Worker\CacheStorage` intact). Because Chromium indexes installed MV3 extension service workers (`background.js`) in `Service Worker\Database` pointing to `Service Worker\ScriptCache`, wiping `ScriptCache` previously caused `"Failed to load the script unexpectedly"` errors after running `Close & Clean`.
+
 ## [0.3.3] - 2026-12-11
 
 ### Changed
