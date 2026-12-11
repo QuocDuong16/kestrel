@@ -10,10 +10,12 @@ use tauri_plugin_autostart::ManagerExt;
 use tracing::warn;
 
 use crate::settings::SettingsStore;
+use crate::uninstaller::PendingUninstallSession;
 use crate::{dashboard, island};
 
 const TRAY_ID: &str = "kestrel-tray";
 const MENU_UPDATE_AVAILABLE: &str = "update_available";
+const MENU_RESUME_UNINSTALL: &str = "resume_uninstall";
 const MENU_TOGGLE_ISLAND: &str = "toggle_island";
 const MENU_OPEN_DASHBOARD: &str = "open_dashboard";
 const MENU_AUTO_HIDE: &str = "toggle_auto_hide";
@@ -23,6 +25,39 @@ const MENU_QUIT: &str = "quit";
 pub struct TrayMenuState {
     menu: Menu<Wry>,
     update_item: Mutex<Option<MenuItem<Wry>>>,
+    resume_uninstall_item: Mutex<Option<MenuItem<Wry>>>,
+}
+
+/// Inserts, updates, or removes the `"Resume Leftover Scan (<AppName>)"` tray entry when an
+/// interrupted uninstall session exists (e.g., after a vendor uninstaller forced a Windows reboot).
+pub fn sync_pending_uninstall_item(app: &AppHandle, pending: Option<&PendingUninstallSession>) {
+    let Some(state) = app.try_state::<TrayMenuState>() else {
+        return;
+    };
+    let Ok(mut slot) = state.resume_uninstall_item.lock() else {
+        return;
+    };
+
+    match pending {
+        Some(session) => {
+            let label = format!("Resume Leftover Scan ({})", session.app.display_name);
+            if let Some(existing) = slot.as_ref() {
+                let _ = existing.set_text(&label);
+                return;
+            }
+            if let Ok(item) =
+                MenuItem::with_id(app, MENU_RESUME_UNINSTALL, &label, true, None::<&str>)
+                && state.menu.insert(&item, 0).is_ok()
+            {
+                *slot = Some(item);
+            }
+        }
+        None => {
+            if let Some(existing) = slot.take() {
+                let _ = state.menu.remove(&existing);
+            }
+        }
+    }
 }
 
 /// Inserts or updates the `"Update Available (vX.Y.Z)"` entry at the top of the System Tray menu.
@@ -110,6 +145,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     app.manage(TrayMenuState {
         menu: menu.clone(),
         update_item: Mutex::new(None),
+        resume_uninstall_item: Mutex::new(None),
     });
 
     let toggle_item_for_menu = toggle_item.clone();
@@ -124,6 +160,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .on_menu_event(move |app_handle, event| match event.id.as_ref() {
             MENU_UPDATE_AVAILABLE => {
                 dashboard::open_dashboard_async(app_handle.clone(), Some("downloads"));
+            }
+            MENU_RESUME_UNINSTALL => {
+                dashboard::open_dashboard_async(app_handle.clone(), Some("uninstaller"));
             }
             MENU_TOGGLE_ISLAND => match island::toggle_island_visibility(app_handle) {
                 Ok(visible) => {

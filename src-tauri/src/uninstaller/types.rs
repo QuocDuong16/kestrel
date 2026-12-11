@@ -8,6 +8,15 @@ pub enum RegistryHive {
     Hkcu,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanMode {
+    Safe,
+    #[default]
+    Moderate,
+    Advanced,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledApp {
@@ -22,6 +31,14 @@ pub struct InstalledApp {
     pub install_date: Option<String>,
     pub registry_key_path: String,
     pub hive: RegistryHive,
+    #[serde(default)]
+    pub architecture: String,
+    #[serde(default)]
+    pub url_info_about: Option<String>,
+    #[serde(default)]
+    pub display_icon: Option<String>,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +47,7 @@ pub enum LeftoverKind {
     File,
     Directory,
     RegistryKey,
+    RegistryValue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -48,6 +66,10 @@ pub struct LeftoverItem {
     pub confidence: LeftoverConfidence,
     pub reason: String,
     pub size_bytes: u64,
+    #[serde(default)]
+    pub value_name: Option<String>,
+    #[serde(default)]
+    pub modified_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,9 +77,14 @@ pub struct LeftoverItem {
 pub struct LeftoverScanResult {
     pub app_id: String,
     pub app_name: String,
+    pub scan_mode: ScanMode,
     pub items: Vec<LeftoverItem>,
     pub skipped_blocked_count: usize,
     pub total_reclaimable_bytes: u64,
+    pub registry_key_count: usize,
+    pub registry_value_count: usize,
+    pub folder_count: usize,
+    pub file_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,13 +97,38 @@ pub struct UninstallRunResult {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePointResult {
+    pub created: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUninstallSession {
+    pub id: String,
+    pub app: InstalledApp,
+    pub scan_mode: ScanMode,
+    pub restore_point_created: bool,
+    pub restore_point_note: String,
+    pub started_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupRequest {
     pub app_id: String,
     pub app_name: String,
     pub selected_items: Vec<LeftoverItem>,
     pub create_restore_point: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedCleanupOutput {
+    pub report: Option<CleanupReport>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -187,7 +187,8 @@ export interface PendingIntercept {
 }
 
 export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu";
-export type LeftoverKind = "file" | "directory" | "registryKey";
+export type ScanMode = "safe" | "moderate" | "advanced";
+export type LeftoverKind = "file" | "directory" | "registryKey" | "registryValue";
 export type LeftoverConfidence = "high" | "medium";
 
 export interface InstalledApp {
@@ -202,6 +203,10 @@ export interface InstalledApp {
   installDate: string | null;
   registryKeyPath: string;
   hive: RegistryHive;
+  architecture?: string;
+  urlInfoAbout?: string | null;
+  displayIcon?: string | null;
+  iconDataUrl?: string | null;
 }
 
 export interface LeftoverItem {
@@ -211,14 +216,35 @@ export interface LeftoverItem {
   confidence: LeftoverConfidence;
   reason: string;
   sizeBytes: number;
+  valueName?: string | null;
+  modifiedAtMs?: number | null;
 }
 
 export interface LeftoverScanResult {
   appId: string;
   appName: string;
+  scanMode?: ScanMode;
   items: LeftoverItem[];
   skippedBlockedCount: number;
   totalReclaimableBytes: number;
+  registryKeyCount?: number;
+  registryValueCount?: number;
+  folderCount?: number;
+  fileCount?: number;
+}
+
+export interface RestorePointResult {
+  created: boolean;
+  note: string;
+}
+
+export interface PendingUninstallSession {
+  id: string;
+  app: InstalledApp;
+  scanMode: ScanMode;
+  restorePointCreated: boolean;
+  restorePointNote: string;
+  startedAtMs: number;
 }
 
 export interface UninstallRunResult {
@@ -866,6 +892,64 @@ export async function listInstalledApps(): Promise<InstalledApp[]> {
   return invoke<InstalledApp[]>("list_installed_apps");
 }
 
+export async function createPreUninstallRestorePoint(
+  appName: string,
+): Promise<RestorePointResult> {
+  if (!isTauriRuntime()) {
+    return {
+      created: true,
+      note: `Preview restore point before uninstalling ${appName}.`,
+    };
+  }
+  return invoke<RestorePointResult>("create_pre_uninstall_restore_point", {
+    appName,
+  });
+}
+
+export async function listPendingUninstallSessions(): Promise<
+  PendingUninstallSession[]
+> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  try {
+    return await invoke<PendingUninstallSession[]>(
+      "list_pending_uninstall_sessions",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function savePendingUninstallSession(
+  session: PendingUninstallSession,
+): Promise<PendingUninstallSession[]> {
+  if (!isTauriRuntime()) {
+    return [session];
+  }
+  return invoke<PendingUninstallSession[]>("save_pending_uninstall_session", {
+    session,
+  });
+}
+
+export async function clearPendingUninstallSession(
+  sessionId: string,
+): Promise<PendingUninstallSession[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<PendingUninstallSession[]>("clear_pending_uninstall_session", {
+    sessionId,
+  });
+}
+
+export async function openAppInstallFolder(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_app_install_folder", { path });
+}
+
 export async function runNativeUninstaller(
   app: InstalledApp,
 ): Promise<UninstallRunResult> {
@@ -883,17 +967,23 @@ export async function runNativeUninstaller(
 
 export async function scanAppLeftovers(
   app: InstalledApp,
+  mode: ScanMode = "moderate",
 ): Promise<LeftoverScanResult> {
   if (!isTauriRuntime()) {
     return {
       appId: app.id,
       appName: app.displayName,
+      scanMode: mode,
       items: [],
       skippedBlockedCount: 0,
       totalReclaimableBytes: 0,
+      registryKeyCount: 0,
+      registryValueCount: 0,
+      folderCount: 0,
+      fileCount: 0,
     };
   }
-  return invoke<LeftoverScanResult>("scan_app_leftovers", { app });
+  return invoke<LeftoverScanResult>("scan_app_leftovers", { app, mode });
 }
 
 export async function executeLeftoverCleanup(

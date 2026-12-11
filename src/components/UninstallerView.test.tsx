@@ -17,6 +17,7 @@ const SAMPLE_APPS: tauriBridge.InstalledApp[] = [
     installDate: "20260704",
     registryKeyPath: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VLC",
     hive: "hklm",
+    architecture: "64-bit",
   },
   {
     id: "hkcu-discord",
@@ -30,6 +31,7 @@ const SAMPLE_APPS: tauriBridge.InstalledApp[] = [
     installDate: "20260918",
     registryKeyPath: "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord",
     hive: "hkcu",
+    architecture: "64-bit",
   },
 ];
 
@@ -38,8 +40,21 @@ describe("UninstallerView", () => {
     vi.restoreAllMocks();
   });
 
-  it("filters apps by publisher and size, runs 2-step uninstall, and defaults only High leftovers checked", async () => {
+  it("runs the 4-step Revo-style wizard (Confirm -> Scan Mode -> Registry Tree -> Files) and defaults only High leftovers checked", async () => {
     vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue(SAMPLE_APPS);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    const saveSessionSpy = vi
+      .spyOn(tauriBridge, "savePendingUninstallSession")
+      .mockResolvedValue([]);
+    const clearSessionSpy = vi
+      .spyOn(tauriBridge, "clearPendingUninstallSession")
+      .mockResolvedValue([]);
+    const rpSpy = vi
+      .spyOn(tauriBridge, "createPreUninstallRestorePoint")
+      .mockResolvedValue({
+        created: true,
+        note: "System Restore Point created before uninstall.",
+      });
     const nativeSpy = vi
       .spyOn(tauriBridge, "runNativeUninstaller")
       .mockResolvedValue({
@@ -49,14 +64,19 @@ describe("UninstallerView", () => {
         succeeded: true,
         message: "Vendor uninstaller completed.",
       });
-    vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
+    const scanSpy = vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
       appId: "hkcu-discord",
       appName: "Discord",
+      scanMode: "advanced",
       skippedBlockedCount: 2,
-      totalReclaimableBytes: 60 * 1024 * 1024,
+      totalReclaimableBytes: 20 * 1024 * 1024,
+      registryKeyCount: 2,
+      registryValueCount: 1,
+      folderCount: 1,
+      fileCount: 0,
       items: [
         {
-          id: "high-1",
+          id: "high-file-1",
           kind: "directory",
           path: "C:\\Users\\dev\\AppData\\Local\\Discord",
           confidence: "high",
@@ -64,11 +84,28 @@ describe("UninstallerView", () => {
           sizeBytes: 20 * 1024 * 1024,
         },
         {
-          id: "med-1",
+          id: "high-reg-1",
+          kind: "registryKey",
+          path: "HKCU\\Software\\Classes\\discord",
+          confidence: "high",
+          reason: "Orphaned URL protocol handler",
+          sizeBytes: 0,
+        },
+        {
+          id: "med-reg-1",
           kind: "registryKey",
           path: "HKCU\\Software\\Discord",
           confidence: "medium",
           reason: "Exact application name match in Windows Registry",
+          sizeBytes: 0,
+        },
+        {
+          id: "high-val-1",
+          kind: "registryValue",
+          path: "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache",
+          valueName: "C:\\Users\\dev\\AppData\\Local\\Discord\\Discord.exe.FriendlyAppName",
+          confidence: "high",
+          reason: "Registry value pointing to previous install path",
           sizeBytes: 0,
         },
       ],
@@ -77,10 +114,10 @@ describe("UninstallerView", () => {
       .spyOn(tauriBridge, "executeLeftoverCleanup")
       .mockResolvedValue({
         backupRegFiles: ["C:\\backups\\01-discord.reg"],
-        restorePointCreated: true,
-        restorePointNote: "System Restore Point created.",
+        restorePointCreated: false,
+        restorePointNote: "Cleanup step done.",
         trashedFiles: ["C:\\Users\\dev\\AppData\\Local\\Discord"],
-        deletedRegistryKeys: [],
+        deletedRegistryKeys: ["HKCU\\Software\\Classes\\discord"],
         blockedItems: [],
         failedItems: [],
       });
@@ -89,50 +126,64 @@ describe("UninstallerView", () => {
 
     expect(await screen.findByText("Discord")).toBeInTheDocument();
     expect(screen.getByText("VLC media player")).toBeInTheDocument();
+    // Main app list no longer shows stray "Scan Leftovers" buttons
+    expect(screen.queryByRole("button", { name: "Scan Leftovers" })).not.toBeInTheDocument();
 
     // Filter by size > 200 MB hides VLC (~160 MB) and keeps Discord (~410 MB)
     fireEvent.change(screen.getByLabelText("Filter by size"), {
       target: { value: "200mb" },
     });
     expect(screen.queryByText("VLC media player")).not.toBeInTheDocument();
-    expect(screen.getByText("Discord")).toBeInTheDocument();
 
-    // Step 1 -> Step 2 dry-run preview
+    // Step 1: Confirm & Pre-Uninstall
     fireEvent.click(screen.getByRole("button", { name: "Uninstall Discord" }));
+    expect(await screen.findByText(/Uninstall Discord\?/i)).toBeInTheDocument();
 
-    expect(await screen.findByText(/Dry-Run Leftover Preview/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    // Step 2: Built-in uninstaller done & choose Advanced scan mode
+    expect(await screen.findByText(/Ready to Scan Leftovers — Discord/i)).toBeInTheDocument();
+    expect(saveSessionSpy).toHaveBeenCalled();
+    expect(rpSpy).toHaveBeenCalledWith("Discord");
     expect(nativeSpy).toHaveBeenCalledTimes(1);
 
-    // High item is checked by default; Medium item is unchecked by default!
-    const highCheckbox = screen.getByLabelText(
-      "Select C:\\Users\\dev\\AppData\\Local\\Discord",
-    );
-    const medCheckbox = screen.getByLabelText("Select HKCU\\Software\\Discord");
-    expect(highCheckbox).toBeChecked();
-    expect(medCheckbox).not.toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: /Advanced/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scan" }));
 
-    // Confirm moving only the 1 selected High item to Recycle Bin
-    fireEvent.click(
-      screen.getByRole("button", { name: /Move to Recycle Bin \(1\)/i }),
-    );
+    // Step 3: Leftover Registry Tree View (High items checked, Medium unchecked)
+    expect(await screen.findByTestId("registry-tree-view")).toBeInTheDocument();
+    expect(scanSpy).toHaveBeenCalledWith(expect.objectContaining({ id: "hkcu-discord" }), "advanced");
+
+    expect(screen.getByLabelText("Select HKCU\\Software\\Classes\\discord")).toBeChecked();
+    expect(screen.getByLabelText("Select HKCU\\Software\\Discord")).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete Selected \(2\) & Next/i }));
+
+    // Step 4: Leftover Files & Folders
+    expect(await screen.findByText(/Found Leftover Files & Folders — Discord/i)).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Select C:\\Users\\dev\\AppData\\Local\\Discord"),
+    ).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /Move to Recycle Bin \(1\)/i }));
 
     await waitFor(() => {
-      expect(cleanupSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          appId: "hkcu-discord",
-          createRestorePoint: true,
-          selectedItems: [expect.objectContaining({ id: "high-1" })],
-        }),
-      );
+      expect(cleanupSpy).toHaveBeenCalledTimes(2);
+      expect(clearSessionSpy).toHaveBeenCalled();
     });
-
     expect(
       await screen.findByText(/Deep cleanup complete — Discord/),
     ).toBeInTheDocument();
   });
 
-  it("warns when target app processes are running and closes them only after user confirmation", async () => {
+  it("detects running processes in Step 1 Confirm and closes them before uninstalling", async () => {
     vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue(SAMPLE_APPS);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "savePendingUninstallSession").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "createPreUninstallRestorePoint").mockResolvedValue({
+      created: true,
+      note: "Restore point created.",
+    });
     vi.spyOn(tauriBridge, "checkRunningProcesses").mockResolvedValue([
       {
         pid: 14208,
@@ -152,32 +203,73 @@ describe("UninstallerView", () => {
         succeeded: true,
         message: "Vendor uninstaller completed.",
       });
-    vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
-      appId: "hkcu-discord",
-      appName: "Discord",
-      skippedBlockedCount: 0,
-      totalReclaimableBytes: 0,
-      items: [],
-    });
 
     render(<UninstallerView />);
     expect(await screen.findByText("Discord")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Uninstall Discord" }));
 
-    expect(
-      await screen.findByText(/Discord is currently running/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Discord.exe")).toBeInTheDocument();
+    expect(await screen.findByText(/Discord is currently running/i)).toBeInTheDocument();
+    expect(screen.getByText(/Discord\.exe/)).toBeInTheDocument();
     expect(closeSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Close App & Uninstall/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     await waitFor(() => {
       expect(closeSpy).toHaveBeenCalledWith([14208]);
       expect(nativeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("displays a reboot-resilient Resume Leftover Scan banner for interrupted uninstall sessions", async () => {
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([
+      {
+        id: "sess-reboot-1",
+        app: {
+          id: "hkcu-opencode",
+          displayName: "OpenCode 2.4.3",
+          publisher: "OpenCode",
+          displayVersion: "2.4.3",
+          installLocation: "C:\\Users\\niand\\AppData\\Local\\Programs\\ai.opencode.desktop",
+          uninstallString: null,
+          quietUninstallString: null,
+          estimatedSizeKb: 890_000,
+          installDate: "20261130",
+          registryKeyPath: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenCode",
+          hive: "hkcu",
+          architecture: "64-bit",
+        },
+        scanMode: "moderate",
+        restorePointCreated: true,
+        restorePointNote: "Restore point created before reboot.",
+        startedAtMs: 1_764_500_000_000,
+      },
+    ]);
+    const scanSpy = vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
+      appId: "hkcu-opencode",
+      appName: "OpenCode 2.4.3",
+      scanMode: "moderate",
+      skippedBlockedCount: 0,
+      totalReclaimableBytes: 0,
+      items: [],
+    });
+    vi.spyOn(tauriBridge, "clearPendingUninstallSession").mockResolvedValue([]);
+
+    render(<UninstallerView />);
+
+    const banner = await screen.findByTestId("resume-uninstall-banner");
+    expect(banner).toHaveTextContent("OpenCode 2.4.3");
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume Scan" }));
+    expect(await screen.findByText(/Resumed Uninstall — OpenCode 2\.4\.3/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Scan" }));
+    await waitFor(() => {
+      expect(scanSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ displayName: "OpenCode 2.4.3" }),
+        "moderate",
+      );
     });
   });
 });

@@ -15,7 +15,7 @@ use crate::settings::{AppSettings, SettingsStore, normalize_theme};
 use crate::state::{AppState, IslandMode};
 use crate::uninstaller::{
     CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
-    RunningProcessInfo, UninstallRunResult,
+    PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
 use crate::{dashboard, island, platform, uninstaller, updater};
@@ -431,6 +431,49 @@ pub async fn close_running_processes(pids: Vec<u32>) -> Result<CloseProcessesRes
 }
 
 #[tauri::command]
+pub async fn create_pre_uninstall_restore_point(
+    app_name: String,
+) -> Result<RestorePointResult, String> {
+    tokio::task::spawn_blocking(move || uninstaller::create_restore_point(&app_name))
+        .await
+        .map_err(|err| format!("restore point task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn list_pending_uninstall_sessions() -> Vec<PendingUninstallSession> {
+    uninstaller::sessions::list_pending_sessions()
+}
+
+#[tauri::command]
+pub fn save_pending_uninstall_session(
+    app: AppHandle,
+    session: PendingUninstallSession,
+) -> Result<Vec<PendingUninstallSession>, String> {
+    let sessions = uninstaller::sessions::upsert_pending_session(session)?;
+    crate::tray::sync_pending_uninstall_item(&app, sessions.first());
+    Ok(sessions)
+}
+
+#[tauri::command]
+pub fn clear_pending_uninstall_session(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Vec<PendingUninstallSession>, String> {
+    let sessions = uninstaller::sessions::remove_pending_session(&session_id)?;
+    crate::tray::sync_pending_uninstall_item(&app, sessions.first());
+    Ok(sessions)
+}
+
+#[tauri::command]
+pub fn open_app_install_folder(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("No install location recorded for this application.".to_string());
+    }
+    platform::open_in_file_manager(std::path::Path::new(trimmed))
+}
+
+#[tauri::command]
 pub async fn run_native_uninstaller(app: InstalledApp) -> Result<UninstallRunResult, String> {
     tokio::task::spawn_blocking(move || uninstaller::run_native_uninstaller(&app))
         .await
@@ -438,8 +481,12 @@ pub async fn run_native_uninstaller(app: InstalledApp) -> Result<UninstallRunRes
 }
 
 #[tauri::command]
-pub async fn scan_app_leftovers(app: InstalledApp) -> Result<LeftoverScanResult, String> {
-    tokio::task::spawn_blocking(move || uninstaller::scan_leftovers(&app))
+pub async fn scan_app_leftovers(
+    app: InstalledApp,
+    mode: Option<ScanMode>,
+) -> Result<LeftoverScanResult, String> {
+    let resolved_mode = mode.unwrap_or_default();
+    tokio::task::spawn_blocking(move || uninstaller::scan_leftovers(&app, resolved_mode))
         .await
         .map_err(|err| format!("leftover scan task failed: {err}"))?
 }

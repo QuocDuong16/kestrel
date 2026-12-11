@@ -5,13 +5,14 @@ use std::sync::{Mutex, OnceLock};
 use tracing::debug;
 
 use super::safety::{
-    create_backup_directory_path, extract_search_tokens, is_blocked_fs_path,
-    is_blocked_registry_key, matches_candidate_name, parse_uninstall_command,
+    create_backup_directory_path, extract_search_tokens_with_location, is_blocked_fs_path,
+    is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
+    parse_uninstall_command, request_requires_elevation,
 };
 use super::types::{
     CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp,
     LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
-    RunningProcessInfo, UninstallRunResult,
+    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 
 fn removed_mock_ids() -> &'static Mutex<HashSet<String>> {
@@ -43,6 +44,10 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             registry_key_path: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Discord"
                 .to_string(),
             hive: RegistryHive::Hkcu,
+            architecture: "64-bit".to_string(),
+            url_info_about: Some("https://discord.com".to_string()),
+            display_icon: None,
+            icon_data_url: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VLC media player"
@@ -61,6 +66,33 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
                 r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VLC media player"
                     .to_string(),
             hive: RegistryHive::Hklm,
+            architecture: "64-bit".to_string(),
+            url_info_about: Some("https://www.videolan.org".to_string()),
+            display_icon: None,
+            icon_data_url: None,
+        },
+        InstalledApp {
+            id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenCode".to_string(),
+            display_name: "OpenCode 2.4.3".to_string(),
+            publisher: Some("OpenCode".to_string()),
+            display_version: Some("2.4.3".to_string()),
+            install_location: Some(
+                r"C:\Users\dev\AppData\Local\Programs\ai.opencode.desktop".to_string(),
+            ),
+            uninstall_string: Some(
+                r#""C:\Users\dev\AppData\Local\Programs\ai.opencode.desktop\Uninstall OpenCode.exe" /currentuser"#
+                    .to_string(),
+            ),
+            quiet_uninstall_string: None,
+            estimated_size_kb: 890_000,
+            install_date: Some("20261130".to_string()),
+            registry_key_path: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenCode"
+                .to_string(),
+            hive: RegistryHive::Hkcu,
+            architecture: "64-bit".to_string(),
+            url_info_about: Some("https://opencode.ai".to_string()),
+            display_icon: None,
+            icon_data_url: None,
         },
         InstalledApp {
             id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Obsidian".to_string(),
@@ -78,22 +110,10 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             registry_key_path: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Obsidian"
                 .to_string(),
             hive: RegistryHive::Hkcu,
-        },
-        InstalledApp {
-            id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Figma".to_string(),
-            display_name: "Figma Desktop".to_string(),
-            publisher: Some("Figma, Inc.".to_string()),
-            display_version: Some("124.7.4".to_string()),
-            install_location: Some(r"C:\Users\dev\AppData\Local\Figma".to_string()),
-            uninstall_string: Some(
-                r#""C:\Users\dev\AppData\Local\Figma\Update.exe" --uninstall"#.to_string(),
-            ),
-            quiet_uninstall_string: None,
-            estimated_size_kb: 526_400,
-            install_date: Some("20260822".to_string()),
-            registry_key_path: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Figma"
-                .to_string(),
-            hive: RegistryHive::Hkcu,
+            architecture: "64-bit".to_string(),
+            url_info_about: Some("https://obsidian.md".to_string()),
+            display_icon: None,
+            icon_data_url: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\7-Zip"
@@ -112,6 +132,10 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
                 r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\7-Zip"
                     .to_string(),
             hive: RegistryHive::HklmWow6432,
+            architecture: "32-bit".to_string(),
+            url_info_about: Some("https://www.7-zip.org".to_string()),
+            display_icon: None,
+            icon_data_url: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Postman".to_string(),
@@ -128,6 +152,10 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             registry_key_path: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Postman"
                 .to_string(),
             hive: RegistryHive::Hklm,
+            architecture: "64-bit".to_string(),
+            url_info_about: Some("https://www.postman.com".to_string()),
+            display_icon: None,
+            icon_data_url: None,
         },
     ]
 }
@@ -151,6 +179,17 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
     Ok(apps)
 }
 
+pub fn create_restore_point_direct(app_name: &str) -> RestorePointResult {
+    RestorePointResult {
+        created: true,
+        note: format!("Simulated System Restore Point before removing {app_name} (Linux mock)."),
+    }
+}
+
+pub fn create_restore_point(app_name: &str) -> Result<RestorePointResult, String> {
+    Ok(create_restore_point_direct(app_name))
+}
+
 /// Simulates running the native Windows uninstaller on Linux.
 pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
     let cmd = app
@@ -166,21 +205,31 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         launched_command: cmd,
         exit_code: Some(0),
         succeeded: true,
-        message: "Simulated vendor uninstaller completed (Linux mock). Review leftovers below."
+        message: "Simulated vendor uninstaller completed (Linux mock). Choose a scan mode and click Scan."
             .to_string(),
     })
 }
 
-/// Returns realistic High + Medium confidence leftovers for Linux development and dry-run testing.
-pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> {
-    let tokens = extract_search_tokens(&app.display_name, app.publisher.as_deref());
+/// Returns realistic Registry keys/values and Files/Folders leftovers scaled by `ScanMode`.
+pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScanResult, String> {
+    let tokens = extract_search_tokens_with_location(
+        &app.display_name,
+        app.publisher.as_deref(),
+        app.install_location.as_deref(),
+    );
     let clean_name = tokens
         .app_tokens
         .first()
         .cloned()
-        .unwrap_or_else(|| app.display_name.clone());
+        .unwrap_or_else(|| app.display_name.to_ascii_lowercase());
+    let slug: String = clean_name
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-')
+        .collect();
 
     let mut items = Vec::new();
+    let sample_ts = 1_764_500_000_000u64;
+
     if let Some(loc) = app.install_location.as_deref()
         && !is_blocked_fs_path(loc)
     {
@@ -191,45 +240,104 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
             confidence: LeftoverConfidence::High,
             reason: "Exact previous InstallLocation directory".to_string(),
             size_bytes: 18 * 1024 * 1024,
+            value_name: None,
+            modified_at_ms: Some(sample_ts),
         });
     }
 
     if !tokens.is_empty() {
         let match_reason =
             matches_candidate_name(&clean_name, &tokens).unwrap_or("Exact application name match");
-        let roaming_path = format!(r"C:\Users\dev\AppData\Roaming\{clean_name}");
+        let roaming_path = format!(r"C:\Users\dev\AppData\Roaming\{slug}");
         if !is_blocked_fs_path(&roaming_path) {
             items.push(LeftoverItem {
-                id: format!("mock-med-roaming-{clean_name}"),
+                id: format!("mock-med-roaming-{slug}"),
                 kind: LeftoverKind::Directory,
                 path: roaming_path,
                 confidence: LeftoverConfidence::Medium,
                 reason: format!("{match_reason} in %AppData%"),
                 size_bytes: 42 * 1024 * 1024,
+                value_name: None,
+                modified_at_ms: Some(sample_ts),
             });
         }
 
-        let cache_file = format!(r"C:\Users\dev\AppData\Local\{clean_name}\cache.db");
-        if !is_blocked_fs_path(&cache_file) {
+        let dot_config = format!(r"C:\Users\dev\.config\{slug}");
+        if !is_blocked_fs_path(&dot_config) {
             items.push(LeftoverItem {
-                id: format!("mock-med-cache-{clean_name}"),
-                kind: LeftoverKind::File,
-                path: cache_file,
-                confidence: LeftoverConfidence::Medium,
-                reason: format!("{match_reason} in %LocalAppData%"),
-                size_bytes: 6 * 1024 * 1024,
+                id: format!("mock-high-dotconfig-{slug}"),
+                kind: LeftoverKind::Directory,
+                path: dot_config,
+                confidence: LeftoverConfidence::High,
+                reason: format!("{match_reason} in %UserProfile%\\.config"),
+                size_bytes: 4 * 1024 * 1024,
+                value_name: None,
+                modified_at_ms: Some(sample_ts),
             });
         }
 
-        let reg_key = format!(r"HKCU\Software\{clean_name}");
+        let reg_key = format!(r"HKCU\Software\{slug}");
         if !is_blocked_registry_key(&reg_key) {
             items.push(LeftoverItem {
-                id: format!("mock-med-reg-{clean_name}"),
+                id: format!("mock-med-reg-{slug}"),
                 kind: LeftoverKind::RegistryKey,
                 path: reg_key,
                 confidence: LeftoverConfidence::Medium,
                 reason: format!("{match_reason} in Windows Registry"),
                 size_bytes: 0,
+                value_name: None,
+                modified_at_ms: None,
+            });
+        }
+
+        if mode != ScanMode::Safe {
+            let class_key = format!(r"HKCU\Software\Classes\{slug}");
+            if !is_blocked_registry_key(&class_key) {
+                items.push(LeftoverItem {
+                    id: format!("mock-high-class-{slug}"),
+                    kind: LeftoverKind::RegistryKey,
+                    path: class_key,
+                    confidence: LeftoverConfidence::High,
+                    reason: "Orphaned URL protocol handler in HKCU\\Software\\Classes".to_string(),
+                    size_bytes: 0,
+                    value_name: None,
+                    modified_at_ms: None,
+                });
+            }
+
+            let mui_container =
+                r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+            let mui_val = format!(
+                "{}\\{slug}.exe.FriendlyAppName",
+                app.install_location
+                    .as_deref()
+                    .unwrap_or(r"C:\Users\dev\AppData\Local\Programs")
+            );
+            if !is_blocked_registry_value(mui_container, &mui_val) {
+                items.push(LeftoverItem {
+                    id: format!("mock-high-mui-{slug}"),
+                    kind: LeftoverKind::RegistryValue,
+                    path: mui_container.to_string(),
+                    confidence: LeftoverConfidence::High,
+                    reason: "Registry value pointing to previous install path".to_string(),
+                    size_bytes: 0,
+                    value_name: Some(mui_val),
+                    modified_at_ms: None,
+                });
+            }
+        }
+
+        if mode == ScanMode::Advanced {
+            let cache_file = format!(r"C:\Users\dev\AppData\Local\Temp\{slug}-updater.log");
+            items.push(LeftoverItem {
+                id: format!("mock-adv-temp-{slug}"),
+                kind: LeftoverKind::File,
+                path: cache_file,
+                confidence: LeftoverConfidence::Medium,
+                reason: "Leftover updater cache in %TEMP%".to_string(),
+                size_bytes: 6 * 1024 * 1024,
+                value_name: None,
+                modified_at_ms: Some(sample_ts),
             });
         }
     }
@@ -237,17 +345,50 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
     let total_reclaimable_bytes = items
         .iter()
         .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+    let registry_key_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::RegistryKey)
+        .count();
+    let registry_value_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::RegistryValue)
+        .count();
+    let folder_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::Directory)
+        .count();
+    let file_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::File)
+        .count();
+
     Ok(LeftoverScanResult {
         app_id: app.id.clone(),
         app_name: app.display_name.clone(),
+        scan_mode: mode,
         items,
         skipped_blocked_count: 2,
         total_reclaimable_bytes,
+        registry_key_count,
+        registry_value_count,
+        folder_count,
+        file_count,
     })
+}
+
+/// Direct cleanup entry point (mirrors Windows' non-re-elevating worker path).
+pub fn execute_cleanup_direct(request: CleanupRequest) -> Result<CleanupReport, String> {
+    execute_cleanup(request)
 }
 
 /// Executes Layer 1 blocklist verification and simulates Layer 2 backup + Layer 3 Recycle Bin cleanup on Linux.
 pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String> {
+    let would_prompt_uac = request_requires_elevation(&request);
+    debug!(
+        app = %request.app_name,
+        would_prompt_uac,
+        "uninstaller/mock: simulating 3-layer safe cleanup"
+    );
     let mut backup_reg_files = Vec::new();
     let mut trashed_files = Vec::new();
     let mut deleted_registry_keys = Vec::new();
@@ -294,6 +435,26 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
                 }
                 deleted_registry_keys.push(item.path.clone());
             }
+            LeftoverKind::RegistryValue => {
+                let val_name = item.value_name.as_deref().unwrap_or_default();
+                let display = format!("{} -> {}", item.path, val_name);
+                if is_blocked_registry_value(&item.path, val_name) {
+                    blocked_items.push(display);
+                    continue;
+                }
+                if fs::create_dir_all(&backup_dir).is_ok() {
+                    let backup_path = backup_dir.join(format!("{reg_idx:02}-mock-val-backup.reg"));
+                    reg_idx += 1;
+                    let content = format!(
+                        "Windows Registry Editor Version 5.00\r\n\r\n; Mock value backup exported by Kestrel\r\n[{}]\r\n\"{}\"=\"\"\r\n",
+                        item.path, val_name
+                    );
+                    if fs::write(&backup_path, content).is_ok() {
+                        backup_reg_files.push(backup_path.display().to_string());
+                    }
+                }
+                deleted_registry_keys.push(display);
+            }
         }
     }
 
@@ -305,7 +466,7 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
         "System Restore Point simulated on Linux mock (runs PowerShell Checkpoint-Computer on Windows)."
             .to_string()
     } else {
-        "System Restore Point creation disabled by user.".to_string()
+        "System Restore Point already created before uninstall or disabled by user.".to_string()
     };
 
     Ok(CleanupReport {
@@ -370,7 +531,7 @@ pub fn close_running_processes(pids: &[u32]) -> Result<CloseProcessesResult, Str
 mod tests {
     use super::{execute_cleanup, list_installed_apps, scan_leftovers};
     use crate::uninstaller::types::{
-        CleanupRequest, LeftoverConfidence, LeftoverItem, LeftoverKind,
+        CleanupRequest, LeftoverConfidence, LeftoverItem, LeftoverKind, ScanMode,
     };
 
     #[test]
@@ -378,7 +539,7 @@ mod tests {
         let apps = list_installed_apps().unwrap_or_else(|_| unreachable!());
         assert!(!apps.is_empty());
 
-        let scan = scan_leftovers(&apps[0]).unwrap_or_else(|_| unreachable!());
+        let scan = scan_leftovers(&apps[0], ScanMode::Moderate).unwrap_or_else(|_| unreachable!());
         assert!(
             scan.items
                 .iter()
@@ -389,6 +550,7 @@ mod tests {
                 .iter()
                 .any(|i| i.confidence == LeftoverConfidence::Medium)
         );
+        assert!(scan.registry_value_count > 0);
     }
 
     #[test]
@@ -404,6 +566,8 @@ mod tests {
                     confidence: LeftoverConfidence::High,
                     reason: "malicious test".to_string(),
                     size_bytes: 0,
+                    value_name: None,
+                    modified_at_ms: None,
                 },
                 LeftoverItem {
                     id: "bad-reg".to_string(),
@@ -412,6 +576,8 @@ mod tests {
                     confidence: LeftoverConfidence::High,
                     reason: "malicious test".to_string(),
                     size_bytes: 0,
+                    value_name: None,
+                    modified_at_ms: None,
                 },
             ],
             create_restore_point: false,

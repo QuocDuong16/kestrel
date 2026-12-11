@@ -395,14 +395,54 @@ fn push_unique_token(list: &mut Vec<String>, candidate: &str) {
     }
 }
 
-/// Extracts safe, non-generic search tokens from an application's `DisplayName` and `Publisher`.
+/// Extracts safe, non-generic search tokens from an application's `DisplayName`, `Publisher`,
+/// and optional `InstallLocation` leaf folder name (e.g. `ai.opencode.desktop`).
+#[cfg(any(target_os = "windows", test))]
 pub fn extract_search_tokens(display_name: &str, publisher: Option<&str>) -> SearchTokens {
+    extract_search_tokens_with_location(display_name, publisher, None)
+}
+
+const GENERIC_INSTALL_LEAF_DIRS: &[&str] = &[
+    "bin",
+    "live",
+    "app",
+    "apps",
+    "current",
+    "release",
+    "latest",
+    "program files",
+    "program files (x86)",
+    "programs",
+    "local",
+    "roaming",
+    "windows",
+    "users",
+    "games",
+];
+
+pub fn extract_search_tokens_with_location(
+    display_name: &str,
+    publisher: Option<&str>,
+    install_location: Option<&str>,
+) -> SearchTokens {
     let mut app_tokens = Vec::new();
     let mut publisher_tokens = Vec::new();
 
     push_unique_token(&mut app_tokens, display_name);
     let stripped = strip_version_and_arch_suffix(display_name);
     push_unique_token(&mut app_tokens, &stripped);
+
+    if let Some(loc) = install_location {
+        let trimmed_loc = loc.trim().trim_matches('"').trim_end_matches(['\\', '/']);
+        if let Some(leaf) = trimmed_loc.rsplit(['\\', '/']).find(|seg| {
+            let lower = seg.trim().to_ascii_lowercase();
+            !lower.is_empty() && !GENERIC_INSTALL_LEAF_DIRS.contains(&lower.as_str())
+        }) {
+            push_unique_token(&mut app_tokens, leaf);
+            let stripped_leaf = strip_version_and_arch_suffix(leaf);
+            push_unique_token(&mut app_tokens, &stripped_leaf);
+        }
+    }
 
     if let Some(pub_name) = publisher {
         push_unique_token(&mut publisher_tokens, pub_name);
@@ -529,11 +569,277 @@ pub fn parse_uninstall_command(raw: &str) -> Option<(String, String)> {
     }
 }
 
+use super::types::{CleanupRequest, LeftoverItem, LeftoverKind};
+
+/// Internal CLI flag used by Kestrel's one-shot elevated UAC cleanup helper (`ShellExecuteExW` `"runas"`).
+pub const ELEVATED_CLEANUP_FLAG: &str = "--elevated-cleanup";
+/// Internal CLI flag used by Kestrel's one-shot elevated UAC pre-uninstall System Restore Point helper.
+pub const ELEVATED_RESTORE_POINT_FLAG: &str = "--elevated-restore-point";
+
+/// Parses `--elevated-cleanup <request_json_path> <output_json_path>` from process arguments.
+pub fn parse_elevated_cleanup_args<I, S>(args: I) -> Option<(PathBuf, PathBuf)>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let collected: Vec<String> = args.into_iter().map(Into::into).collect();
+    let idx = collected
+        .iter()
+        .position(|arg| arg == ELEVATED_CLEANUP_FLAG)?;
+    let req = collected.get(idx + 1)?.trim();
+    let out = collected.get(idx + 2)?.trim();
+    if req.is_empty() || out.is_empty() {
+        return None;
+    }
+    Some((PathBuf::from(req), PathBuf::from(out)))
+}
+
+/// Parses `--elevated-restore-point <app_name> <output_json_path>` from process arguments.
+pub fn parse_elevated_restore_point_args<I, S>(args: I) -> Option<(String, PathBuf)>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let collected: Vec<String> = args.into_iter().map(Into::into).collect();
+    let idx = collected
+        .iter()
+        .position(|arg| arg == ELEVATED_RESTORE_POINT_FLAG)?;
+    let app_name = collected.get(idx + 1)?.trim();
+    let out = collected.get(idx + 2)?.trim();
+    if app_name.is_empty() || out.is_empty() {
+        return None;
+    }
+    Some((app_name.to_string(), PathBuf::from(out)))
+}
+
+/// Safe Windows Registry container keys where deleting a single app-specific VALUE (never the key itself)
+/// is permitted during leftover cleanup (e.g. `MuiCache` or `Run` startup leftovers).
+const ALLOWED_REGISTRY_VALUE_CONTAINERS: &[&str] = &[
+    r"HKCU\SOFTWARE\CLASSES\LOCAL SETTINGS\SOFTWARE\MICROSOFT\WINDOWS\SHELL\MUICACHE",
+    r"HKCU\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKLM\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKLM\SOFTWARE\WOW6432NODE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKCU\SOFTWARE\MICROSOFT\WINDOWS NT\CURRENTVERSION\APPCOMPATFLAGS\COMPATIBILITY ASSISTANT\STORE",
+];
+
+/// Returns `true` when deleting a single registry value under `key_path` is forbidden.
+pub fn is_blocked_registry_value(key_path: &str, value_name: &str) -> bool {
+    let trimmed_val = value_name.trim();
+    if trimmed_val.is_empty() {
+        return true;
+    }
+    let norm_key = normalize_registry_key(key_path).to_ascii_uppercase();
+    if !ALLOWED_REGISTRY_VALUE_CONTAINERS.contains(&norm_key.as_str()) {
+        return true;
+    }
+    let lower_val = trimmed_val.to_ascii_lowercase();
+    lower_val.contains("\\windows\\system32\\")
+        || lower_val.contains("\\windows\\syswow64\\")
+        || lower_val.contains("\\windows\\explorer.exe")
+        || lower_val.contains("windowsdefender")
+        || lower_val.contains("securityhealth")
+}
+
+/// Parses a Windows `DisplayIcon` string such as `"C:\Path\app.exe",0`, `C:\Path\app.ico`,
+/// or `C:\Path\app.exe,-101` into `(file_path, icon_index)`.
+#[cfg(any(target_os = "windows", test))]
+pub fn parse_display_icon_location(raw: &str) -> Option<(String, i32)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if let Some(after_quote) = trimmed.strip_prefix('"') {
+        let close_idx = after_quote.find('"')?;
+        let path = after_quote[..close_idx].trim();
+        if path.is_empty() {
+            return None;
+        }
+        let rest = after_quote[close_idx + 1..].trim();
+        let index = rest
+            .strip_prefix(',')
+            .and_then(|num| num.trim().parse::<i32>().ok())
+            .unwrap_or(0);
+        return Some((path.to_string(), index));
+    }
+
+    if let Some((path_part, idx_part)) = trimmed.rsplit_once(',')
+        && let Ok(index) = idx_part.trim().parse::<i32>()
+    {
+        let path = path_part.trim();
+        if !path.is_empty() {
+            return Some((path.to_string(), index));
+        }
+    }
+
+    Some((trimmed.to_string(), 0))
+}
+
+/// Encodes raw 32-bit RGBA pixels into a `data:image/png;base64,...` URL using zero external crates.
+/// Uses standard valid uncompressed zlib blocks (`DEFLATE` stored blocks), keeping small 24×24 icons ~2.5 KB.
+#[cfg(any(target_os = "windows", test))]
+pub fn encode_rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<String> {
+    let expected_len = usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?
+        .checked_mul(4)?;
+    if width == 0 || height == 0 || rgba.len() != expected_len {
+        return None;
+    }
+
+    let row_bytes = usize::try_from(width).ok()?.checked_mul(4)?;
+    let mut scanlines = Vec::with_capacity(usize::try_from(height).ok()? * (row_bytes + 1));
+    for y in 0..usize::try_from(height).ok()? {
+        scanlines.push(0u8); // Filter type 0 (None)
+        let start = y * row_bytes;
+        scanlines.extend_from_slice(&rgba[start..start + row_bytes]);
+    }
+
+    // Wrap raw scanlines in valid zlib (CMF=0x78, FLG=0x01) + stored DEFLATE blocks + Adler-32.
+    let mut zlib = Vec::with_capacity(scanlines.len() + 32);
+    zlib.push(0x78);
+    zlib.push(0x01);
+    let mut offset = 0usize;
+    while offset < scanlines.len() {
+        let chunk_len = (scanlines.len() - offset).min(65_535);
+        let is_final = offset + chunk_len >= scanlines.len();
+        zlib.push(if is_final { 0x01 } else { 0x00 });
+        let len16 = u16::try_from(chunk_len).ok()?;
+        let nlen16 = !len16;
+        zlib.extend_from_slice(&len16.to_le_bytes());
+        zlib.extend_from_slice(&nlen16.to_le_bytes());
+        zlib.extend_from_slice(&scanlines[offset..offset + chunk_len]);
+        offset += chunk_len;
+    }
+    let adler = adler32(&scanlines);
+    zlib.extend_from_slice(&adler.to_be_bytes());
+
+    let mut png = Vec::with_capacity(zlib.len() + 64);
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+    ihdr[8] = 8; // 8-bit depth
+    ihdr[9] = 6; // RGBA color type
+    write_png_chunk(&mut png, *b"IHDR", &ihdr);
+    write_png_chunk(&mut png, *b"IDAT", &zlib);
+    write_png_chunk(&mut png, *b"IEND", &[]);
+
+    Some(format!("data:image/png;base64,{}", encode_base64(&png)))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn write_png_chunk(out: &mut Vec<u8>, chunk_type: [u8; 4], data: &[u8]) {
+    let len = u32::try_from(data.len()).unwrap_or(0);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&chunk_type);
+    out.extend_from_slice(data);
+    let crc = crc32(&chunk_type, data);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn crc32(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in chunk_type.iter().chain(data.iter()) {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn adler32(data: &[u8]) -> u32 {
+    const MOD_ADLER: u32 = 65_521;
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &byte in data {
+        a = (a + u32::from(byte)) % MOD_ADLER;
+        b = (b + a) % MOD_ADLER;
+    }
+    (b << 16) | a
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Returns `true` when removing `item` typically requires Administrator (UAC) privileges on Windows
+/// (such as `Program Files`, `Program Files (x86)`, `ProgramData`, or `HKLM\` registry keys).
+pub fn item_requires_elevation(item: &LeftoverItem) -> bool {
+    match item.kind {
+        LeftoverKind::RegistryKey | LeftoverKind::RegistryValue => {
+            normalize_registry_key(&item.path).starts_with("HKLM\\")
+        }
+        LeftoverKind::File | LeftoverKind::Directory => {
+            let norm = normalize_windows_path(&item.path);
+            let stripped = norm.get(2..).unwrap_or(norm.as_str());
+            stripped.starts_with("\\program files\\")
+                || stripped == "\\program files"
+                || stripped.starts_with("\\program files (x86)\\")
+                || stripped == "\\program files (x86)"
+                || stripped.starts_with("\\programdata\\")
+                || stripped == "\\programdata"
+                || stripped.starts_with("\\windows\\")
+                || stripped == "\\windows"
+        }
+    }
+}
+
+/// Returns `true` when executing `request` needs UAC Administrator privileges on Windows.
+pub fn request_requires_elevation(request: &CleanupRequest) -> bool {
+    request.create_restore_point || request.selected_items.iter().any(item_requires_elevation)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{
-        extract_search_tokens, is_blocked_fs_path, is_blocked_registry_key,
-        is_generic_or_too_short_token, matches_candidate_name, parse_uninstall_command,
+        ELEVATED_CLEANUP_FLAG, encode_rgba_to_png_data_url, extract_search_tokens,
+        extract_search_tokens_with_location, is_blocked_fs_path, is_blocked_registry_key,
+        is_blocked_registry_value, is_generic_or_too_short_token, item_requires_elevation,
+        matches_candidate_name, parse_display_icon_location, parse_elevated_cleanup_args,
+        parse_uninstall_command, request_requires_elevation,
+    };
+    use crate::uninstaller::types::{
+        CleanupRequest, LeftoverConfidence, LeftoverItem, LeftoverKind,
     };
 
     #[test]
@@ -643,5 +949,129 @@ mod tests {
         );
 
         assert_eq!(parse_uninstall_command("   "), None);
+    }
+
+    #[test]
+    fn detects_when_leftover_cleanup_requires_uac_elevation() {
+        let pf_x86 = LeftoverItem {
+            id: "1".to_string(),
+            kind: LeftoverKind::Directory,
+            path: r"C:\Program Files (x86)\Internet Download Manager".to_string(),
+            confidence: LeftoverConfidence::High,
+            reason: "InstallLocation".to_string(),
+            size_bytes: 100,
+            value_name: None,
+            modified_at_ms: None,
+        };
+        let appdata = LeftoverItem {
+            id: "2".to_string(),
+            kind: LeftoverKind::Directory,
+            path: r"C:\Users\niand\AppData\Roaming\IDM".to_string(),
+            confidence: LeftoverConfidence::Medium,
+            reason: "AppData".to_string(),
+            size_bytes: 100,
+            value_name: None,
+            modified_at_ms: None,
+        };
+        let hklm = LeftoverItem {
+            id: "3".to_string(),
+            kind: LeftoverKind::RegistryKey,
+            path: r"HKLM\SOFTWARE\Tonec\IDM".to_string(),
+            confidence: LeftoverConfidence::Medium,
+            reason: "Registry".to_string(),
+            size_bytes: 0,
+            value_name: None,
+            modified_at_ms: None,
+        };
+        let hkcu = LeftoverItem {
+            id: "4".to_string(),
+            kind: LeftoverKind::RegistryKey,
+            path: r"HKCU\Software\DownloadManager".to_string(),
+            confidence: LeftoverConfidence::Medium,
+            reason: "Registry".to_string(),
+            size_bytes: 0,
+            value_name: None,
+            modified_at_ms: None,
+        };
+
+        assert!(item_requires_elevation(&pf_x86));
+        assert!(item_requires_elevation(&hklm));
+        assert!(!item_requires_elevation(&appdata));
+        assert!(!item_requires_elevation(&hkcu));
+
+        let user_only_req = CleanupRequest {
+            app_id: "id".to_string(),
+            app_name: "App".to_string(),
+            selected_items: vec![appdata.clone(), hkcu],
+            create_restore_point: false,
+        };
+        assert!(!request_requires_elevation(&user_only_req));
+
+        let restore_point_req = CleanupRequest {
+            create_restore_point: true,
+            ..user_only_req.clone()
+        };
+        assert!(request_requires_elevation(&restore_point_req));
+
+        let pf_req = CleanupRequest {
+            selected_items: vec![appdata, pf_x86],
+            ..user_only_req
+        };
+        assert!(request_requires_elevation(&pf_req));
+
+        assert_eq!(
+            parse_elevated_cleanup_args([
+                "kestrel.exe",
+                ELEVATED_CLEANUP_FLAG,
+                r"C:\tmp\req.json",
+                r"C:\tmp\out.json",
+            ]),
+            Some((
+                PathBuf::from(r"C:\tmp\req.json"),
+                PathBuf::from(r"C:\tmp\out.json")
+            ))
+        );
+        assert_eq!(parse_elevated_cleanup_args(["kestrel.exe"]), None);
+    }
+
+    #[test]
+    fn extracts_install_location_app_id_validates_reg_values_and_encodes_png_icons() {
+        let tokens = extract_search_tokens_with_location(
+            "OpenCode 2.4.3",
+            Some("OpenCode"),
+            Some(r"C:\Users\niand\AppData\Local\Programs\ai.opencode.desktop"),
+        );
+        assert!(
+            tokens
+                .app_tokens
+                .contains(&"ai.opencode.desktop".to_string())
+        );
+        assert!(matches_candidate_name("ai.opencode.desktop", &tokens).is_some());
+
+        assert!(!is_blocked_registry_value(
+            r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+            r"C:\Users\niand\AppData\Local\Programs\ai.opencode.desktop\OpenCode.exe.FriendlyAppName"
+        ));
+        assert!(is_blocked_registry_value(
+            r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+            r"C:\Windows\System32\notepad.exe"
+        ));
+        assert!(is_blocked_registry_value(
+            r"HKLM\SYSTEM\CurrentControlSet\Services",
+            "SomeService"
+        ));
+
+        assert_eq!(
+            parse_display_icon_location(r#""C:\Program Files\Blender\blender.exe",0"#),
+            Some((r"C:\Program Files\Blender\blender.exe".to_string(), 0))
+        );
+        assert_eq!(
+            parse_display_icon_location(r"C:\Apps\app.exe,-101"),
+            Some((r"C:\Apps\app.exe".to_string(), -101))
+        );
+
+        let data_url =
+            encode_rgba_to_png_data_url(2, 2, &[255; 16]).unwrap_or_else(|| unreachable!());
+        assert!(data_url.starts_with("data:image/png;base64,iVBORw0KGgo"));
     }
 }

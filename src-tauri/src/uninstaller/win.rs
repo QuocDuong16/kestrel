@@ -1,14 +1,21 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
+use std::ffi::c_void;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::UNIX_EPOCH;
 
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS,
+    ERROR_SUCCESS, GetLastError, HANDLE,
+};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GetDIBits, GetObjectW, HGDIOBJ,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -16,26 +23,32 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
     KEY_WRITE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegDeleteTreeW,
-    RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
+    RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
 };
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
-use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::PCWSTR;
+use windows::Win32::UI::Shell::{
+    ExtractIconExW, IsUserAnAdmin, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_HIDE, SW_SHOWNORMAL,
+};
+use windows::core::{PCWSTR, PWSTR, w};
 
 use super::safety::{
-    create_backup_directory_path, extract_search_tokens, is_blocked_fs_path,
-    is_blocked_registry_key, matches_candidate_name, normalize_registry_key,
-    normalize_windows_path, parse_uninstall_command,
+    ELEVATED_CLEANUP_FLAG, ELEVATED_RESTORE_POINT_FLAG, create_backup_directory_path,
+    encode_rgba_to_png_data_url, extract_search_tokens, extract_search_tokens_with_location,
+    is_blocked_fs_path, is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
+    normalize_registry_key, normalize_windows_path, parse_display_icon_location,
+    parse_uninstall_command, request_requires_elevation,
 };
 use super::types::{
-    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp,
-    LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
-    RunningProcessInfo, UninstallRunResult,
+    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, ElevatedCleanupOutput,
+    InstalledApp, LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
+    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 
 /// Prevents background `reg.exe` / `powershell.exe` child processes from flashing a black console window.
@@ -226,10 +239,206 @@ fn query_reg_dword(key: HKEY, value_name: &str) -> Option<u32> {
     }
 }
 
-/// Reads installed Windows applications from the 3 standard Uninstall registry branches.
+fn enum_value_names_and_strings(key: HKEY) -> Vec<(String, Option<String>)> {
+    let mut values = Vec::new();
+    let mut index: u32 = 0;
+
+    loop {
+        let mut name_buf = [0u16; 512];
+        let mut name_len = u32::try_from(name_buf.len()).unwrap_or(512);
+        let mut reg_type: u32 = 0;
+        let mut data_buf = [0u8; 1024];
+        let mut data_len = u32::try_from(data_buf.len()).unwrap_or(1024);
+
+        // SAFETY: Buffers are stack-allocated with exact lengths provided.
+        let status = unsafe {
+            RegEnumValueW(
+                key,
+                index,
+                Some(PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                Some(&mut reg_type),
+                Some(data_buf.as_mut_ptr()),
+                Some(&mut data_len),
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if status == ERROR_SUCCESS {
+            let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let value_str = if (REG_VALUE_TYPE(reg_type) == REG_SZ
+                || REG_VALUE_TYPE(reg_type) == REG_EXPAND_SZ)
+                && data_len >= 2
+            {
+                let u16_slice: Vec<u16> = data_buf[..data_len as usize]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| u16::from_le_bytes(*pair))
+                    .collect();
+                Some(
+                    String::from_utf16_lossy(&u16_slice)
+                        .trim_end_matches('\0')
+                        .trim()
+                        .to_string(),
+                )
+            } else {
+                None
+            };
+            if !name.is_empty() {
+                values.push((name, value_str));
+            }
+        } else if status != ERROR_MORE_DATA {
+            break;
+        }
+        index = index.saturating_add(1);
+    }
+
+    values
+}
+
+fn extract_icon_data_url(raw_icon: &str) -> Option<String> {
+    let (icon_path, icon_index) = parse_display_icon_location(raw_icon)?;
+    if !Path::new(&icon_path).exists() {
+        return None;
+    }
+
+    let wide_path = to_wide_null(&icon_path);
+    let mut large_icon = HICON::default();
+    // SAFETY: `wide_path` is NUL-terminated UTF-16; `large_icon` receives an owned HICON on success.
+    let extracted = unsafe {
+        ExtractIconExW(
+            PCWSTR(wide_path.as_ptr()),
+            icon_index,
+            Some(&mut large_icon),
+            None,
+            1,
+        )
+    };
+    if extracted == 0 || large_icon.is_invalid() {
+        return None;
+    }
+
+    let mut icon_info = ICONINFO::default();
+    // SAFETY: `large_icon` is a valid extracted HICON.
+    let info_ok = unsafe { GetIconInfo(large_icon, &mut icon_info).is_ok() };
+    unsafe {
+        let _ = DestroyIcon(large_icon);
+    }
+    if !info_ok {
+        return None;
+    }
+
+    let result = (|| -> Option<String> {
+        let hbm_color = icon_info.hbmColor;
+        if hbm_color.is_invalid() {
+            return None;
+        }
+        let mut bmp = BITMAP::default();
+        // SAFETY: Querying dimensions of a valid GDI bitmap handle.
+        let got_obj = unsafe {
+            GetObjectW(
+                HGDIOBJ(hbm_color.0),
+                i32::try_from(size_of::<BITMAP>()).ok()?,
+                Some((&mut bmp as *mut BITMAP).cast::<c_void>()),
+            )
+        };
+        if got_obj == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+            return None;
+        }
+
+        let width = u32::try_from(bmp.bmWidth).ok()?;
+        let height = u32::try_from(bmp.bmHeight).ok()?;
+        if width > 128 || height > 128 {
+            return None;
+        }
+
+        let hdc = unsafe { CreateCompatibleDC(None) };
+        if hdc.is_invalid() {
+            return None;
+        }
+
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),
+                biWidth: bmp.bmWidth,
+                biHeight: -bmp.bmHeight, // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let pixel_bytes = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        let mut bgra = vec![0u8; pixel_bytes];
+        // SAFETY: `bgra` matches the 32-bit RGBA size declared in `bmi`.
+        let lines = unsafe {
+            GetDIBits(
+                hdc,
+                hbm_color,
+                0,
+                height,
+                Some(bgra.as_mut_ptr().cast::<c_void>()),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            )
+        };
+        unsafe {
+            let _ = DeleteDC(hdc);
+        }
+        if lines == 0 {
+            return None;
+        }
+
+        let has_nonzero_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+        let mut rgba = vec![0u8; pixel_bytes];
+        for (src, dst) in bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
+        {
+            dst[0] = src[2]; // R
+            dst[1] = src[1]; // G
+            dst[2] = src[0]; // B
+            dst[3] = if has_nonzero_alpha {
+                src[3]
+            } else if src[0] != 0 || src[1] != 0 || src[2] != 0 {
+                255
+            } else {
+                0
+            };
+        }
+
+        encode_rgba_to_png_data_url(width, height, &rgba)
+    })();
+
+    // SAFETY: `GetIconInfo` creates owned copies of `hbmColor` and `hbmMask` that must be freed.
+    unsafe {
+        if !icon_info.hbmColor.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(icon_info.hbmColor.0));
+        }
+        if !icon_info.hbmMask.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(icon_info.hbmMask.0));
+        }
+    }
+
+    result
+}
+
+/// Reads installed Windows applications from the 3 standard Uninstall registry branches,
+/// including real application icons (`DisplayIcon`), architecture (`64-bit`/`32-bit`), and metadata.
 pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
     let mut apps = Vec::new();
     let mut seen = HashSet::new();
+    let mut icon_cache: HashMap<String, Option<String>> = HashMap::new();
 
     for &(root, branch, hive_label, hive) in UNINSTALL_BRANCHES {
         let Some(parent) = open_subkey(root, branch, (KEY_READ | KEY_ENUMERATE_SUB_KEYS).0) else {
@@ -264,6 +473,8 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
             let estimated_size_kb =
                 u64::from(query_reg_dword(app_key.0, "EstimatedSize").unwrap_or(0));
             let install_date = query_reg_string(app_key.0, "InstallDate");
+            let url_info_about = query_reg_string(app_key.0, "URLInfoAbout");
+            let display_icon = query_reg_string(app_key.0, "DisplayIcon");
 
             let dedup_key = format!(
                 "{}|{}",
@@ -276,6 +487,29 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
             if !seen.insert(dedup_key) {
                 continue;
             }
+
+            let architecture = if hive == RegistryHive::HklmWow6432 {
+                "32-bit".to_string()
+            } else {
+                "64-bit".to_string()
+            };
+
+            let icon_source = display_icon.clone().or_else(|| {
+                uninstall_string
+                    .as_deref()
+                    .and_then(parse_uninstall_command)
+                    .map(|(exe, _)| exe)
+                    .filter(|exe| {
+                        !exe.eq_ignore_ascii_case("msiexec")
+                            && !exe.to_ascii_lowercase().ends_with("msiexec.exe")
+                    })
+            });
+            let icon_data_url = icon_source.and_then(|src| {
+                icon_cache
+                    .entry(src.clone())
+                    .or_insert_with(|| extract_icon_data_url(&src))
+                    .clone()
+            });
 
             let registry_key_path = format!("{hive_label}\\{full_subpath}");
             apps.push(InstalledApp {
@@ -290,6 +524,10 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
                 install_date,
                 registry_key_path,
                 hive,
+                architecture,
+                url_info_about,
+                display_icon,
+                icon_data_url,
             });
         }
     }
@@ -417,13 +655,47 @@ fn bounded_dir_size(path: &Path) -> u64 {
     total
 }
 
-/// Scans standard Windows user/program directories and Software registry hives for leftovers,
-/// filtering every candidate through Layer 1 safety blocklists.
-pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> {
+fn path_modified_ms(path: &Path) -> Option<u64> {
+    fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+}
+
+fn registry_key_exists(key_path: &str) -> bool {
+    let norm = normalize_registry_key(key_path);
+    let Some((root, subpath)) = norm
+        .strip_prefix("HKCU\\")
+        .map(|rest| (HKEY_CURRENT_USER, rest))
+        .or_else(|| {
+            norm.strip_prefix("HKLM\\")
+                .map(|rest| (HKEY_LOCAL_MACHINE, rest))
+        })
+    else {
+        return false;
+    };
+    open_subkey(root, subpath, KEY_QUERY_VALUE.0).is_some()
+}
+
+/// Scans Windows user/program directories, Start Menu/Desktop shortcuts, and Registry keys/values
+/// at the requested depth (`Safe`, `Moderate`, or `Advanced`), filtering every candidate through Layer 1 safety.
+pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScanResult, String> {
     let mut items = Vec::new();
     let mut seen_paths = HashSet::new();
+    let mut seen_reg = HashSet::new();
     let mut skipped_blocked_count = 0usize;
 
+    let install_prefix = app
+        .install_location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(normalize_windows_path);
+
+    // 1. Exact InstallLocation directory (High confidence)
     if let Some(install_loc) = app
         .install_location
         .as_deref()
@@ -449,27 +721,119 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
                         confidence: LeftoverConfidence::High,
                         reason: "Exact previous InstallLocation directory".to_string(),
                         size_bytes: bounded_dir_size(&loc_path),
+                        value_name: None,
+                        modified_at_ms: path_modified_ms(&loc_path),
                     });
                 }
             }
         }
     }
 
-    let tokens = extract_search_tokens(&app.display_name, app.publisher.as_deref());
-    if !tokens.is_empty() {
-        let roots: Vec<(&str, PathBuf)> = [
-            ("%AppData%", env::var_os("APPDATA")),
-            ("%LocalAppData%", env::var_os("LOCALAPPDATA")),
-            ("%ProgramData%", env::var_os("PROGRAMDATA")),
-            ("Program Files", env::var_os("ProgramFiles")),
-            ("Program Files (x86)", env::var_os("ProgramFiles(x86)")),
-        ]
-        .into_iter()
-        .filter_map(|(label, val)| val.map(|v| (label, PathBuf::from(v))))
-        .collect();
+    // 2. Lingering Uninstall registry key if the vendor uninstaller failed to clean it (High)
+    if !app.registry_key_path.trim().is_empty()
+        && !is_blocked_registry_key(&app.registry_key_path)
+        && registry_key_exists(&app.registry_key_path)
+    {
+        let norm_key = normalize_registry_key(&app.registry_key_path);
+        if seen_reg.insert(norm_key) {
+            items.push(LeftoverItem {
+                id: Uuid::new_v4().to_string(),
+                kind: LeftoverKind::RegistryKey,
+                path: app.registry_key_path.clone(),
+                confidence: LeftoverConfidence::High,
+                reason: "Lingering Windows Uninstall entry".to_string(),
+                size_bytes: 0,
+                value_name: None,
+                modified_at_ms: None,
+            });
+        }
+    }
 
-        for (root_label, root_dir) in roots {
-            let Ok(entries) = fs::read_dir(&root_dir) else {
+    let tokens = extract_search_tokens_with_location(
+        &app.display_name,
+        app.publisher.as_deref(),
+        app.install_location.as_deref(),
+    );
+
+    if !tokens.is_empty() {
+        // 3. Filesystem roots scaled by ScanMode
+        let mut roots: Vec<(&str, PathBuf)> = Vec::new();
+        if let Some(v) = env::var_os("APPDATA") {
+            roots.push(("%AppData%", PathBuf::from(v)));
+        }
+        if let Some(v) = env::var_os("LOCALAPPDATA") {
+            let local = PathBuf::from(v);
+            roots.push(("%LocalAppData%", local.clone()));
+            if mode == ScanMode::Advanced
+                && let Some(parent) = local.parent()
+            {
+                let locallow = parent.join("LocalLow");
+                if locallow.is_dir() {
+                    roots.push(("%LocalAppData%Low", locallow));
+                }
+            }
+        }
+        if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from) {
+            let dot_config = profile.join(".config");
+            if dot_config.is_dir() {
+                roots.push(("%UserProfile%\\.config", dot_config));
+            }
+            if let Ok(entries) = fs::read_dir(&profile) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    let Some(dot_trimmed) = name.strip_prefix('.') else {
+                        continue;
+                    };
+                    let Some(match_reason) = matches_candidate_name(dot_trimmed, &tokens) else {
+                        continue;
+                    };
+                    let full_path = entry.path();
+                    let full_str = full_path.display().to_string();
+                    if is_blocked_fs_path(&full_str) {
+                        skipped_blocked_count += 1;
+                        continue;
+                    }
+                    if !seen_paths.insert(normalize_windows_path(&full_str)) {
+                        continue;
+                    }
+                    let kind = if full_path.is_dir() {
+                        LeftoverKind::Directory
+                    } else {
+                        LeftoverKind::File
+                    };
+                    items.push(LeftoverItem {
+                        id: Uuid::new_v4().to_string(),
+                        kind,
+                        path: full_str,
+                        confidence: LeftoverConfidence::High,
+                        reason: format!("{match_reason} in %UserProfile%"),
+                        size_bytes: bounded_dir_size(&full_path),
+                        value_name: None,
+                        modified_at_ms: path_modified_ms(&full_path),
+                    });
+                }
+            }
+        }
+
+        if mode != ScanMode::Safe {
+            if let Some(v) = env::var_os("PROGRAMDATA") {
+                roots.push(("%ProgramData%", PathBuf::from(v)));
+            }
+            if let Some(v) = env::var_os("ProgramFiles") {
+                roots.push(("Program Files", PathBuf::from(v)));
+            }
+            if let Some(v) = env::var_os("ProgramFiles(x86)") {
+                roots.push(("Program Files (x86)", PathBuf::from(v)));
+            }
+        }
+        if mode == ScanMode::Advanced
+            && let Some(v) = env::var_os("TEMP")
+        {
+            roots.push(("%TEMP%", PathBuf::from(v)));
+        }
+
+        for (root_label, root_dir) in &roots {
+            let Ok(entries) = fs::read_dir(root_dir) else {
                 continue;
             };
             for entry in entries.flatten() {
@@ -477,6 +841,9 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
                 let Some(match_reason) = matches_candidate_name(&name, &tokens) else {
                     continue;
                 };
+                if mode == ScanMode::Safe && match_reason.starts_with("Publisher") {
+                    continue;
+                }
                 let full_path = entry.path();
                 let full_str = full_path.display().to_string();
                 if is_blocked_fs_path(&full_str) {
@@ -493,37 +860,131 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
                 } else {
                     LeftoverKind::File
                 };
+                let confidence = if match_reason.starts_with("Exact") {
+                    LeftoverConfidence::High
+                } else {
+                    LeftoverConfidence::Medium
+                };
                 items.push(LeftoverItem {
                     id: Uuid::new_v4().to_string(),
                     kind,
                     path: full_str,
-                    confidence: LeftoverConfidence::Medium,
+                    confidence,
                     reason: format!("{match_reason} in {root_label}"),
                     size_bytes: bounded_dir_size(&full_path),
+                    value_name: None,
+                    modified_at_ms: path_modified_ms(&full_path),
                 });
             }
         }
 
-        let reg_roots: &[(HKEY, &str, &str)] = &[
-            (HKEY_CURRENT_USER, "Software", "HKCU\\Software"),
-            (HKEY_LOCAL_MACHINE, "SOFTWARE", "HKLM\\SOFTWARE"),
+        // 4. Orphaned Start Menu & Desktop shortcuts (Moderate & Advanced)
+        if mode != ScanMode::Safe {
+            let mut shortcut_roots: Vec<(&str, PathBuf)> = Vec::new();
+            if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
+                shortcut_roots.push((
+                    "Start Menu",
+                    appdata.join(r"Microsoft\Windows\Start Menu\Programs"),
+                ));
+            }
+            if let Some(progdata) = env::var_os("PROGRAMDATA").map(PathBuf::from) {
+                shortcut_roots.push((
+                    "All Users Start Menu",
+                    progdata.join(r"Microsoft\Windows\Start Menu\Programs"),
+                ));
+            }
+            if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from) {
+                shortcut_roots.push(("Desktop", profile.join("Desktop")));
+            }
+
+            for (label, dir) in shortcut_roots {
+                let Ok(entries) = fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let fname = entry.file_name().to_string_lossy().to_string();
+                    let stem = fname
+                        .strip_suffix(".lnk")
+                        .or_else(|| fname.strip_suffix(".LNK"))
+                        .unwrap_or(&fname);
+                    let Some(match_reason) = matches_candidate_name(stem, &tokens) else {
+                        continue;
+                    };
+                    if match_reason.starts_with("Publisher") {
+                        continue;
+                    }
+                    let full_path = entry.path();
+                    let full_str = full_path.display().to_string();
+                    if is_blocked_fs_path(&full_str) {
+                        skipped_blocked_count += 1;
+                        continue;
+                    }
+                    if !seen_paths.insert(normalize_windows_path(&full_str)) {
+                        continue;
+                    }
+                    let kind = if full_path.is_dir() {
+                        LeftoverKind::Directory
+                    } else {
+                        LeftoverKind::File
+                    };
+                    items.push(LeftoverItem {
+                        id: Uuid::new_v4().to_string(),
+                        kind,
+                        path: full_str,
+                        confidence: LeftoverConfidence::Medium,
+                        reason: format!("Orphaned shortcut ({match_reason}) in {label}"),
+                        size_bytes: bounded_dir_size(&full_path),
+                        value_name: None,
+                        modified_at_ms: path_modified_ms(&full_path),
+                    });
+                }
+            }
+        }
+
+        // 5. Registry Key branches
+        let mut reg_roots: Vec<(HKEY, &str, &str, bool)> = vec![
+            (HKEY_CURRENT_USER, "Software", "HKCU\\Software", false),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE", "HKLM\\SOFTWARE", false),
             (
                 HKEY_LOCAL_MACHINE,
                 "SOFTWARE\\WOW6432Node",
                 "HKLM\\SOFTWARE\\WOW6432Node",
+                false,
             ),
         ];
+        if mode != ScanMode::Safe {
+            reg_roots.push((
+                HKEY_CURRENT_USER,
+                "Software\\Classes",
+                "HKCU\\Software\\Classes",
+                true,
+            ));
+            reg_roots.push((
+                HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",
+                r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",
+                true,
+            ));
+        }
 
-        let mut seen_reg = HashSet::new();
-        for &(root, subpath, display_prefix) in reg_roots {
+        for &(root, subpath, display_prefix, app_tokens_only) in &reg_roots {
             let Some(handle) = open_subkey(root, subpath, (KEY_READ | KEY_ENUMERATE_SUB_KEYS).0)
             else {
                 continue;
             };
             for subkey_name in enum_subkey_names(handle.0) {
-                let Some(match_reason) = matches_candidate_name(&subkey_name, &tokens) else {
+                let candidate_stem = subkey_name
+                    .strip_suffix(".exe")
+                    .or_else(|| subkey_name.strip_suffix(".EXE"))
+                    .unwrap_or(&subkey_name);
+                let Some(match_reason) = matches_candidate_name(candidate_stem, &tokens) else {
                     continue;
                 };
+                if (app_tokens_only || mode == ScanMode::Safe)
+                    && match_reason.starts_with("Publisher")
+                {
+                    continue;
+                }
                 let full_key = format!("{display_prefix}\\{subkey_name}");
                 if is_blocked_registry_key(&full_key) {
                     skipped_blocked_count += 1;
@@ -533,14 +994,104 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
                 if !seen_reg.insert(norm_key) {
                     continue;
                 }
+                let confidence = if match_reason.starts_with("Exact") {
+                    LeftoverConfidence::High
+                } else {
+                    LeftoverConfidence::Medium
+                };
                 items.push(LeftoverItem {
                     id: Uuid::new_v4().to_string(),
                     kind: LeftoverKind::RegistryKey,
                     path: full_key,
-                    confidence: LeftoverConfidence::Medium,
+                    confidence,
                     reason: format!("{match_reason} in Windows Registry"),
                     size_bytes: 0,
+                    value_name: None,
+                    modified_at_ms: None,
                 });
+            }
+        }
+
+        // 6. Individual Registry Values inside safe container keys (MuiCache, Run, Compatibility Store)
+        if mode != ScanMode::Safe {
+            let mut value_containers: Vec<(HKEY, &str, &str)> = vec![
+                (
+                    HKEY_CURRENT_USER,
+                    r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+                    r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+                ),
+                (
+                    HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Run",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                ),
+                (
+                    HKEY_LOCAL_MACHINE,
+                    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+                    r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+                ),
+                (
+                    HKEY_LOCAL_MACHINE,
+                    r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+                    r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+                ),
+            ];
+            if mode == ScanMode::Advanced {
+                value_containers.push((
+                    HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store",
+                    r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store",
+                ));
+            }
+
+            for (root, subpath, display_key) in value_containers {
+                let Some(handle) = open_subkey(root, subpath, KEY_QUERY_VALUE.0) else {
+                    continue;
+                };
+                for (val_name, val_data) in enum_value_names_and_strings(handle.0) {
+                    if is_blocked_registry_value(display_key, &val_name) {
+                        continue;
+                    }
+                    let val_name_norm = normalize_windows_path(&val_name);
+                    let val_data_norm = val_data.as_deref().map(normalize_windows_path);
+
+                    let matched_install_path = install_prefix.as_deref().is_some_and(|prefix| {
+                        val_name_norm.contains(prefix)
+                            || val_data_norm.as_deref().is_some_and(|d| d.contains(prefix))
+                    });
+                    let matched_token = !matched_install_path
+                        && matches_candidate_name(&val_name, &tokens)
+                            .is_some_and(|reason| !reason.starts_with("Publisher"));
+
+                    if !matched_install_path && !matched_token {
+                        continue;
+                    }
+
+                    let dedup_id =
+                        format!("{}::{}", normalize_registry_key(display_key), val_name_norm);
+                    if !seen_reg.insert(dedup_id) {
+                        continue;
+                    }
+
+                    items.push(LeftoverItem {
+                        id: Uuid::new_v4().to_string(),
+                        kind: LeftoverKind::RegistryValue,
+                        path: display_key.to_string(),
+                        confidence: if matched_install_path {
+                            LeftoverConfidence::High
+                        } else {
+                            LeftoverConfidence::Medium
+                        },
+                        reason: if matched_install_path {
+                            "Registry value pointing to previous install path".to_string()
+                        } else {
+                            "Matching leftover Registry value".to_string()
+                        },
+                        size_bytes: 0,
+                        value_name: Some(val_name),
+                        modified_at_ms: None,
+                    });
+                }
             }
         }
     }
@@ -553,13 +1104,34 @@ pub fn scan_leftovers(app: &InstalledApp) -> Result<LeftoverScanResult, String> 
     let total_reclaimable_bytes = items
         .iter()
         .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+    let registry_key_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::RegistryKey)
+        .count();
+    let registry_value_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::RegistryValue)
+        .count();
+    let folder_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::Directory)
+        .count();
+    let file_count = items
+        .iter()
+        .filter(|i| i.kind == LeftoverKind::File)
+        .count();
 
     Ok(LeftoverScanResult {
         app_id: app.id.clone(),
         app_name: app.display_name.clone(),
+        scan_mode: mode,
         items,
         skipped_blocked_count,
         total_reclaimable_bytes,
+        registry_key_count,
+        registry_value_count,
+        folder_count,
+        file_count,
     })
 }
 
@@ -646,6 +1218,50 @@ fn delete_registry_key_tree(key_path: &str) -> Result<(), String> {
     }
 }
 
+fn delete_registry_value(key_path: &str, value_name: &str) -> Result<(), String> {
+    let norm = normalize_registry_key(key_path);
+    let (root, subpath) = if let Some(rest) = norm.strip_prefix("HKCU\\") {
+        (HKEY_CURRENT_USER, rest)
+    } else if let Some(rest) = norm.strip_prefix("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, rest)
+    } else {
+        return Err(format!(
+            "refusing to delete value in unsupported registry hive: {key_path}"
+        ));
+    };
+
+    let key_handle = match open_subkey_status(root, subpath, KEY_WRITE.0) {
+        Ok(handle) => handle,
+        Err(status) if status == ERROR_ACCESS_DENIED => {
+            return Err(format!(
+                "UAC / Administrator privileges required (Access Denied) to modify {key_path}."
+            ));
+        }
+        Err(status) => {
+            return Err(format!(
+                "could not open key {subpath} for write: Win32 error {}",
+                status.0
+            ));
+        }
+    };
+
+    let wide_val = to_wide_null(value_name);
+    // SAFETY: `key_handle.0` is an open HKEY with KEY_WRITE access and `wide_val` is NUL-terminated.
+    let status = unsafe { RegDeleteValueW(key_handle.0, PCWSTR(wide_val.as_ptr())) };
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else if status == ERROR_ACCESS_DENIED {
+        Err(format!(
+            "UAC / Administrator privileges required (Access Denied) to delete value {value_name}."
+        ))
+    } else {
+        Err(format!(
+            "RegDeleteValueW failed for {value_name} in {key_path}: code {}",
+            status.0
+        ))
+    }
+}
+
 fn is_likely_uac_fs_error(path: &str, err_text: &str) -> bool {
     let lower_err = err_text.to_ascii_lowercase();
     let lower_path = normalize_windows_path(path);
@@ -692,15 +1308,209 @@ fn try_create_system_restore_point(app_name: &str) -> (bool, String) {
     }
 }
 
-/// Executes 3-layer safe cleanup strictly on the user's confirmed selection:
+pub fn create_restore_point_direct(app_name: &str) -> RestorePointResult {
+    let (created, note) = try_create_system_restore_point(app_name);
+    RestorePointResult { created, note }
+}
+
+/// Creates a Windows System Restore Point before running the vendor uninstaller,
+/// automatically requesting UAC elevation via `ShellExecuteExW` (`"runas"`) if needed.
+pub fn create_restore_point(app_name: &str) -> Result<RestorePointResult, String> {
+    if is_process_elevated() {
+        return Ok(create_restore_point_direct(app_name));
+    }
+
+    let exe_path = env::current_exe()
+        .map_err(|err| format!("Could not resolve kestrel.exe for UAC elevation: {err}"))?;
+    let job_dir = dirs::data_local_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(env::temp_dir)
+        .join("kestrel")
+        .join("uac-jobs")
+        .join(Uuid::new_v4().simple().to_string());
+    fs::create_dir_all(&job_dir)
+        .map_err(|err| format!("Failed to prepare UAC restore-point workspace: {err}"))?;
+    let out_path = job_dir.join("restore_point.json");
+
+    let safe_arg: String = app_name
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == ' ' || *ch == '-' || *ch == '_')
+        .take(48)
+        .collect();
+    let safe_arg = if safe_arg.trim().is_empty() {
+        "Application".to_string()
+    } else {
+        safe_arg.trim().to_string()
+    };
+
+    let exe_wide = to_wide_null(&exe_path.display().to_string());
+    let params = format!(
+        "{ELEVATED_RESTORE_POINT_FLAG} \"{safe_arg}\" \"{}\"",
+        out_path.display()
+    );
+    let params_wide = to_wide_null(&params);
+
+    let mut exec_info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(exe_wide.as_ptr()),
+        lpParameters: PCWSTR(params_wide.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+
+    // SAFETY: `exec_info` pointers remain alive for the entire `ShellExecuteExW` call.
+    let launch_res = unsafe { ShellExecuteExW(&mut exec_info) };
+    if let Err(err) = launch_res {
+        let win_err = unsafe { GetLastError() };
+        let _ = fs::remove_dir_all(&job_dir);
+        if win_err == ERROR_CANCELLED {
+            return Ok(RestorePointResult {
+                created: false,
+                note: "UAC prompt cancelled; skipped System Restore Point creation.".to_string(),
+            });
+        }
+        return Err(format!(
+            "Failed to launch elevated restore-point helper: {err}"
+        ));
+    }
+
+    if !exec_info.hProcess.is_invalid() {
+        // SAFETY: `hProcess` was returned by `ShellExecuteExW` with `SEE_MASK_NOCLOSEPROCESS`.
+        unsafe {
+            let _ = WaitForSingleObject(exec_info.hProcess, INFINITE);
+            let _ = CloseHandle(exec_info.hProcess);
+        }
+    }
+
+    let raw_output = fs::read_to_string(&out_path);
+    let _ = fs::remove_dir_all(&job_dir);
+
+    let raw = raw_output.map_err(|err| {
+        format!("Elevated restore-point helper exited without returning a result ({err}).")
+    })?;
+    serde_json::from_str::<RestorePointResult>(&raw)
+        .map_err(|err| format!("Invalid restore-point result JSON: {err}"))
+}
+
+fn is_process_elevated() -> bool {
+    // SAFETY: `IsUserAnAdmin` queries the current process token without modifying state.
+    unsafe { IsUserAnAdmin().as_bool() }
+}
+
+/// Launches a short-lived elevated instance of `kestrel.exe --elevated-cleanup <req> <out>`
+/// via `ShellExecuteExW` (`"runas"`), triggering Windows' native UAC prompt on demand while
+/// keeping Kestrel's main process non-elevated (preserving Autostart & Chrome drag-and-drop).
+fn run_cleanup_via_uac(request: &CleanupRequest) -> Result<CleanupReport, String> {
+    let exe_path = env::current_exe()
+        .map_err(|err| format!("Could not resolve kestrel.exe for UAC elevation: {err}"))?;
+
+    let job_dir = dirs::data_local_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(env::temp_dir)
+        .join("kestrel")
+        .join("uac-jobs")
+        .join(Uuid::new_v4().simple().to_string());
+    fs::create_dir_all(&job_dir)
+        .map_err(|err| format!("Failed to prepare UAC cleanup workspace: {err}"))?;
+
+    let req_path = job_dir.join("request.json");
+    let out_path = job_dir.join("output.json");
+
+    let req_json = serde_json::to_string_pretty(request)
+        .map_err(|err| format!("Failed to serialize cleanup request: {err}"))?;
+    fs::write(&req_path, req_json)
+        .map_err(|err| format!("Failed to write UAC cleanup request: {err}"))?;
+
+    let exe_wide = to_wide_null(&exe_path.display().to_string());
+    let params = format!(
+        "{ELEVATED_CLEANUP_FLAG} \"{}\" \"{}\"",
+        req_path.display(),
+        out_path.display()
+    );
+    let params_wide = to_wide_null(&params);
+
+    let mut exec_info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(exe_wide.as_ptr()),
+        lpParameters: PCWSTR(params_wide.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+
+    // SAFETY: `exec_info` holds valid NUL-terminated UTF-16 pointers alive across the call.
+    let launch_res = unsafe { ShellExecuteExW(&mut exec_info) };
+    if let Err(err) = launch_res {
+        let win_err = unsafe { GetLastError() };
+        let _ = fs::remove_dir_all(&job_dir);
+        if win_err == ERROR_CANCELLED {
+            return Err(
+                "Administrator permission (UAC) was cancelled. No files or registry keys were removed."
+                    .to_string(),
+            );
+        }
+        return Err(format!("Failed to launch elevated cleanup helper: {err}"));
+    }
+
+    if !exec_info.hProcess.is_invalid() {
+        // SAFETY: `hProcess` was returned by `ShellExecuteExW` with `SEE_MASK_NOCLOSEPROCESS`.
+        unsafe {
+            let _ = WaitForSingleObject(exec_info.hProcess, INFINITE);
+            let _ = CloseHandle(exec_info.hProcess);
+        }
+    }
+
+    let raw_output = fs::read_to_string(&out_path);
+    let _ = fs::remove_dir_all(&job_dir);
+
+    let raw = raw_output.map_err(|err| {
+        format!("Elevated cleanup helper exited without returning a report ({err}).")
+    })?;
+    let parsed: ElevatedCleanupOutput = serde_json::from_str(&raw)
+        .map_err(|err| format!("Invalid report from elevated cleanup helper: {err}"))?;
+
+    if let Some(report) = parsed.report {
+        Ok(report)
+    } else {
+        Err(parsed
+            .error
+            .unwrap_or_else(|| "Elevated cleanup failed with an unknown error.".to_string()))
+    }
+}
+
+/// Executes 3-layer safe cleanup strictly on the user's confirmed selection.
+/// Automatically triggers Windows' native UAC prompt (`runas`) when any selected leftover
+/// touches `Program Files`, `ProgramData`, `HKLM`, or System Restore Point creation.
+pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String> {
+    if !request.selected_items.is_empty()
+        && request_requires_elevation(&request)
+        && !is_process_elevated()
+    {
+        info!(
+            app_name = %request.app_name,
+            selected_count = request.selected_items.len(),
+            "requesting on-demand Windows UAC elevation for deep cleanup"
+        );
+        return run_cleanup_via_uac(&request);
+    }
+    execute_cleanup_direct(request)
+}
+
+/// Runs the 3-layer safe cleanup directly inside the current process (called either when no
+/// elevation is needed or inside the short-lived elevated UAC worker):
 /// Layer 1: Hardcoded Blocklist validation on every path/key.
 /// Layer 2: Automatic `.reg` backup export + optional System Restore Point.
 /// Layer 3: Soft-delete files/folders to the Windows Recycle Bin (`trash::delete`).
-pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String> {
+pub fn execute_cleanup_direct(request: CleanupRequest) -> Result<CleanupReport, String> {
+    let elevated = is_process_elevated();
     info!(
         app_id = %request.app_id,
         app_name = %request.app_name,
         selected_count = request.selected_items.len(),
+        elevated,
         "starting 3-layer safe leftover cleanup"
     );
     let mut backup_reg_files = Vec::new();
@@ -732,6 +1542,7 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
 
     let backup_dir = create_backup_directory_path(&request.app_name);
     let mut reg_export_idx = 1usize;
+    let mut backed_up_reg_keys: HashSet<String> = HashSet::new();
 
     for item in &request.selected_items {
         match item.kind {
@@ -753,10 +1564,14 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
                     }
                     Err(err) => {
                         let err_str = err.to_string();
-                        let message = if is_likely_uac_fs_error(&item.path, &err_str) {
+                        let message = if !elevated && is_likely_uac_fs_error(&item.path, &err_str) {
                             format!(
-                                "UAC / Administrator privileges required (Access Denied) to remove {}. Relaunch Kestrel as Administrator and retry.",
+                                "UAC / Administrator privileges required (Access Denied) to remove {}.",
                                 item.path
+                            )
+                        } else if elevated && is_likely_uac_fs_error(&item.path, &err_str) {
+                            format!(
+                                "File or shell extension DLL is locked by Windows Explorer or another running process ({err_str}). Restart Windows and retry."
                             )
                         } else {
                             format!("Recycle Bin move failed: {err_str}")
@@ -797,6 +1612,45 @@ pub fn execute_cleanup(request: CleanupRequest) -> Result<CleanupReport, String>
                     Err(err) => {
                         failed_items.push(CleanupFailure {
                             path: item.path.clone(),
+                            error: err,
+                        });
+                    }
+                }
+            }
+            LeftoverKind::RegistryValue => {
+                let value_name = item.value_name.as_deref().unwrap_or_default();
+                let display_id = format!("{} -> {}", item.path, value_name);
+                if is_blocked_registry_value(&item.path, value_name) {
+                    warn!(target = %display_id, "blocked deletion of protected registry value");
+                    blocked_items.push(display_id);
+                    continue;
+                }
+
+                let norm_container = normalize_registry_key(&item.path);
+                if backed_up_reg_keys.insert(norm_container) {
+                    match export_registry_backup(&item.path, &backup_dir, reg_export_idx) {
+                        Ok(backup_path) => {
+                            reg_export_idx += 1;
+                            backup_reg_files.push(backup_path.display().to_string());
+                        }
+                        Err(err) => {
+                            failed_items.push(CleanupFailure {
+                                path: display_id,
+                                error: format!("Backup failed; value preserved ({err})"),
+                            });
+                            continue;
+                        }
+                    }
+                }
+
+                match delete_registry_value(&item.path, value_name) {
+                    Ok(()) => {
+                        info!(target = %display_id, "removed backed-up leftover registry value");
+                        deleted_registry_keys.push(display_id);
+                    }
+                    Err(err) => {
+                        failed_items.push(CleanupFailure {
+                            path: display_id,
                             error: err,
                         });
                     }

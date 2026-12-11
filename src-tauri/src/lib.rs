@@ -30,6 +30,24 @@ fn init_tracing() {
         .try_init();
 }
 
+/// Checks whether this process was spawned as a short-lived elevated UAC cleanup helper
+/// (`kestrel.exe --elevated-cleanup <request.json> <output.json>`). When matched, executes the
+/// 3-layer safe cleanup immediately without booting Tauri, WebView2, or the single-instance lock.
+pub fn try_run_cli_worker() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some((req_path, out_path)) = uninstaller::safety::parse_elevated_cleanup_args(&args) {
+        return Some(uninstaller::run_elevated_worker_job(&req_path, &out_path));
+    }
+    if let Some((app_name, out_path)) =
+        uninstaller::safety::parse_elevated_restore_point_args(&args)
+    {
+        return Some(uninstaller::run_elevated_restore_point_job(
+            &app_name, &out_path,
+        ));
+    }
+    None
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
@@ -118,6 +136,11 @@ pub fn run() {
             commands::list_installed_apps,
             commands::check_running_processes,
             commands::close_running_processes,
+            commands::create_pre_uninstall_restore_point,
+            commands::list_pending_uninstall_sessions,
+            commands::save_pending_uninstall_session,
+            commands::clear_pending_uninstall_session,
+            commands::open_app_install_folder,
             commands::run_native_uninstaller,
             commands::scan_app_leftovers,
             commands::execute_leftover_cleanup,
@@ -131,6 +154,14 @@ pub fn run() {
             let handle = app.handle();
             island::initialize_island(handle, initial_auto_hide)?;
             tray::setup_tray(handle)?;
+            let pending_uninstalls = uninstaller::sessions::list_pending_sessions();
+            if let Some(first_pending) = pending_uninstalls.first() {
+                tray::sync_pending_uninstall_item(handle, Some(first_pending));
+                info!(
+                    app = %first_pending.app.display_name,
+                    "detected interrupted uninstall session across restart/reboot"
+                );
+            }
             island::spawn_fullscreen_watcher(handle.clone());
             island::spawn_cursor_interaction_watcher(handle.clone());
             media::spawn_media_watcher(handle.clone());
