@@ -185,6 +185,7 @@ pub fn initialize_island(app: &AppHandle, auto_hide_when_idle: bool) -> Result<(
     state.set_auto_hide_when_idle(auto_hide_when_idle);
 
     platform::configure_island_window(&window)?;
+    crate::island_drop::install_island_drop_target(app, &window);
     window
         .set_size(Size::Logical(LogicalSize::new(
             COLLAPSED_WINDOW_WIDTH,

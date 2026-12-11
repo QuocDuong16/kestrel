@@ -1314,6 +1314,24 @@ export async function onWindowDragDrop(
   });
 }
 
+export type UnifiedDropEvent =
+  | { type: "enter"; hint: "files" | "url" | "image" | "text" | string }
+  | { type: "leave" }
+  | { type: "dropFiles"; paths: string[] }
+  | { type: "dropUrl"; url: string; isImage: boolean }
+  | { type: "dropText"; text: string };
+
+export async function onIslandUnifiedDrop(
+  handler: (event: UnifiedDropEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<UnifiedDropEvent>("island:unified-drop", (event) => {
+    handler(event.payload);
+  });
+}
+
 export type ClipboardEntryKind = "text" | "image";
 
 export interface ClipboardEntry {

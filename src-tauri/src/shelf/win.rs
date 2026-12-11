@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::mem::{ManuallyDrop, size_of};
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::WebviewWindow;
 use tracing::{debug, warn};
@@ -198,6 +199,27 @@ impl IDataObject_Impl for KestrelFileDataObject_Impl {
     }
 }
 
+static INTERNAL_SHELF_DRAG: AtomicBool = AtomicBool::new(false);
+
+pub fn is_internal_shelf_drag() -> bool {
+    INTERNAL_SHELF_DRAG.load(Ordering::Relaxed)
+}
+
+struct InternalDragGuard;
+
+impl InternalDragGuard {
+    fn enter() -> Self {
+        INTERNAL_SHELF_DRAG.store(true, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for InternalDragGuard {
+    fn drop(&mut self) {
+        INTERNAL_SHELF_DRAG.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Initiates a native Windows OLE `CF_HDROP` drag-out operation on the main UI STA thread so
 /// users can drop shelf files directly into Zalo, Discord, Gmail, Chrome, or File Explorer.
 pub fn start_native_file_drag(window: &WebviewWindow, paths: &[PathBuf]) -> Result<(), String> {
@@ -208,6 +230,7 @@ pub fn start_native_file_drag(window: &WebviewWindow, paths: &[PathBuf]) -> Resu
 
     window
         .run_on_main_thread(move || {
+            let _drag_guard = InternalDragGuard::enter();
             // SAFETY: OLE is reference-counted per STA thread; we match every `Ok` with `OleUninitialize`.
             let ole_init_ok = unsafe { OleInitialize(None) }.is_ok();
             let data_obj: IDataObject = KestrelFileDataObject { paths: existing }.into();

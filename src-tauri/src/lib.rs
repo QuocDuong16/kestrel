@@ -4,6 +4,7 @@ mod commands;
 mod dashboard;
 mod download;
 mod island;
+mod island_drop;
 mod media;
 mod platform;
 mod settings;

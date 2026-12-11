@@ -14,6 +14,8 @@ use tauri::WebviewWindow;
 pub use convert::run_convert_action;
 pub use store::ShelfStore;
 pub use types::{ConvertAction, ShelfItem, ShelfItemKind};
+#[cfg(target_os = "windows")]
+pub use win::is_internal_shelf_drag;
 
 pub fn start_native_file_drag(window: &WebviewWindow, paths: &[PathBuf]) -> Result<(), String> {
     #[cfg(target_os = "windows")]

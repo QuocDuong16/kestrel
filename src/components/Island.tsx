@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { ImageDown, Link2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -38,6 +39,7 @@ import {
   onIslandInterceptQueue,
   onIslandOpenClipboard,
   onIslandToggleExpand,
+  onIslandUnifiedDrop,
   onMediaStatus,
   onShelfConvertProgress,
   onSmartBoostTriggered,
@@ -116,6 +118,24 @@ function extractDroppedHttpUrl(raw: string): string | null {
   return null;
 }
 
+function extractDroppedHtmlUrl(html: string): string | null {
+  if (!html) return null;
+  const decode = (v: string) =>
+    v
+      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+  const imgMatch = html.match(/<img\b[^>]*\bsrc=["'](https?:\/\/[^"']+)["']/i);
+  if (imgMatch?.[1]) {
+    return decode(imgMatch[1]);
+  }
+  const anchorMatch = html.match(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["']/i);
+  if (anchorMatch?.[1]) {
+    return decode(anchorMatch[1]);
+  }
+  return null;
+}
+
 export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
@@ -124,6 +144,7 @@ export function Island() {
     "main",
   );
   const [dragActive, setDragActive] = useState(false);
+  const [dragHint, setDragHint] = useState<"url" | "image" | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [glance, setGlance] = useState<SystemGlance | null>(null);
@@ -171,11 +192,14 @@ export function Island() {
     hasShelfItems;
 
   const isEffectiveExpanded =
-    expanded || activeIntercept !== null || fileDragActive;
+    expanded || activeIntercept !== null || fileDragActive || dragActive;
   const showingShelfView =
-    !activeIntercept && (islandTab === "shelf" || fileDragActive);
+    !activeIntercept && !dragActive && (islandTab === "shelf" || fileDragActive);
   const showingClipboardView =
-    !activeIntercept && !fileDragActive && islandTab === "clipboard";
+    !activeIntercept &&
+    !dragActive &&
+    !fileDragActive &&
+    islandTab === "clipboard";
   const showingTallDrawer = showingShelfView || showingClipboardView;
 
   const visualMode: IslandMode = isEffectiveExpanded
@@ -233,7 +257,7 @@ export function Island() {
   ]);
 
   const scheduleCollapse = useCallback(() => {
-    if (pinned || activeIntercept !== null || fileDragActive) {
+    if (pinned || activeIntercept !== null || fileDragActive || dragActive) {
       return;
     }
     clearCloseTimer();
@@ -241,7 +265,7 @@ export function Island() {
       setExpanded(false);
       closeTimerRef.current = null;
     }, HOVER_CLOSE_DELAY_MS);
-  }, [activeIntercept, clearCloseTimer, fileDragActive, pinned]);
+  }, [activeIntercept, clearCloseTimer, dragActive, fileDragActive, pinned]);
 
   const handleTogglePin = useCallback(() => {
     clearCloseTimer();
@@ -720,6 +744,7 @@ export function Island() {
     let unlistenIntercept: (() => void) | null = null;
     let unlistenConvert: (() => void) | null = null;
     let unlistenDragDrop: (() => void) | null = null;
+    let unlistenUnifiedDrop: (() => void) | null = null;
     let unlistenSmartBoost: (() => void) | null = null;
 
     void onDownloadsProgress((snap) => {
@@ -824,6 +849,68 @@ export function Island() {
       unlistenDragDrop = fn;
     });
 
+    void onIslandUnifiedDrop((event) => {
+      if (!active) return;
+      if (event.type === "enter") {
+        clearCloseTimer();
+        if (event.hint === "files" || event.hint === "text") {
+          setDragActive(false);
+          setDragHint(null);
+          setFileDragActive(true);
+          setIslandTab("shelf");
+          void setIslandMode("shelf");
+        } else {
+          setFileDragActive(false);
+          setDragHint(event.hint === "image" ? "image" : "url");
+          setDragActive(true);
+          void setIslandMode("expanded");
+        }
+      } else if (event.type === "leave") {
+        setFileDragActive(false);
+        setDragActive(false);
+        setDragHint(null);
+      } else if (event.type === "dropFiles") {
+        setFileDragActive(false);
+        setDragActive(false);
+        setDragHint(null);
+        if (event.paths.length > 0) {
+          clearCloseTimer();
+          void addShelfPaths(event.paths).then((items) => {
+            if (!active) return;
+            setShelfItems(items);
+            setIslandTab("shelf");
+            void setIslandMode("shelf");
+            setExpanded(true);
+            setPinned(true);
+          });
+        }
+      } else if (event.type === "dropUrl") {
+        setFileDragActive(false);
+        setDragActive(false);
+        setDragHint(null);
+        clearCloseTimer();
+        void enqueueDroppedOrPastedUrl(event.url);
+      } else if (event.type === "dropText") {
+        setFileDragActive(false);
+        setDragActive(false);
+        setDragHint(null);
+        const trimmed = event.text.trim();
+        if (trimmed.length > 0) {
+          clearCloseTimer();
+          void addShelfText(trimmed).then((items) => {
+            if (!active) return;
+            setShelfItems(items);
+            setIslandTab("shelf");
+            void setIslandMode("shelf");
+            setExpanded(true);
+            setPinned(true);
+          });
+        }
+      }
+    }).then((fn) => {
+      unlistenUnifiedDrop = fn;
+    });
+
     void onSmartBoostTriggered((evt) => {
       if (!active) return;
       const parts: string[] = [];
@@ -858,9 +945,16 @@ export function Island() {
       if (unlistenIntercept) unlistenIntercept();
       if (unlistenConvert) unlistenConvert();
       if (unlistenDragDrop) unlistenDragDrop();
+      if (unlistenUnifiedDrop) unlistenUnifiedDrop();
       if (unlistenSmartBoost) unlistenSmartBoost();
     };
-  }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer, showToast]);
+  }, [
+    applyDownloadsSnapshot,
+    applyIncomingMedia,
+    clearCloseTimer,
+    enqueueDroppedOrPastedUrl,
+    showToast,
+  ]);
 
   // Poll System Glance (CPU / RAM / Net) ONLY while expanded so collapsed idle uses 0% CPU.
   useEffect(() => {
@@ -988,29 +1082,50 @@ export function Island() {
     isEffectiveExpanded,
   ]);
 
-  const handleDragOver = useCallback((event: DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDragActive(true);
-  }, []);
+  const handleDragOver = useCallback(
+    (event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      clearCloseTimer();
+      setDragActive(true);
+      void setIslandMode("expanded");
+    },
+    [clearCloseTimer],
+  );
 
   const handleDragLeave = useCallback(() => {
     setDragActive(false);
+    setDragHint(null);
   }, []);
 
   const handleDrop = useCallback(
     (event: DragEvent<HTMLElement>) => {
       event.preventDefault();
       setDragActive(false);
+      setDragHint(null);
+      const htmlData = event.dataTransfer.getData("text/html");
+      const htmlUrl = extractDroppedHtmlUrl(htmlData);
       const uriData =
         event.dataTransfer.getData("text/uri-list") ||
         event.dataTransfer.getData("text/plain");
-      const url = extractDroppedHttpUrl(uriData);
+      const url = extractDroppedHttpUrl(uriData) ?? htmlUrl;
       if (url) {
         void enqueueDroppedOrPastedUrl(url);
+        return;
+      }
+      const plainText = event.dataTransfer.getData("text/plain").trim();
+      if (plainText.length > 0) {
+        clearCloseTimer();
+        void addShelfText(plainText).then((items) => {
+          setShelfItems(items);
+          setIslandTab("shelf");
+          void setIslandMode("shelf");
+          setExpanded(true);
+          setPinned(true);
+        });
       }
     },
-    [enqueueDroppedOrPastedUrl],
+    [clearCloseTimer, enqueueDroppedOrPastedUrl],
   );
 
   const targetWidth =
@@ -1143,6 +1258,29 @@ export function Island() {
                     void handleConfirmIntercept();
                   }}
                 />
+              ) : dragActive ? (
+                <div
+                  data-testid="island-url-drop-zone"
+                  className="flex h-full w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[#8DB9F0]/60 bg-[#8DB9F0]/[0.08] px-4 text-center"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#8DB9F0]/40 bg-[#8DB9F0]/18 text-[#8DB9F0]">
+                    {dragHint === "image" ? (
+                      <ImageDown className="h-5 w-5" />
+                    ) : (
+                      <Link2 className="h-5 w-5" />
+                    )}
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-[13px] font-semibold text-[#E9E8F8]">
+                      {dragHint === "image"
+                        ? "Drop image to download"
+                        : "Drop link to download"}
+                    </div>
+                    <div className="text-[11px] text-[#A8AACB]">
+                      Release to open Quick Download options right here
+                    </div>
+                  </div>
+                </div>
               ) : showingClipboardView ? (
                 <IslandClipboardView
                   entries={clipboardEntries}

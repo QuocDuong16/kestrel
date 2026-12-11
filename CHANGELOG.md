@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - **Graceful Two-Phase `"Close & Clean"` Shutdown (`WM_CLOSE` → Fallback `TerminateProcess`)**: Upgraded `close_and_clean_target` in `src-tauri/src/cleaner/win.rs` to first post `WM_CLOSE` to all top-level windows of the target app and wait up to 2 seconds so browsers (Chrome / Edge / Brave) save sessions cleanly (preventing *"Chrome didn't shut down correctly"* restore prompts) and editors (VS Code) flush hot-exit drafts, falling back to `TerminateProcess` only for straggler background/helper processes still holding cache locks.
 
+### Fixed
+- **Drag & Drop Browser Links, Images, and Text onto Dynamic Island on Windows**: Replaced Tauri/WebView2's `CF_HDROP`-only drop handler on the Island window with a Unified Win32 OLE `IDropTarget` (`src-tauri/src/island_drop/`) covering the Island HWND and its WebView2 child windows. Dragging a **link or image** from Chrome/Edge/Firefox no longer shows a 🚫 blocked cursor — it smoothly expands Dynamic Island into a drop zone and opens the **Quick Download Card** upon release, while dragging **selected text** parks a snippet in **File Shelf** and dragging **Explorer files/folders** continues to open File Shelf with full local paths (skipping internal File Shelf drag-out).
+
 ## [0.3.2] - 2026-12-11
 
 ### Added

@@ -518,4 +518,92 @@ describe("Island", () => {
       await screen.findByText(/Freed .* RAM · .* temp/i),
     ).toBeInTheDocument();
   });
+
+  it("handles Windows Unified OLE drops for browser images, links, and text snippets", async () => {
+    const modeSpy = vi
+      .spyOn(tauriBridge, "setIslandMode")
+      .mockResolvedValue();
+    const unifiedRef: {
+      current: ((e: tauriBridge.UnifiedDropEvent) => void) | null;
+    } = { current: null };
+    vi.spyOn(tauriBridge, "onIslandUnifiedDrop").mockImplementation(
+      async (cb) => {
+        unifiedRef.current = cb;
+        return () => {};
+      },
+    );
+    const stageSpy = vi
+      .spyOn(tauriBridge, "stageDownloadIntercept")
+      .mockResolvedValue({
+        id: "icpt-img-1",
+        url: "https://cdn.example.com/photo.png",
+        filename: "photo.png",
+        host: "cdn.example.com",
+        fileSizeBytes: null,
+        engine: "aria2",
+        saveDir: "C:\\Users\\niand\\Downloads",
+        source: "drop",
+      });
+    const addTextSpy = vi
+      .spyOn(tauriBridge, "addShelfText")
+      .mockResolvedValue([
+        {
+          id: "shelf-txt-9",
+          name: "Quick browser note",
+          path: "/tmp/kestrel/shelf/note.txt",
+          kind: "text",
+          extension: "txt",
+          sizeBytes: 18,
+          isTemp: true,
+          textPreview: "Quick browser note",
+          addedAtMs: 9000,
+        },
+      ]);
+
+    render(<Island />);
+
+    await waitFor(() => {
+      expect(unifiedRef.current).not.toBeNull();
+    });
+
+    // Hovering a dragged browser image expands the Island into the image drop zone.
+    unifiedRef.current?.({ type: "enter", hint: "image" });
+    expect(modeSpy).toHaveBeenCalledWith("expanded");
+    expect(await screen.findByTestId("island-url-drop-zone")).toHaveTextContent(
+      /Drop image to download/i,
+    );
+
+    // Releasing the image stages the Quick Download Card.
+    unifiedRef.current?.({
+      type: "dropUrl",
+      url: "https://cdn.example.com/photo.png",
+      isImage: true,
+    });
+    await waitFor(() => {
+      expect(stageSpy).toHaveBeenCalledWith({
+        url: "https://cdn.example.com/photo.png",
+        source: "drop",
+      });
+    });
+    expect(await screen.findByTestId("island-intercept-card")).toHaveTextContent(
+      "photo.png",
+    );
+
+    // Dismiss intercept so we can test dropping selected browser text onto the Shelf.
+    vi.spyOn(tauriBridge, "dismissInterceptDownload").mockResolvedValue();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("island-intercept-card"),
+      ).not.toBeInTheDocument();
+    });
+
+    unifiedRef.current?.({ type: "dropText", text: "Quick browser note" });
+    await waitFor(() => {
+      expect(addTextSpy).toHaveBeenCalledWith("Quick browser note");
+    });
+    expect(await screen.findByTestId("island-shelf-view")).toHaveTextContent(
+      "Quick browser note",
+    );
+  });
 });
