@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-11
+
+### Added
+- **Live Per-Target Deep Cleanup Progress**: Streams `cleaner:progress` events from Rust during Deep Cleanup so Dashboard displays a live progress bar, current target (`Cleaning Google Chrome Cache (3/8)...` or `Elevating: Windows System Junk`), real-time freed bytes / deleted files counters, and per-row status pills (**Cleaning...**, **Cleaned**, **Queued**).
+- **Always-Available System Glance & `⚡ Boost` Strip on Dynamic Island**: Added `SystemGlanceStrip` (CPU %, RAM %, Network ↓/↑, and one-tap **⚡ Boost**) to both the expanded **Now Playing** media card and **Active Download** card so PC Boost stays accessible even while watching videos or downloading files.
+
+### Fixed
+- **Animated Audio Equalizer & Livestream Wave on Now Playing**: Fixed the 5 equalizer bars freezing flat at 100% height (`|||||`) on Windows PCs with desktop animation effects disabled (`prefers-reduced-motion: reduce`), switched to center-origin glowing harmonic bars, and added a live pulsing indicator + animated gradient shimmer track for livestreams and web videos without duration metadata.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
