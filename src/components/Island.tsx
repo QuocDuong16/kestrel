@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { useClock } from "../hooks/useClock";
+import { formatBytes } from "../lib/format";
 import {
   EMPTY_DOWNLOADS_SNAPSHOT,
   EMPTY_MEDIA_SESSION,
@@ -39,6 +40,7 @@ import {
   onIslandToggleExpand,
   onMediaStatus,
   onShelfConvertProgress,
+  onSmartBoostTriggered,
   onWindowDragDrop,
   openDashboard,
   openDownloadFolder,
@@ -49,6 +51,7 @@ import {
   removeClipboardEntry,
   removeShelfItem,
   resumeDownload,
+  runPcBoost,
   sendClipboardEntryToShelf,
   setIslandMode,
   setIslandToastActive,
@@ -143,6 +146,7 @@ export function Island() {
   const [interceptQuality, setInterceptQuality] =
     useState<DownloadQualityPreset>("best");
   const [confirmingIntercept, setConfirmingIntercept] = useState(false);
+  const [boosting, setBoosting] = useState(false);
   const [toast, setToast] = useState<IslandToast | null>(null);
 
   const closeTimerRef = useRef<number | null>(null);
@@ -419,6 +423,41 @@ export function Island() {
     }
   }, [showToast]);
 
+  const handlePcBoost = useCallback(async () => {
+    if (boosting) return;
+    setBoosting(true);
+    try {
+      const result = await runPcBoost();
+      void getSystemGlance()
+        .then((next) => setGlance(next))
+        .catch(() => {});
+      const parts: string[] = [];
+      if (result.freedRamBytes > 0) {
+        parts.push(`${formatBytes(result.freedRamBytes)} RAM`);
+      }
+      if (result.freedTempBytes > 0) {
+        parts.push(`${formatBytes(result.freedTempBytes)} temp`);
+      }
+      const summary =
+        parts.length > 0
+          ? `Freed ${parts.join(" · ")}`
+          : `Boosted ${result.trimmedProcesses} background apps`;
+      showToast({
+        kind: "success",
+        title: summary,
+      });
+      setPinned(false);
+      setExpanded(false);
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "PC Boost failed",
+      });
+    } finally {
+      setBoosting(false);
+    }
+  }, [boosting, showToast]);
+
   const handleOpenDashboard = useCallback(
     async (tab: DashboardTab) => {
       clearCloseTimer();
@@ -681,6 +720,7 @@ export function Island() {
     let unlistenIntercept: (() => void) | null = null;
     let unlistenConvert: (() => void) | null = null;
     let unlistenDragDrop: (() => void) | null = null;
+    let unlistenSmartBoost: (() => void) | null = null;
 
     void onDownloadsProgress((snap) => {
       if (active) applyDownloadsSnapshot(snap);
@@ -784,6 +824,26 @@ export function Island() {
       unlistenDragDrop = fn;
     });
 
+    void onSmartBoostTriggered((evt) => {
+      if (!active) return;
+      const parts: string[] = [];
+      if (evt.freedRamBytes > 0) {
+        parts.push(`${formatBytes(evt.freedRamBytes)} RAM`);
+      }
+      if (evt.freedTempBytes > 0) {
+        parts.push(`${formatBytes(evt.freedTempBytes)} temp`);
+      }
+      showToast({
+        kind: "success",
+        title:
+          parts.length > 0
+            ? `Smart Boost · Freed ${parts.join(" · ")}`
+            : "Smart Boost completed",
+      });
+    }).then((fn) => {
+      unlistenSmartBoost = fn;
+    });
+
     return () => {
       active = false;
       clearCloseTimer();
@@ -798,8 +858,9 @@ export function Island() {
       if (unlistenIntercept) unlistenIntercept();
       if (unlistenConvert) unlistenConvert();
       if (unlistenDragDrop) unlistenDragDrop();
+      if (unlistenSmartBoost) unlistenSmartBoost();
     };
-  }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer]);
+  }, [applyDownloadsSnapshot, applyIncomingMedia, clearCloseTimer, showToast]);
 
   // Poll System Glance (CPU / RAM / Net) ONLY while expanded so collapsed idle uses 0% CPU.
   useEffect(() => {
@@ -1088,6 +1149,10 @@ export function Island() {
                   pinned={pinned}
                   hasOtherActivity={hasLiveDownload || hasMedia}
                   glance={glance}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
                   onSwitchToMain={handleSwitchToMainTab}
                   onTogglePinIsland={handleTogglePin}
                   onSelectEntry={(entry) => {
@@ -1115,6 +1180,10 @@ export function Island() {
                   ffmpegMissing={ffmpegMissing}
                   installingFfmpeg={installingFfmpeg}
                   glance={glance}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
                   onSwitchToMain={handleSwitchToMainTab}
                   onTogglePin={handleTogglePin}
                   onDragItems={handleDragShelfItems}
@@ -1179,6 +1248,10 @@ export function Island() {
                   glance={glance}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenClipboard={handleOpenClipboardTab}
                   onTogglePin={handleTogglePin}

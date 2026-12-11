@@ -17,6 +17,8 @@ pub const DASHBOARD_PREFILL_EVENT: &str = "dashboard:prefill-download";
 pub fn normalize_dashboard_tab(tab: Option<&str>) -> &'static str {
     match tab {
         Some("uninstaller") => "uninstaller",
+        Some("cleaner") => "cleaner",
+        Some("settings") => "settings",
         _ => "downloads",
     }
 }
@@ -119,6 +121,8 @@ mod tests {
     fn normalizes_known_and_unknown_dashboard_tabs() {
         assert_eq!(normalize_dashboard_tab(Some("downloads")), "downloads");
         assert_eq!(normalize_dashboard_tab(Some("uninstaller")), "uninstaller");
+        assert_eq!(normalize_dashboard_tab(Some("cleaner")), "cleaner");
+        assert_eq!(normalize_dashboard_tab(Some("settings")), "settings");
         assert_eq!(normalize_dashboard_tab(Some("unknown")), "downloads");
         assert_eq!(normalize_dashboard_tab(None), "downloads");
     }

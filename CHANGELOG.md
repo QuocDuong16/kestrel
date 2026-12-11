@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-11
+
+### Added
+- **Zero-UAC PC Boost (Selective RAM Trim & Safe Temp Cleanup)**: Added one-tap **⚡ Boost** right inside Dynamic Island's `SystemGlanceStrip` (highlighting in Sunset Peach `#F5B69E` when RAM ≥ 85% and displaying a calm *"Freed X RAM · Y temp"* toast) and a **Boost Now** action in the Dashboard. Uses Win32 `K32EmptyWorkingSet` selectively on background user processes > 80 MB while skipping the active foreground window, active SMTC audio/video players, and core Windows/Kestrel processes, plus safe temp cleanup (`%TEMP%`, `%LocalAppData%\CrashDumps`) with a 15-minute age guard and locked-file skip.
+- **Opt-In Smart Boost (Background RAM Optimizer)**: Added **Smart Boost** in **Settings** (disabled by default, configurable `80%` / `85%` / `90%` RAM threshold, 30-minute cooldown, and automatic pause whenever fullscreen games or videos are detected).
+- **Dashboard `Cleaner` Tab (Deep Cleanup · Dev Projects · Large Files)**:
+  - **System Health Strip**: Live horizontal **Memory (RAM)** and **System Drive (`C:`)** usage bars via Win32 `GlobalMemoryStatusEx` and `GetDiskFreeSpaceExW`.
+  - **Deep Cleanup (Dry-Run Preview)**: Scans and directly reclaims space across **Safe Temp**, **App & Browser Caches** (Chrome, Edge, Brave, Discord, VS Code, Spotify, Zalo — strictly web/GPU cache subdirectories, never touching Cookies, Logins, or History), **Windows System Junk** (`C:\Windows\Temp`, `SoftwareDistribution\Download`, Delivery Optimization, WER) via a strictly static allowlisted `--elevated-cleaner` on-demand UAC helper that preserves Uninstaller's `C:\Windows` blocklist, **Global Dev Caches** (`pnpm`, `npm`, `pip`, `cargo`, `nuget`, `gradle`), and **Windows Recycle Bin**.
+  - **Dev Projects Scanner**: Lets developers pick workspace roots and filter stale `target/` (verified beside `Cargo.toml`) and `node_modules/` / `.next/` / `dist/` (verified beside `package.json`) by age (`Any` / `7+` / `14+` / `30+ days`), always moving selected folders safely to the **Recycle Bin**.
+  - **Large Files Finder**: Scans `Downloads`, `Desktop`, `Documents`, and `Videos` for files ≥ `100` / `200` / `500 MB` with **Reveal in File Explorer** and safe **Move to Recycle Bin**.
+
 ## [0.2.1] - 2026-12-11
 
 ### Changed

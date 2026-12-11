@@ -1,6 +1,7 @@
 import { FolderOpen, Loader2, Moon, Sun } from "lucide-react";
 
 import type {
+  AppSettings,
   BridgeInfo,
   FfmpegStatus,
   KestrelTheme,
@@ -12,6 +13,7 @@ interface SettingsViewProps {
   theme: KestrelTheme;
   onSelectTheme: (theme: KestrelTheme) => void;
   status: SystemStatus | null;
+  appSettings: AppSettings | null;
   bridge: BridgeInfo | null;
   ffmpeg: FfmpegStatus | null;
   updateInfo: UpdateCheckResult | null;
@@ -19,6 +21,10 @@ interface SettingsViewProps {
   installingUpdate: boolean;
   onToggleAutostart: () => Promise<void>;
   onToggleAutoHide: () => Promise<void>;
+  onUpdateSmartBoost: (
+    enabled: boolean,
+    thresholdPercent: number,
+  ) => Promise<void>;
   onPickDownloadFolder: () => Promise<void>;
   onInstallFfmpeg: () => Promise<void>;
   onCheckForUpdates: () => Promise<void>;
@@ -59,6 +65,7 @@ export function SettingsView({
   theme,
   onSelectTheme,
   status,
+  appSettings,
   bridge,
   ffmpeg,
   updateInfo,
@@ -66,10 +73,13 @@ export function SettingsView({
   installingUpdate,
   onToggleAutostart,
   onToggleAutoHide,
+  onUpdateSmartBoost,
   onPickDownloadFolder,
   onInstallFfmpeg,
   onCheckForUpdates,
 }: SettingsViewProps) {
+  const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
+  const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   return (
     <section
       aria-labelledby="settings-heading"
@@ -198,6 +208,44 @@ export function SettingsView({
           <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
             {status?.globalShortcut ?? "Alt+K"}
           </kbd>
+        </div>
+      </div>
+
+      {/* Smart Boost (Opt-in Background Optimizer) */}
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
+        <SwitchRow
+          title="Smart Boost (automatic background RAM trim)"
+          description="Automatically runs Zero-UAC PC Boost when RAM exceeds your threshold (30-minute cooldown, paused during fullscreen games & videos)."
+          checked={smartBoostEnabled}
+          onChange={() =>
+            void onUpdateSmartBoost(!smartBoostEnabled, smartBoostThreshold)
+          }
+        />
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium text-ink">
+              Smart Boost RAM threshold
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              Trigger automatic boost once physical RAM reaches this percentage.
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[80, 85, 90].map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => void onUpdateSmartBoost(smartBoostEnabled, pct)}
+                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
+                  smartBoostThreshold === pct
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {pct}%
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

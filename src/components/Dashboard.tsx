@@ -9,6 +9,7 @@ import {
   clearCompletedDownloads,
   deleteDownloadedFile,
   dismissWhatsNewNotice,
+  getAppSettings,
   getBridgeInfo,
   getCachedUpdateInfo,
   getDownloadsSnapshot,
@@ -32,8 +33,10 @@ import {
   resumeDownload,
   setAutoHideWhenIdle,
   setAutostartEnabled,
+  setSmartBoostSettings,
   takePendingDownloadPrefill,
   type AddDownloadInput,
+  type AppSettings,
   type BridgeInfo,
   type DashboardTab,
   type DownloadItem,
@@ -46,6 +49,7 @@ import {
   type WhatsNewNotice,
 } from "../lib/tauri";
 import { useTheme } from "../lib/theme";
+import { CleanerView } from "./CleanerView";
 import { DownloadOptionsModal } from "./DownloadOptionsModal";
 import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
@@ -62,6 +66,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const { theme, setTheme, toggleTheme, syncFromSettings } = useTheme();
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [bridge, setBridge] = useState<BridgeInfo | null>(null);
   const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -89,6 +94,11 @@ export function Dashboard({ initialTab }: DashboardProps) {
         if (next.platform !== "browser-preview") {
           syncFromSettings(next.theme);
         }
+      }
+    });
+    void getAppSettings().then((next) => {
+      if (mounted) {
+        setAppSettings(next);
       }
     });
     void getBridgeInfo().then((next) => {
@@ -315,6 +325,19 @@ export function Dashboard({ initialTab }: DashboardProps) {
       setActionError(err instanceof Error ? err.message : String(err));
     }
   }, [status]);
+
+  const handleUpdateSmartBoost = useCallback(
+    async (enabled: boolean, thresholdPercent: number) => {
+      setActionError(null);
+      try {
+        const updated = await setSmartBoostSettings(enabled, thresholdPercent);
+        setAppSettings(updated);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
 
   const handlePickDownloadFolder = useCallback(async () => {
     setActionError(null);
@@ -554,11 +577,14 @@ export function Dashboard({ initialTab }: DashboardProps) {
             />
           ) : activeTab === "uninstaller" ? (
             <UninstallerView />
+          ) : activeTab === "cleaner" ? (
+            <CleanerView />
           ) : (
             <SettingsView
               theme={theme}
               onSelectTheme={setTheme}
               status={status}
+              appSettings={appSettings}
               bridge={bridge}
               ffmpeg={ffmpeg}
               updateInfo={updateInfo}
@@ -566,6 +592,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
               installingUpdate={installingUpdate}
               onToggleAutostart={handleToggleAutostart}
               onToggleAutoHide={handleToggleAutoHide}
+              onUpdateSmartBoost={handleUpdateSmartBoost}
               onPickDownloadFolder={handlePickDownloadFolder}
               onInstallFfmpeg={handleInstallFfmpeg}
               onCheckForUpdates={handleCheckForUpdates}

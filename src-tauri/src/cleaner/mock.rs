@@ -1,0 +1,199 @@
+use super::rules::is_allowed_elevated_target;
+use super::types::{
+    BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanReport,
+    DeepCleanScanResult, DriveSpaceInfo,
+};
+
+pub fn get_system_drive_info() -> Option<DriveSpaceInfo> {
+    let total = 237_297_000_000u64; // ~221 GB
+    let used = 219_400_000_000u64;
+    let free = total.saturating_sub(used);
+    Some(DriveSpaceInfo {
+        drive_label: "C:".to_string(),
+        total_bytes: total,
+        free_bytes: free,
+        used_bytes: used,
+        used_percent: ((used as f64 / total as f64) * 100.0) as f32,
+    })
+}
+
+pub fn run_pc_boost(_active_media_app: Option<&str>) -> Result<BoostResult, String> {
+    let before = 14_200_000_000u64;
+    let after = 12_850_000_000u64;
+    Ok(BoostResult {
+        ram_before_bytes: before,
+        ram_after_bytes: after,
+        freed_ram_bytes: before.saturating_sub(after),
+        trimmed_processes: 7,
+        freed_temp_bytes: 342_500_000,
+        deleted_temp_files: 184,
+        skipped_locked_files: 6,
+        note: "Trimmed 7 background apps (Linux dev mock — skipped foreground & audio processes)."
+            .to_string(),
+    })
+}
+
+pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
+    let targets = vec![
+        CleanupTargetEntry {
+            id: "user-temp".to_string(),
+            category: CleanupCategory::SafeTemp,
+            title: "User Temporary Files".to_string(),
+            description: "Temporary installer & app files older than 15 minutes.".to_string(),
+            path: r"C:\Users\dev\AppData\Local\Temp".to_string(),
+            size_bytes: 418_200_000,
+            file_count: 312,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "crash-dumps".to_string(),
+            category: CleanupCategory::SafeTemp,
+            title: "Application Crash Dumps".to_string(),
+            description: "Diagnostic crash dump files from closed apps.".to_string(),
+            path: r"C:\Users\dev\AppData\Local\CrashDumps".to_string(),
+            size_bytes: 164_000_000,
+            file_count: 4,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "chrome-cache".to_string(),
+            category: CleanupCategory::AppCache,
+            title: "Google Chrome Cache".to_string(),
+            description: "Web & GPU cache only — Cookies, logins, and history are never touched."
+                .to_string(),
+            path: r"C:\Users\dev\AppData\Local\Google\Chrome\User Data\Default\Cache".to_string(),
+            size_bytes: 892_400_000,
+            file_count: 2410,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "discord-cache".to_string(),
+            category: CleanupCategory::AppCache,
+            title: "Discord Cache".to_string(),
+            description: "Cached images, avatars, and GPU cache (keeps your session).".to_string(),
+            path: r"C:\Users\dev\AppData\Roaming\discord\Cache".to_string(),
+            size_bytes: 512_800_000,
+            file_count: 1180,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "vscode-cache".to_string(),
+            category: CleanupCategory::AppCache,
+            title: "VS Code Cache".to_string(),
+            description: "Cached V8 bytecode and GPU cache (keeps extensions & settings)."
+                .to_string(),
+            path: r"C:\Users\dev\AppData\Roaming\Code\CachedData".to_string(),
+            size_bytes: 286_000_000,
+            file_count: 420,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "win-update-cache".to_string(),
+            category: CleanupCategory::WindowsSystem,
+            title: "Windows Update Download Cache".to_string(),
+            description: "Old downloaded Windows Update packages already installed (Admin)."
+                .to_string(),
+            path: r"C:\Windows\SoftwareDistribution\Download".to_string(),
+            size_bytes: 3_120_000_000,
+            file_count: 580,
+            requires_elevation: true,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "win-temp".to_string(),
+            category: CleanupCategory::WindowsSystem,
+            title: "Windows System Temp".to_string(),
+            description: "System-wide temporary files older than 15 minutes (Admin).".to_string(),
+            path: r"C:\Windows\Temp".to_string(),
+            size_bytes: 245_000_000,
+            file_count: 92,
+            requires_elevation: true,
+            recommended_checked: true,
+        },
+        CleanupTargetEntry {
+            id: "dev-pnpm".to_string(),
+            category: CleanupCategory::DevCache,
+            title: "pnpm Global Store".to_string(),
+            description: "Content-addressable package cache for pnpm.".to_string(),
+            path: r"C:\Users\dev\AppData\Local\pnpm\store".to_string(),
+            size_bytes: 4_680_000_000,
+            file_count: 9420,
+            requires_elevation: false,
+            recommended_checked: false,
+        },
+        CleanupTargetEntry {
+            id: "dev-cargo".to_string(),
+            category: CleanupCategory::DevCache,
+            title: "Cargo Registry Cache".to_string(),
+            description: "Downloaded `.crate` archives from crates.io.".to_string(),
+            path: r"C:\Users\dev\.cargo\registry\cache".to_string(),
+            size_bytes: 1_940_000_000,
+            file_count: 1450,
+            requires_elevation: false,
+            recommended_checked: false,
+        },
+        CleanupTargetEntry {
+            id: "recycle-bin".to_string(),
+            category: CleanupCategory::RecycleBin,
+            title: "Windows Recycle Bin".to_string(),
+            description: "Permanently empties items currently sitting in the Recycle Bin."
+                .to_string(),
+            path: "Recycle Bin".to_string(),
+            size_bytes: 734_000_000,
+            file_count: 19,
+            requires_elevation: false,
+            recommended_checked: true,
+        },
+    ];
+
+    let total_reclaimable_bytes = targets
+        .iter()
+        .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+
+    Ok(DeepCleanScanResult {
+        targets,
+        total_reclaimable_bytes,
+        drive_info: get_system_drive_info(),
+    })
+}
+
+pub fn execute_deep_cleanup_direct(
+    target_ids: &[String],
+    elevated_only: bool,
+) -> Result<DeepCleanReport, String> {
+    let scan = scan_deep_cleanup()?;
+    let mut report = DeepCleanReport::default();
+
+    for raw_id in target_ids {
+        let id = raw_id.trim();
+        if elevated_only && !is_allowed_elevated_target(id) {
+            report.failed_targets.push(CleanupTargetFailure {
+                target_id: id.to_string(),
+                error: "Rejected: target is not in the static Windows System Junk allowlist."
+                    .to_string(),
+            });
+            continue;
+        }
+        if let Some(entry) = scan.targets.iter().find(|t| t.id == id) {
+            report.freed_bytes = report.freed_bytes.saturating_add(entry.size_bytes);
+            report.deleted_files += entry.file_count;
+            report.cleared_targets.push(id.to_string());
+        } else {
+            report.failed_targets.push(CleanupTargetFailure {
+                target_id: id.to_string(),
+                error: "Unknown cleanup target.".to_string(),
+            });
+        }
+    }
+
+    Ok(report)
+}
+
+pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, String> {
+    execute_deep_cleanup_direct(target_ids, false)
+}

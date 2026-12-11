@@ -1,0 +1,280 @@
+import {
+  CheckCircle2,
+  FolderOpen,
+  FolderPlus,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useMemo } from "react";
+
+import { formatBytes } from "../../lib/format";
+import type { DeepCleanReport, DevProjectArtifact } from "../../lib/tauri";
+
+interface DevProjectsTabProps {
+  roots: string[];
+  minAgeDays: number;
+  artifacts: DevProjectArtifact[];
+  scanning: boolean;
+  trashing: boolean;
+  selectedPaths: Set<string>;
+  report: DeepCleanReport | null;
+  onAddRoot: () => void;
+  onRemoveRoot: (root: string) => void;
+  onChangeMinAge: (days: number) => void;
+  onScan: () => void;
+  onTogglePath: (path: string) => void;
+  onRevealPath: (path: string) => void;
+  onTrashSelected: () => void;
+}
+
+const AGE_OPTIONS = [
+  { days: 0, label: "Any age" },
+  { days: 7, label: "7+ days" },
+  { days: 14, label: "14+ days" },
+  { days: 30, label: "30+ days" },
+];
+
+function kindLabel(kind: string): string {
+  switch (kind) {
+    case "rust-target":
+      return "Rust target/";
+    case "node-modules":
+      return "node_modules/";
+    case "next-cache":
+      return ".next/";
+    case "dist-build":
+      return "dist/";
+    default:
+      return kind;
+  }
+}
+
+export function DevProjectsTab({
+  roots,
+  minAgeDays,
+  artifacts,
+  scanning,
+  trashing,
+  selectedPaths,
+  report,
+  onAddRoot,
+  onRemoveRoot,
+  onChangeMinAge,
+  onScan,
+  onTogglePath,
+  onRevealPath,
+  onTrashSelected,
+}: DevProjectsTabProps) {
+  const selectedBytes = useMemo(
+    () =>
+      artifacts
+        .filter((a) => selectedPaths.has(a.path))
+        .reduce((sum, a) => sum + a.sizeBytes, 0),
+    [artifacts, selectedPaths],
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Workspace roots + filters */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[13px] font-semibold text-ink">
+              Stale Project Build Artifacts
+            </h3>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Only scans verified{" "}
+              <code className="font-mono">target/</code> (beside{" "}
+              <code className="font-mono">Cargo.toml</code>) and{" "}
+              <code className="font-mono">node_modules/</code>,{" "}
+              <code className="font-mono">.next/</code>,{" "}
+              <code className="font-mono">dist/</code> (beside{" "}
+              <code className="font-mono">package.json</code>). Always moves to
+              Recycle Bin.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onAddRoot}
+            disabled={scanning || trashing}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+          >
+            <FolderPlus className="h-3.5 w-3.5 text-sky-text" />
+            <span>Add Workspace Folder</span>
+          </button>
+        </div>
+
+        {/* Selected root chips */}
+        {roots.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {roots.map((root) => (
+              <span
+                key={root}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-[11px] text-ink"
+              >
+                <span className="truncate">{root}</span>
+                <button
+                  type="button"
+                  onClick={() => onRemoveRoot(root)}
+                  aria-label={`Remove ${root}`}
+                  className="cursor-pointer text-ink-muted hover:text-ink"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Controls row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-ink-muted">
+              Untouched for:
+            </span>
+            {AGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.days}
+                type="button"
+                onClick={() => onChangeMinAge(opt.days)}
+                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors ${
+                  minAgeDays === opt.days
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onScan}
+              disabled={scanning || trashing || roots.length === 0}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
+              />
+              <span>{scanning ? "Scanning..." : "Scan Workspaces"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="dev-projects-trash-btn"
+              onClick={onTrashSelected}
+              disabled={scanning || trashing || selectedPaths.size === 0}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+            >
+              {trashing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              <span>
+                Move to Recycle Bin ({formatBytes(selectedBytes)})
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {report && (
+        <div className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink">
+          <div className="flex items-center gap-2 font-semibold text-status-ready">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              Moved {report.clearedTargets.length} project folder(s) (
+              {formatBytes(report.freedBytes)}) to the Recycle Bin.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Results list */}
+      {roots.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-panel py-12 text-center text-xs text-ink-muted">
+          <FolderPlus className="h-5 w-5 opacity-70" />
+          <p className="max-w-sm">
+            Pick one or more developer workspace folders (e.g.{" "}
+            <code className="font-mono">C:\Projects</code> or{" "}
+            <code className="font-mono">D:\Workspace</code>) to discover heavy
+            unused <code className="font-mono">target/</code> and{" "}
+            <code className="font-mono">node_modules/</code> directories.
+          </p>
+        </div>
+      ) : scanning ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
+          <Loader2 className="h-5 w-5 animate-spin text-sky-accent" />
+          <span>Scanning workspace manifests and measuring folders...</span>
+        </div>
+      ) : artifacts.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
+          <span>
+            No matching project artifact folders found for the current age
+            filter.
+          </span>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel">
+          <ul className="divide-y divide-border-subtle">
+            {artifacts.map((art) => {
+              const checked = selectedPaths.has(art.path);
+              return (
+                <li
+                  key={art.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover"
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={trashing}
+                      onChange={() => onTogglePath(art.path)}
+                      className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border-strong accent-sky-accent"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[12.5px] font-semibold text-ink">
+                          {art.projectName}
+                        </span>
+                        <span className="rounded bg-sky-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-sky-text">
+                          {kindLabel(art.kind)}
+                        </span>
+                        <span className="text-[11px] tabular-nums text-ink-muted">
+                          {art.ageDays === 0
+                            ? "Modified today"
+                            : `${art.ageDays}d old`}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                        {art.path}
+                      </p>
+                    </div>
+                  </label>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-ink">
+                      {formatBytes(art.sizeBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRevealPath(art.path)}
+                      title="Reveal in File Explorer"
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

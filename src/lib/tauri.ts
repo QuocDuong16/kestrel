@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-export type DashboardTab = "downloads" | "uninstaller" | "settings";
+export type DashboardTab = "downloads" | "uninstaller" | "cleaner" | "settings";
 export type KestrelTheme = "light" | "dark";
 export type IslandMode = "idle" | "active" | "expanded" | "shelf";
 export type DownloadEngine = "aria2" | "ytdlp";
@@ -31,6 +31,8 @@ export interface AppSettings {
   defaultDownloadDir: string | null;
   globalShortcut: string;
   theme: KestrelTheme;
+  smartBoostEnabled: boolean;
+  smartBoostThresholdPercent: number;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -471,6 +473,20 @@ export async function onIslandToggleExpand(
   });
 }
 
+export async function getAppSettings(): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+    };
+  }
+  return invoke<AppSettings>("get_app_settings");
+}
+
 export async function setAutoHideWhenIdle(
   enabled: boolean,
 ): Promise<AppSettings> {
@@ -480,6 +496,8 @@ export async function setAutoHideWhenIdle(
       defaultDownloadDir: null,
       globalShortcut: "Alt+K",
       theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
     };
   }
   return invoke<AppSettings>("set_auto_hide_when_idle", { enabled });
@@ -492,9 +510,31 @@ export async function setAppTheme(theme: KestrelTheme): Promise<AppSettings> {
       defaultDownloadDir: null,
       globalShortcut: "Alt+K",
       theme,
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
     };
   }
   return invoke<AppSettings>("set_app_theme", { theme });
+}
+
+export async function setSmartBoostSettings(
+  enabled: boolean,
+  thresholdPercent: number,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: enabled,
+      smartBoostThresholdPercent: Math.max(70, Math.min(95, thresholdPercent)),
+    };
+  }
+  return invoke<AppSettings>("set_smart_boost_settings", {
+    enabled,
+    thresholdPercent,
+  });
 }
 
 export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
@@ -852,7 +892,17 @@ export async function onDashboardNavigate(
     return () => {};
   }
   return listen<string>("dashboard:navigate", (event) => {
-    handler(event.payload === "uninstaller" ? "uninstaller" : "downloads");
+    const tab = event.payload;
+    if (
+      tab === "uninstaller" ||
+      tab === "cleaner" ||
+      tab === "settings" ||
+      tab === "downloads"
+    ) {
+      handler(tab);
+    } else {
+      handler("downloads");
+    }
   });
 }
 
@@ -1303,5 +1353,211 @@ export async function onIslandOpenClipboard(
   }
   return listen("island:open-clipboard", () => {
     handler();
+  });
+}
+
+// --- Cleaner & PC Boost (v0.3.0) ---
+
+export interface DriveSpaceInfo {
+  driveLabel: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+}
+
+export interface BoostResult {
+  ramBeforeBytes: number;
+  ramAfterBytes: number;
+  freedRamBytes: number;
+  trimmedProcesses: number;
+  freedTempBytes: number;
+  deletedTempFiles: number;
+  skippedLockedFiles: number;
+  note: string;
+}
+
+export type CleanupCategory =
+  | "safeTemp"
+  | "appCache"
+  | "windowsSystem"
+  | "devCache"
+  | "recycleBin";
+
+export interface CleanupTargetEntry {
+  id: string;
+  category: CleanupCategory;
+  title: string;
+  description: string;
+  path: string;
+  sizeBytes: number;
+  fileCount: number;
+  requiresElevation: boolean;
+  recommendedChecked: boolean;
+}
+
+export interface DeepCleanScanResult {
+  targets: CleanupTargetEntry[];
+  totalReclaimableBytes: number;
+  driveInfo: DriveSpaceInfo | null;
+}
+
+export interface CleanupTargetFailure {
+  targetId: string;
+  error: string;
+}
+
+export interface DeepCleanReport {
+  freedBytes: number;
+  deletedFiles: number;
+  skippedFiles: number;
+  clearedTargets: string[];
+  failedTargets: CleanupTargetFailure[];
+}
+
+export interface DevProjectArtifact {
+  id: string;
+  projectName: string;
+  kind: string;
+  path: string;
+  sizeBytes: number;
+  lastModifiedMs: number;
+  ageDays: number;
+}
+
+export interface LargeFileItem {
+  id: string;
+  name: string;
+  path: string;
+  folderLabel: string;
+  extension: string;
+  sizeBytes: number;
+  modifiedAtMs: number | null;
+}
+
+export interface SmartBoostEvent {
+  ramPercentBefore: number;
+  freedRamBytes: number;
+  freedTempBytes: number;
+}
+
+export async function runPcBoost(): Promise<BoostResult> {
+  if (!isTauriRuntime()) {
+    return {
+      ramBeforeBytes: 14_200_000_000,
+      ramAfterBytes: 12_850_000_000,
+      freedRamBytes: 1_350_000_000,
+      trimmedProcesses: 7,
+      freedTempBytes: 342_500_000,
+      deletedTempFiles: 184,
+      skippedLockedFiles: 6,
+      note: "Trimmed 7 background apps (preview).",
+    };
+  }
+  return invoke<BoostResult>("run_pc_boost");
+}
+
+export async function getSystemDriveInfo(): Promise<DriveSpaceInfo | null> {
+  if (!isTauriRuntime()) {
+    return {
+      driveLabel: "C:",
+      totalBytes: 237_297_000_000,
+      freeBytes: 17_897_000_000,
+      usedBytes: 219_400_000_000,
+      usedPercent: 92.5,
+    };
+  }
+  try {
+    return await invoke<DriveSpaceInfo | null>("get_system_drive_info");
+  } catch {
+    return null;
+  }
+}
+
+export async function scanDeepCleanup(): Promise<DeepCleanScanResult> {
+  if (!isTauriRuntime()) {
+    return {
+      targets: [],
+      totalReclaimableBytes: 0,
+      driveInfo: null,
+    };
+  }
+  return invoke<DeepCleanScanResult>("scan_deep_cleanup");
+}
+
+export async function executeDeepCleanup(
+  targetIds: string[],
+): Promise<DeepCleanReport> {
+  if (!isTauriRuntime()) {
+    return {
+      freedBytes: 0,
+      deletedFiles: 0,
+      skippedFiles: 0,
+      clearedTargets: targetIds,
+      failedTargets: [],
+    };
+  }
+  return invoke<DeepCleanReport>("execute_deep_cleanup", { targetIds });
+}
+
+export async function scanDevProjects(
+  roots: string[],
+  minAgeDays: number,
+): Promise<DevProjectArtifact[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<DevProjectArtifact[]>("scan_dev_projects", {
+    roots,
+    minAgeDays,
+  });
+}
+
+export async function scanLargeFiles(
+  minSizeMb: number,
+): Promise<LargeFileItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<LargeFileItem[]>("scan_large_files", { minSizeMb });
+}
+
+export async function trashCleanerPaths(
+  paths: string[],
+): Promise<DeepCleanReport> {
+  if (!isTauriRuntime()) {
+    return {
+      freedBytes: 0,
+      deletedFiles: paths.length,
+      skippedFiles: 0,
+      clearedTargets: paths,
+      failedTargets: [],
+    };
+  }
+  return invoke<DeepCleanReport>("trash_cleaner_paths", { paths });
+}
+
+export async function revealCleanerPath(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("reveal_cleaner_path", { path });
+}
+
+export async function pickWorkspaceFolder(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("pick_workspace_folder");
+}
+
+export async function onSmartBoostTriggered(
+  handler: (event: SmartBoostEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<SmartBoostEvent>("cleaner:smart-boost", (event) => {
+    handler(event.payload);
   });
 }

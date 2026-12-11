@@ -371,6 +371,8 @@ describe("Dashboard", () => {
         defaultDownloadDir: null,
         globalShortcut: "Alt+K",
         theme: "dark",
+        smartBoostEnabled: false,
+        smartBoostThresholdPercent: 85,
       });
 
     render(<Dashboard initialTab="downloads" />);

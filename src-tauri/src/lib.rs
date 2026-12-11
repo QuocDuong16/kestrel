@@ -1,3 +1,4 @@
+mod cleaner;
 mod clipboard;
 mod commands;
 mod dashboard;
@@ -49,6 +50,9 @@ pub fn try_run_cli_worker() -> Option<i32> {
         return Some(uninstaller::run_elevated_restore_point_job(
             &app_name, &out_path,
         ));
+    }
+    if let Some((req_path, out_path)) = cleaner::rules::parse_elevated_cleaner_args(&args) {
+        return Some(cleaner::run_elevated_cleaner_job(&req_path, &out_path));
     }
     None
 }
@@ -182,6 +186,16 @@ pub fn run() {
             commands::remove_clipboard_entry,
             commands::clear_clipboard_history,
             commands::send_clipboard_entry_to_shelf,
+            commands::run_pc_boost,
+            commands::get_system_drive_info,
+            commands::scan_deep_cleanup,
+            commands::execute_deep_cleanup,
+            commands::scan_dev_projects,
+            commands::scan_large_files,
+            commands::trash_cleaner_paths,
+            commands::reveal_cleaner_path,
+            commands::pick_workspace_folder,
+            commands::set_smart_boost_settings,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -199,6 +213,7 @@ pub fn run() {
             island::spawn_cursor_interaction_watcher(handle.clone());
             media::spawn_media_watcher(handle.clone());
             clipboard::spawn_clipboard_watcher(handle.clone(), clipboard_for_setup.clone());
+            cleaner::smart_boost::spawn_smart_boost_watcher(handle.clone());
 
             if let Err(err) = handle.global_shortcut().register(shortcut_combo.as_str()) {
                 warn!(

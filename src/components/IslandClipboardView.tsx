@@ -18,6 +18,8 @@ interface IslandClipboardViewProps {
   pinned: boolean;
   hasOtherActivity: boolean;
   glance: SystemGlance | null;
+  boosting: boolean;
+  onBoost: () => void;
   onSwitchToMain: () => void;
   onTogglePinIsland: () => void;
   onSelectEntry: (entry: ClipboardEntry) => void;
@@ -32,6 +34,8 @@ export function IslandClipboardView({
   pinned,
   hasOtherActivity,
   glance,
+  boosting,
+  onBoost,
   onSwitchToMain,
   onTogglePinIsland,
   onSelectEntry,
@@ -283,7 +287,7 @@ export function IslandClipboardView({
         )}
       </div>
 
-      <SystemGlanceStrip glance={glance} />
+      <SystemGlanceStrip glance={glance} boosting={boosting} onBoost={onBoost} />
     </div>
   );
 }

@@ -1,0 +1,603 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  FolderCode,
+  HardDrive,
+  Loader2,
+  MemoryStick,
+  Sparkles,
+  Zap,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+
+import { formatBytes } from "../lib/format";
+import {
+  executeDeepCleanup,
+  getSystemDriveInfo,
+  getSystemGlance,
+  pickWorkspaceFolder,
+  revealCleanerPath,
+  runPcBoost,
+  scanDeepCleanup,
+  scanDevProjects,
+  scanLargeFiles,
+  trashCleanerPaths,
+  type BoostResult,
+  type DeepCleanReport,
+  type DeepCleanScanResult,
+  type DevProjectArtifact,
+  type DriveSpaceInfo,
+  type LargeFileItem,
+  type SystemGlance,
+} from "../lib/tauri";
+import { DeepCleanupTab } from "./cleaner/DeepCleanupTab";
+import { DevProjectsTab } from "./cleaner/DevProjectsTab";
+import { LargeFilesTab } from "./cleaner/LargeFilesTab";
+
+type CleanerSubTab = "deep" | "dev" | "large";
+
+const DEV_ROOTS_STORAGE_KEY = "kestrel:cleaner-dev-roots";
+
+function loadSavedDevRoots(): string[] {
+  try {
+    const raw = window.localStorage.getItem(DEV_ROOTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return [];
+}
+
+function saveDevRoots(roots: string[]) {
+  try {
+    window.localStorage.setItem(DEV_ROOTS_STORAGE_KEY, JSON.stringify(roots));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function CleanerView() {
+  const [subTab, setSubTab] = useState<CleanerSubTab>("deep");
+  const [glance, setGlance] = useState<SystemGlance | null>(null);
+  const [driveInfo, setDriveInfo] = useState<DriveSpaceInfo | null>(null);
+  const [boosting, setBoosting] = useState(false);
+  const [boostResult, setBoostResult] = useState<BoostResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Deep Cleanup state
+  const [deepScan, setDeepScan] = useState<DeepCleanScanResult | null>(null);
+  const [deepScanning, setDeepScanning] = useState(true);
+  const [deepCleaning, setDeepCleaning] = useState(false);
+  const [deepSelectedIds, setDeepSelectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [deepReport, setDeepReport] = useState<DeepCleanReport | null>(null);
+
+  // Dev Projects state
+  const [devRoots, setDevRoots] = useState<string[]>(() => loadSavedDevRoots());
+  const [devMinAge, setDevMinAge] = useState<number>(14);
+  const [devArtifacts, setDevArtifacts] = useState<DevProjectArtifact[]>([]);
+  const [devScanning, setDevScanning] = useState(false);
+  const [devTrashing, setDevTrashing] = useState(false);
+  const [devSelectedPaths, setDevSelectedPaths] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [devReport, setDevReport] = useState<DeepCleanReport | null>(null);
+
+  // Large Files state
+  const [largeMinMb, setLargeMinMb] = useState<number>(200);
+  const [largeFiles, setLargeFiles] = useState<LargeFileItem[]>([]);
+  const [largeScanning, setLargeScanning] = useState(false);
+  const [largeTrashing, setLargeTrashing] = useState(false);
+  const [largeSelectedPaths, setLargeSelectedPaths] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [largeReport, setLargeReport] = useState<DeepCleanReport | null>(null);
+  const [largeScannedOnce, setLargeScannedOnce] = useState(false);
+
+  const refreshHealth = useCallback(async () => {
+    const [nextGlance, nextDrive] = await Promise.all([
+      getSystemGlance().catch(() => null),
+      getSystemDriveInfo().catch(() => null),
+    ]);
+    if (nextGlance) setGlance(nextGlance);
+    if (nextDrive) setDriveInfo(nextDrive);
+  }, []);
+
+  const runDeepScan = useCallback(async () => {
+    setDeepScanning(true);
+    setErrorMsg(null);
+    try {
+      const result = await scanDeepCleanup();
+      setDeepScan(result);
+      if (result.driveInfo) {
+        setDriveInfo(result.driveInfo);
+      }
+      setDeepSelectedIds(
+        new Set(
+          result.targets
+            .filter((t) => t.recommendedChecked)
+            .map((t) => t.id),
+        ),
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeepScanning(false);
+    }
+  }, []);
+
+  // Initial load: health bars + dry-run deep cleanup scan.
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      getSystemGlance().catch(() => null),
+      getSystemDriveInfo().catch(() => null),
+    ]).then(([g, d]) => {
+      if (!active) return;
+      if (g) setGlance(g);
+      if (d) setDriveInfo(d);
+    });
+
+    void scanDeepCleanup()
+      .then((result) => {
+        if (!active) return;
+        setDeepScan(result);
+        if (result.driveInfo) {
+          setDriveInfo(result.driveInfo);
+        }
+        setDeepSelectedIds(
+          new Set(
+            result.targets
+              .filter((t) => t.recommendedChecked)
+              .map((t) => t.id),
+          ),
+        );
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (active) setDeepScanning(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleBoostNow = useCallback(async () => {
+    setBoosting(true);
+    setErrorMsg(null);
+    try {
+      const result = await runPcBoost();
+      setBoostResult(result);
+      await refreshHealth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBoosting(false);
+    }
+  }, [refreshHealth]);
+
+  const handleExecuteDeepClean = useCallback(async () => {
+    const ids = Array.from(deepSelectedIds);
+    if (ids.length === 0) return;
+    setDeepCleaning(true);
+    setErrorMsg(null);
+    try {
+      const report = await executeDeepCleanup(ids);
+      setDeepReport(report);
+      await runDeepScan();
+      await refreshHealth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeepCleaning(false);
+    }
+  }, [deepSelectedIds, refreshHealth, runDeepScan]);
+
+  const runDevScan = useCallback(
+    async (rootsOverride?: string[], ageOverride?: number) => {
+      const targetRoots = rootsOverride ?? devRoots;
+      const targetAge = ageOverride ?? devMinAge;
+      if (targetRoots.length === 0) {
+        setDevArtifacts([]);
+        return;
+      }
+      setDevScanning(true);
+      setErrorMsg(null);
+      try {
+        const items = await scanDevProjects(targetRoots, targetAge);
+        setDevArtifacts(items);
+        setDevSelectedPaths(new Set());
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDevScanning(false);
+      }
+    },
+    [devMinAge, devRoots],
+  );
+
+  const handleAddDevRoot = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const folder = await pickWorkspaceFolder();
+      if (!folder) return;
+      const next = devRoots.includes(folder) ? devRoots : [...devRoots, folder];
+      setDevRoots(next);
+      saveDevRoots(next);
+      await runDevScan(next, devMinAge);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [devMinAge, devRoots, runDevScan]);
+
+  const handleRemoveDevRoot = useCallback(
+    (root: string) => {
+      const next = devRoots.filter((r) => r !== root);
+      setDevRoots(next);
+      saveDevRoots(next);
+      void runDevScan(next, devMinAge);
+    },
+    [devMinAge, devRoots, runDevScan],
+  );
+
+  const handleTrashDevProjects = useCallback(async () => {
+    const paths = Array.from(devSelectedPaths);
+    if (paths.length === 0) return;
+    setDevTrashing(true);
+    setErrorMsg(null);
+    try {
+      const report = await trashCleanerPaths(paths);
+      setDevReport(report);
+      setDevSelectedPaths(new Set());
+      await runDevScan();
+      await refreshHealth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDevTrashing(false);
+    }
+  }, [devSelectedPaths, refreshHealth, runDevScan]);
+
+  const runLargeScan = useCallback(
+    async (minMbOverride?: number) => {
+      const threshold = minMbOverride ?? largeMinMb;
+      setLargeScanning(true);
+      setLargeScannedOnce(true);
+      setErrorMsg(null);
+      try {
+        const items = await scanLargeFiles(threshold);
+        setLargeFiles(items);
+        setLargeSelectedPaths(new Set());
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLargeScanning(false);
+      }
+    },
+    [largeMinMb],
+  );
+
+  const handleTrashLargeFiles = useCallback(async () => {
+    const paths = Array.from(largeSelectedPaths);
+    if (paths.length === 0) return;
+    setLargeTrashing(true);
+    setErrorMsg(null);
+    try {
+      const report = await trashCleanerPaths(paths);
+      setLargeReport(report);
+      setLargeSelectedPaths(new Set());
+      await runLargeScan();
+      await refreshHealth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLargeTrashing(false);
+    }
+  }, [largeSelectedPaths, refreshHealth, runLargeScan]);
+
+  const handleRevealPath = useCallback(async (path: string) => {
+    try {
+      await revealCleanerPath(path);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handleSelectSubTab = useCallback(
+    (next: CleanerSubTab) => {
+      setSubTab(next);
+      if (next === "large" && !largeScannedOnce && !largeScanning) {
+        void runLargeScan();
+      }
+    },
+    [largeScannedOnce, largeScanning, runLargeScan],
+  );
+
+  const ramPercent = glance ? Math.round(glance.memoryPercent) : 0;
+  const ramHigh = ramPercent >= 85;
+  const drivePercent = driveInfo ? Math.round(driveInfo.usedPercent) : 0;
+  const driveHigh = drivePercent >= 85;
+
+  return (
+    <section
+      aria-labelledby="cleaner-heading"
+      className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5"
+    >
+      {/* Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
+        <div>
+          <h2
+            id="cleaner-heading"
+            className="text-base font-semibold tracking-tight text-ink"
+          >
+            PC Boost &amp; Deep Cleaner
+          </h2>
+          <p className="mt-1 text-xs text-ink-muted">
+            Trim idle background RAM without stuttering active apps, wipe safe
+            caches, and reclaim disk space from stale dev builds or large files.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          data-testid="cleaner-boost-now-btn"
+          onClick={() => void handleBoostNow()}
+          disabled={boosting}
+          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-60"
+        >
+          {boosting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Zap className="h-3.5 w-3.5" />
+          )}
+          <span>{boosting ? "Boosting..." : "Boost Now"}</span>
+        </button>
+      </header>
+
+      {/* Live Health Strip: RAM + System Drive C: horizontal bars */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-border-subtle bg-panel p-4">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <MemoryStick className="h-3.5 w-3.5 text-sky-text" />
+              <span>Memory (RAM)</span>
+            </span>
+            <span
+              className={`font-mono font-semibold tabular-nums ${
+                ramHigh ? "text-sunset-text" : "text-ink"
+              }`}
+            >
+              {glance ? `${ramPercent}%` : "—"}
+            </span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${
+                ramHigh ? "bg-sunset-accent" : "bg-sky-accent"
+              }`}
+              style={{ width: `${Math.min(100, Math.max(2, ramPercent))}%` }}
+            />
+          </div>
+          <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
+            <span>
+              {glance
+                ? `${formatBytes(glance.memoryUsedBytes)} / ${formatBytes(glance.memoryTotalBytes)}`
+                : "Measuring memory..."}
+            </span>
+            <span>Zero-UAC selective trim</span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border-subtle bg-panel p-4">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <HardDrive className="h-3.5 w-3.5 text-sky-text" />
+              <span>System Drive ({driveInfo?.driveLabel ?? "C:"})</span>
+            </span>
+            <span
+              className={`font-mono font-semibold tabular-nums ${
+                driveHigh ? "text-sunset-text" : "text-ink"
+              }`}
+            >
+              {driveInfo ? `${drivePercent}%` : "—"}
+            </span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${
+                driveHigh ? "bg-sunset-accent" : "bg-sky-accent"
+              }`}
+              style={{ width: `${Math.min(100, Math.max(2, drivePercent))}%` }}
+            />
+          </div>
+          <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
+            <span>
+              {driveInfo
+                ? `${formatBytes(driveInfo.usedBytes)} / ${formatBytes(driveInfo.totalBytes)}`
+                : "Measuring disk..."}
+            </span>
+            <span className={driveHigh ? "font-medium text-sunset-text" : ""}>
+              {driveInfo ? `${formatBytes(driveInfo.freeBytes)} free` : ""}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Boost Result Banner */}
+      {boostResult && (
+        <div
+          data-testid="cleaner-boost-banner"
+          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-semibold text-status-ready">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>
+                Freed {formatBytes(boostResult.freedRamBytes)} RAM ·{" "}
+                {formatBytes(boostResult.freedTempBytes)} temp (
+                {boostResult.deletedTempFiles} files)
+              </span>
+            </span>
+            <span className="text-[11px] text-ink-secondary">
+              {boostResult.note}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-300">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Sub-tab bar */}
+      <div
+        role="tablist"
+        aria-label="Cleaner sections"
+        className="flex items-center gap-1 border-b border-border-subtle"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "deep"}
+          onClick={() => handleSelectSubTab("deep")}
+          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+            subTab === "deep"
+              ? "border-sky-accent text-ink"
+              : "border-transparent text-ink-secondary hover:text-ink"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Deep Cleanup</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "dev"}
+          onClick={() => handleSelectSubTab("dev")}
+          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+            subTab === "dev"
+              ? "border-sky-accent text-ink"
+              : "border-transparent text-ink-secondary hover:text-ink"
+          }`}
+        >
+          <FolderCode className="h-3.5 w-3.5" />
+          <span>Dev Projects</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "large"}
+          onClick={() => handleSelectSubTab("large")}
+          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+            subTab === "large"
+              ? "border-sky-accent text-ink"
+              : "border-transparent text-ink-secondary hover:text-ink"
+          }`}
+        >
+          <HardDrive className="h-3.5 w-3.5" />
+          <span>Large Files</span>
+        </button>
+      </div>
+
+      {/* Active sub-tab content */}
+      {subTab === "deep" ? (
+        <DeepCleanupTab
+          scanResult={deepScan}
+          scanning={deepScanning}
+          cleaning={deepCleaning}
+          selectedIds={deepSelectedIds}
+          report={deepReport}
+          onRescan={() => void runDeepScan()}
+          onToggleId={(id) => {
+            setDeepSelectedIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            });
+          }}
+          onSelectRecommended={() => {
+            if (!deepScan) return;
+            setDeepSelectedIds(
+              new Set(
+                deepScan.targets
+                  .filter((t) => t.recommendedChecked)
+                  .map((t) => t.id),
+              ),
+            );
+          }}
+          onClearSelection={() => setDeepSelectedIds(new Set())}
+          onExecuteClean={() => void handleExecuteDeepClean()}
+        />
+      ) : subTab === "dev" ? (
+        <DevProjectsTab
+          roots={devRoots}
+          minAgeDays={devMinAge}
+          artifacts={devArtifacts}
+          scanning={devScanning}
+          trashing={devTrashing}
+          selectedPaths={devSelectedPaths}
+          report={devReport}
+          onAddRoot={() => void handleAddDevRoot()}
+          onRemoveRoot={handleRemoveDevRoot}
+          onChangeMinAge={(days) => {
+            setDevMinAge(days);
+            if (devRoots.length > 0) {
+              void runDevScan(devRoots, days);
+            }
+          }}
+          onScan={() => void runDevScan()}
+          onTogglePath={(path) => {
+            setDevSelectedPaths((prev) => {
+              const next = new Set(prev);
+              if (next.has(path)) next.delete(path);
+              else next.add(path);
+              return next;
+            });
+          }}
+          onRevealPath={(path) => void handleRevealPath(path)}
+          onTrashSelected={() => void handleTrashDevProjects()}
+        />
+      ) : (
+        <LargeFilesTab
+          minSizeMb={largeMinMb}
+          files={largeFiles}
+          scanning={largeScanning}
+          trashing={largeTrashing}
+          selectedPaths={largeSelectedPaths}
+          report={largeReport}
+          onChangeMinSize={(mb) => {
+            setLargeMinMb(mb);
+            void runLargeScan(mb);
+          }}
+          onScan={() => void runLargeScan()}
+          onTogglePath={(path) => {
+            setLargeSelectedPaths((prev) => {
+              const next = new Set(prev);
+              if (next.has(path)) next.delete(path);
+              else next.add(path);
+              return next;
+            });
+          }}
+          onRevealPath={(path) => void handleRevealPath(path)}
+          onTrashSelected={() => void handleTrashLargeFiles()}
+        />
+      )}
+    </section>
+  );
+}

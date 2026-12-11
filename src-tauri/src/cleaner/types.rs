@@ -1,0 +1,112 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveSpaceInfo {
+    pub drive_label: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub used_bytes: u64,
+    pub used_percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoostResult {
+    pub ram_before_bytes: u64,
+    pub ram_after_bytes: u64,
+    pub freed_ram_bytes: u64,
+    pub trimmed_processes: usize,
+    pub freed_temp_bytes: u64,
+    pub deleted_temp_files: usize,
+    pub skipped_locked_files: usize,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CleanupCategory {
+    SafeTemp,
+    AppCache,
+    WindowsSystem,
+    DevCache,
+    RecycleBin,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupTargetEntry {
+    pub id: String,
+    pub category: CleanupCategory,
+    pub title: String,
+    pub description: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub file_count: usize,
+    pub requires_elevation: bool,
+    pub recommended_checked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeepCleanScanResult {
+    pub targets: Vec<CleanupTargetEntry>,
+    pub total_reclaimable_bytes: u64,
+    pub drive_info: Option<DriveSpaceInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupTargetFailure {
+    pub target_id: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeepCleanReport {
+    pub freed_bytes: u64,
+    pub deleted_files: usize,
+    pub skipped_files: usize,
+    pub cleared_targets: Vec<String>,
+    pub failed_targets: Vec<CleanupTargetFailure>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedCleanerOutput {
+    pub report: Option<DeepCleanReport>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevProjectArtifact {
+    pub id: String,
+    pub project_name: String,
+    pub kind: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub last_modified_ms: u64,
+    pub age_days: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFileItem {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub folder_label: String,
+    pub extension: String,
+    pub size_bytes: u64,
+    pub modified_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartBoostEvent {
+    pub ram_percent_before: f32,
+    pub freed_ram_bytes: u64,
+    pub freed_temp_bytes: u64,
+}

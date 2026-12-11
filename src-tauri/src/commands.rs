@@ -3,6 +3,10 @@ use tauri::{AppHandle, Manager, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
+use crate::cleaner::{
+    BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
+    LargeFileItem,
+};
 use crate::clipboard::{ClipboardEntry, ClipboardEntryKind, ClipboardStore};
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
@@ -10,7 +14,8 @@ use crate::download::{
     current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
 };
 use crate::media::{
-    MediaSessionInfo, media_next, media_play_pause, media_previous, query_media_session,
+    MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
+    query_media_session,
 };
 use crate::settings::{AppSettings, SettingsStore, normalize_theme};
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
@@ -22,7 +27,9 @@ use crate::uninstaller::{
     RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
-use crate::{clipboard, dashboard, island, platform, shelf, telemetry, uninstaller, updater};
+use crate::{
+    cleaner, clipboard, dashboard, island, platform, shelf, telemetry, uninstaller, updater,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -742,6 +749,114 @@ pub fn send_clipboard_entry_to_shelf(
     };
     state.set_has_shelf_items(!items.is_empty());
     Ok(items)
+}
+
+#[tauri::command]
+pub async fn run_pc_boost() -> Result<BoostResult, String> {
+    tokio::task::spawn_blocking(|| {
+        let session = query_media_session();
+        let active_media =
+            if session.active && session.playback_state == MediaPlaybackState::Playing {
+                Some(session.source_app)
+            } else {
+                None
+            };
+        cleaner::run_pc_boost(active_media.as_deref())
+    })
+    .await
+    .map_err(|err| format!("PC Boost task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn get_system_drive_info() -> Option<DriveSpaceInfo> {
+    tokio::task::spawn_blocking(cleaner::get_system_drive_info)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+pub async fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
+    tokio::task::spawn_blocking(cleaner::scan_deep_cleanup)
+        .await
+        .map_err(|err| format!("Deep cleanup scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn execute_deep_cleanup(target_ids: Vec<String>) -> Result<DeepCleanReport, String> {
+    tokio::task::spawn_blocking(move || cleaner::execute_deep_cleanup(&target_ids))
+        .await
+        .map_err(|err| format!("Deep cleanup execution task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn scan_dev_projects(
+    roots: Vec<String>,
+    min_age_days: u64,
+) -> Result<Vec<DevProjectArtifact>, String> {
+    tokio::task::spawn_blocking(move || cleaner::scan_dev_projects(&roots, min_age_days))
+        .await
+        .map_err(|err| format!("Dev projects scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn scan_large_files(min_size_mb: u64) -> Result<Vec<LargeFileItem>, String> {
+    tokio::task::spawn_blocking(move || cleaner::scan_large_files(min_size_mb))
+        .await
+        .map_err(|err| format!("Large files scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn trash_cleaner_paths(paths: Vec<String>) -> Result<DeepCleanReport, String> {
+    tokio::task::spawn_blocking(move || cleaner::trash_cleaner_paths(&paths))
+        .await
+        .map_err(|err| format!("Recycle Bin move task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn reveal_cleaner_path(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Path is empty".to_string());
+    }
+    platform::open_in_file_manager(std::path::Path::new(trimmed))
+}
+
+#[tauri::command]
+pub async fn pick_workspace_folder(app: AppHandle) -> Result<Option<String>, String> {
+    let picked = tokio::task::spawn_blocking(move || {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose developer workspace folder to scan");
+        if let Some(home) = dirs::home_dir() {
+            dialog = dialog.set_directory(home);
+        }
+        dialog.blocking_pick_folder()
+    })
+    .await
+    .map_err(|err| format!("workspace folder dialog failed: {err}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_buf = file_path
+        .into_path()
+        .map_err(|err| format!("selected path is not a filesystem directory: {err}"))?;
+    Ok(Some(path_buf.display().to_string()))
+}
+
+#[tauri::command]
+pub fn set_smart_boost_settings(
+    settings: State<'_, SettingsStore>,
+    enabled: bool,
+    threshold_percent: u8,
+) -> Result<AppSettings, String> {
+    let clamped = threshold_percent.clamp(70, 95);
+    settings.update(|s| {
+        s.smart_boost_enabled = enabled;
+        s.smart_boost_threshold_percent = clamped;
+    })
 }
 
 #[cfg(test)]

@@ -1,0 +1,295 @@
+import {
+  CheckCircle2,
+  FolderSearch,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { useMemo } from "react";
+
+import { formatBytes } from "../../lib/format";
+import type {
+  CleanupCategory,
+  CleanupTargetEntry,
+  DeepCleanReport,
+  DeepCleanScanResult,
+} from "../../lib/tauri";
+
+interface DeepCleanupTabProps {
+  scanResult: DeepCleanScanResult | null;
+  scanning: boolean;
+  cleaning: boolean;
+  selectedIds: Set<string>;
+  report: DeepCleanReport | null;
+  onRescan: () => void;
+  onToggleId: (id: string) => void;
+  onSelectRecommended: () => void;
+  onClearSelection: () => void;
+  onExecuteClean: () => void;
+}
+
+const CATEGORY_META: {
+  key: CleanupCategory;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    key: "safeTemp",
+    label: "Safe Temp",
+    hint: "Skips files modified within the last 15 minutes and locked files.",
+  },
+  {
+    key: "appCache",
+    label: "App & Browser Caches",
+    hint: "Strictly web & GPU cache folders — never touches Cookies, Logins, or History.",
+  },
+  {
+    key: "windowsSystem",
+    label: "Windows System Junk (Admin)",
+    hint: "Static allowlist only — prompts native Windows UAC once when selected.",
+  },
+  {
+    key: "devCache",
+    label: "Global Dev Caches",
+    hint: "Optional package manager caches (pnpm, npm, pip, Cargo, NuGet, Gradle).",
+  },
+  {
+    key: "recycleBin",
+    label: "Recycle Bin",
+    hint: "Permanently empties items currently inside the Windows Recycle Bin.",
+  },
+];
+
+export function DeepCleanupTab({
+  scanResult,
+  scanning,
+  cleaning,
+  selectedIds,
+  report,
+  onRescan,
+  onToggleId,
+  onSelectRecommended,
+  onClearSelection,
+  onExecuteClean,
+}: DeepCleanupTabProps) {
+  const grouped = useMemo(() => {
+    const targets = scanResult?.targets ?? [];
+    return CATEGORY_META.map((meta) => {
+      const items = targets.filter((t) => t.category === meta.key);
+      const totalBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
+      return { ...meta, items, totalBytes };
+    }).filter((group) => group.items.length > 0);
+  }, [scanResult]);
+
+  const selectedTargets = useMemo(() => {
+    const targets = scanResult?.targets ?? [];
+    return targets.filter((t) => selectedIds.has(t.id));
+  }, [scanResult, selectedIds]);
+
+  const selectedBytes = useMemo(
+    () => selectedTargets.reduce((sum, t) => sum + t.sizeBytes, 0),
+    [selectedTargets],
+  );
+
+  const selectedRequiresUac = useMemo(
+    () => selectedTargets.some((t) => t.requiresElevation),
+    [selectedTargets],
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Action toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+            <span>Dry-Run Cleanup Preview</span>
+            {scanResult && (
+              <span className="rounded-md bg-recessed px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+                {formatBytes(scanResult.totalReclaimableBytes)} found
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Safe Temp &amp; recreatable caches are deleted directly to reclaim
+            drive space immediately.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onSelectRecommended}
+            disabled={scanning || cleaning || !scanResult}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-sky-text" />
+            <span>Select Safe</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            disabled={scanning || cleaning || selectedIds.size === 0}
+            className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={onRescan}
+            disabled={scanning || cleaning}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
+            />
+            <span>{scanning ? "Scanning..." : "Rescan"}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="deep-clean-execute-btn"
+            onClick={onExecuteClean}
+            disabled={scanning || cleaning || selectedIds.size === 0}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+          >
+            {cleaning ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {cleaning
+                ? "Cleaning..."
+                : `Clean Selected (${formatBytes(selectedBytes)})`}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Post-clean report */}
+      {report && (
+        <div
+          data-testid="deep-clean-report"
+          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink"
+        >
+          <div className="flex items-center gap-2 font-semibold text-status-ready">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              Reclaimed {formatBytes(report.freedBytes)} ({report.deletedFiles}{" "}
+              files deleted across {report.clearedTargets.length} targets)
+            </span>
+          </div>
+          {report.skippedFiles > 0 && (
+            <p className="mt-1 text-ink-secondary">
+              Skipped {report.skippedFiles} active or recently created (&lt; 15
+              min) files to protect running apps.
+            </p>
+          )}
+          {report.failedTargets.length > 0 && (
+            <ul className="mt-2 space-y-1 text-rose-500 dark:text-rose-300">
+              {report.failedTargets.map((f) => (
+                <li key={f.targetId}>
+                  <span className="font-medium">{f.targetId}:</span> {f.error}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* UAC notice when Windows System Junk is selected */}
+      {selectedRequiresUac && (
+        <div className="flex items-center gap-2 rounded-xl border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2.5 text-xs text-ink">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-sunset-text" />
+          <span>
+            Selected Windows System Junk targets will request one native Windows
+            Administrator (UAC) prompt using Kestrel&apos;s static allowlist.
+          </span>
+        </div>
+      )}
+
+      {/* Scanning state / Grouped list */}
+      {scanning && !scanResult ? (
+        <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
+          <Loader2 className="h-5 w-5 animate-spin text-sky-accent" />
+          <span>Measuring temporary files, app caches, and dev stores...</span>
+        </div>
+      ) : grouped.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
+          <FolderSearch className="h-5 w-5 opacity-70" />
+          <span>No reclaimable cache targets detected.</span>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3.5">
+          {grouped.map((group) => (
+            <div
+              key={group.key}
+              className="overflow-hidden rounded-xl border border-border-subtle bg-panel"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-recessed px-4 py-2.5">
+                <div>
+                  <h3 className="text-xs font-semibold text-ink">
+                    {group.label}
+                  </h3>
+                  <p className="text-[11px] text-ink-muted">{group.hint}</p>
+                </div>
+                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-ink-secondary">
+                  {formatBytes(group.totalBytes)}
+                </span>
+              </div>
+
+              <ul className="divide-y divide-border-subtle">
+                {group.items.map((item: CleanupTargetEntry) => {
+                  const checked = selectedIds.has(item.id);
+                  return (
+                    <li key={item.id}>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={cleaning}
+                            onChange={() => onToggleId(item.id)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border-strong accent-sky-accent"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[12.5px] font-medium text-ink">
+                                {item.title}
+                              </span>
+                              {item.requiresElevation && (
+                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
+                                  Admin UAC
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-ink-muted">
+                              {item.description}
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                              {item.path}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div className="text-xs font-semibold text-ink">
+                            {formatBytes(item.sizeBytes)}
+                          </div>
+                          <div className="text-[10.5px] text-ink-muted">
+                            {item.fileCount.toLocaleString()} items
+                          </div>
+                        </div>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

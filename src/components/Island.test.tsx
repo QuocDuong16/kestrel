@@ -481,4 +481,41 @@ describe("Island", () => {
       );
     });
   });
+
+  it("triggers one-tap PC Boost from SystemGlanceStrip and displays freed RAM/temp toast", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 32,
+      memoryPercent: 88,
+      memoryUsedBytes: 14_100_000_000,
+      memoryTotalBytes: 16_000_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    const boostSpy = vi.spyOn(tauriBridge, "runPcBoost").mockResolvedValue({
+      ramBeforeBytes: 14_100_000_000,
+      ramAfterBytes: 12_700_000_000,
+      freedRamBytes: 1_400_000_000,
+      trimmedProcesses: 5,
+      freedTempBytes: 310_000_000,
+      deletedTempFiles: 40,
+      skippedLockedFiles: 2,
+      note: "Trimmed 5 apps.",
+    });
+
+    render(<Island />);
+
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.click(island);
+
+    const boostBtn = await screen.findByTestId("island-boost-button");
+    fireEvent.click(boostBtn);
+
+    await waitFor(() => {
+      expect(boostSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText(/Freed .* RAM · .* temp/i),
+    ).toBeInTheDocument();
+  });
 });

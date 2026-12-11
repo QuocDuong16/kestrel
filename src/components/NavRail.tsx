@@ -1,4 +1,4 @@
-import { Download, PackageX, Settings } from "lucide-react";
+import { Download, PackageX, Settings, Zap } from "lucide-react";
 
 import type { DashboardTab } from "../lib/tauri";
 
@@ -29,6 +29,11 @@ export function NavRail({
       id: "uninstaller",
       label: "Uninstaller",
       icon: PackageX,
+    },
+    {
+      id: "cleaner",
+      label: "Cleaner",
+      icon: Zap,
     },
   ];
 

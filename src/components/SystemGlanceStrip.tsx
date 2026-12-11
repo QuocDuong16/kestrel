@@ -1,13 +1,19 @@
-import { ArrowDown, ArrowUp, Cpu, MemoryStick } from "lucide-react";
+import { ArrowDown, ArrowUp, Cpu, Loader2, MemoryStick, Zap } from "lucide-react";
 
 import { formatSpeed } from "../lib/format";
 import type { SystemGlance } from "../lib/tauri";
 
 interface SystemGlanceStripProps {
   glance: SystemGlance | null;
+  boosting?: boolean;
+  onBoost?: () => void;
 }
 
-export function SystemGlanceStrip({ glance }: SystemGlanceStripProps) {
+export function SystemGlanceStrip({
+  glance,
+  boosting = false,
+  onBoost,
+}: SystemGlanceStripProps) {
   if (!glance) {
     return null;
   }
@@ -24,7 +30,7 @@ export function SystemGlanceStrip({ glance }: SystemGlanceStripProps) {
       data-testid="system-glance-strip"
       className="flex items-center justify-between gap-2 border-t border-[#E9E8F8]/10 pt-1.5 text-[10.5px] font-medium tabular-nums text-[#A8AACB]"
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         <span
           className={`inline-flex items-center gap-1 ${
             cpuHigh ? "text-[#F5B69E]" : "text-[#C9CBE6]"
@@ -43,9 +49,34 @@ export function SystemGlanceStrip({ glance }: SystemGlanceStripProps) {
           <MemoryStick className="h-3 w-3 shrink-0 opacity-75" />
           <span>RAM {ram}%</span>
         </span>
+
+        {onBoost && (
+          <button
+            type="button"
+            data-testid="island-boost-button"
+            disabled={boosting}
+            onClick={(event) => {
+              event.stopPropagation();
+              onBoost();
+            }}
+            title="PC Boost: trim background RAM & clean safe temp files"
+            className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold transition-colors disabled:opacity-60 ${
+              ramHigh
+                ? "border-[#F5B69E]/55 bg-[#F5B69E]/20 text-[#F5B69E] hover:bg-[#F5B69E]/30"
+                : "border-[#8DB9F0]/30 bg-[#8DB9F0]/12 text-[#8DB9F0] hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/22"
+            }`}
+          >
+            {boosting ? (
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+            ) : (
+              <Zap className="h-2.5 w-2.5" />
+            )}
+            <span>{boosting ? "Boosting" : "Boost"}</span>
+          </button>
+        )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <span
           className={`inline-flex items-center gap-0.5 ${
             downActive ? "text-[#8DB9F0]" : "text-[#7C7FA4]"

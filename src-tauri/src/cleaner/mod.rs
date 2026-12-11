@@ -1,0 +1,116 @@
+#[cfg(not(target_os = "windows"))]
+mod mock;
+pub mod rules;
+pub mod scanner;
+pub mod smart_boost;
+pub mod types;
+#[cfg(target_os = "windows")]
+mod win;
+
+use std::fs;
+use std::path::Path;
+
+use types::ElevatedCleanerOutput;
+
+#[cfg(not(target_os = "windows"))]
+pub use mock::{
+    execute_deep_cleanup, execute_deep_cleanup_direct, get_system_drive_info, run_pc_boost,
+    scan_deep_cleanup,
+};
+#[cfg(target_os = "windows")]
+pub use win::{
+    execute_deep_cleanup, execute_deep_cleanup_direct, get_system_drive_info, run_pc_boost,
+    scan_deep_cleanup,
+};
+
+pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
+pub use types::{
+    BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
+    LargeFileItem,
+};
+
+/// Short-lived CLI entry point invoked by `--elevated-cleaner <request.json> <output.json>`.
+/// Strictly executes ONLY static allowlisted Windows System Junk target IDs.
+pub fn run_elevated_cleaner_job(req_path: &Path, out_path: &Path) -> i32 {
+    let outcome = fs::read_to_string(req_path)
+        .map_err(|err| format!("Failed to read elevated cleaner request: {err}"))
+        .and_then(|raw| {
+            serde_json::from_str::<Vec<String>>(&raw)
+                .map_err(|err| format!("Failed to parse elevated cleaner request: {err}"))
+        })
+        .and_then(|target_ids| execute_deep_cleanup_direct(&target_ids, true));
+
+    let payload = match outcome {
+        Ok(report) => ElevatedCleanerOutput {
+            report: Some(report),
+            error: None,
+        },
+        Err(err) => ElevatedCleanerOutput {
+            report: None,
+            error: Some(err),
+        },
+    };
+
+    if let Ok(json) = serde_json::to_string_pretty(&payload) {
+        let _ = fs::write(out_path, json);
+    }
+
+    if payload.report.is_some() { 0 } else { 1 }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use std::fs;
+
+    use uuid::Uuid;
+
+    use super::{
+        execute_deep_cleanup, get_system_drive_info, run_elevated_cleaner_job, run_pc_boost,
+        scan_deep_cleanup,
+    };
+    use crate::cleaner::types::ElevatedCleanerOutput;
+
+    #[test]
+    fn mock_boost_and_deep_cleanup_work_on_linux() {
+        let drive = get_system_drive_info().expect("drive info");
+        assert!(drive.total_bytes > 0);
+
+        let boost = run_pc_boost(Some("Spotify")).expect("pc boost");
+        assert!(boost.freed_ram_bytes > 0);
+        assert!(boost.trimmed_processes > 0);
+
+        let scan = scan_deep_cleanup().expect("scan");
+        assert!(!scan.targets.is_empty());
+        assert!(scan.total_reclaimable_bytes > 0);
+
+        let report = execute_deep_cleanup(&["user-temp".to_string(), "chrome-cache".to_string()])
+            .expect("execute cleanup");
+        assert_eq!(report.cleared_targets.len(), 2);
+        assert!(report.freed_bytes > 0);
+    }
+
+    #[test]
+    fn elevated_cleaner_job_enforces_static_allowlist() {
+        let dir = std::env::temp_dir().join(format!("kestrel-elev-clean-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create dir");
+        let req = dir.join("req.json");
+        let out = dir.join("out.json");
+
+        fs::write(
+            &req,
+            r#"["win-temp", "chrome-cache", "C:\\Windows\\System32"]"#,
+        )
+        .expect("write req");
+        let code = run_elevated_cleaner_job(&req, &out);
+        assert_eq!(code, 0);
+
+        let raw = fs::read_to_string(&out).expect("read out");
+        let parsed: ElevatedCleanerOutput = serde_json::from_str(&raw).expect("parse out");
+        let report = parsed.report.expect("report");
+        assert_eq!(report.cleared_targets, vec!["win-temp".to_string()]);
+        assert_eq!(report.failed_targets.len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

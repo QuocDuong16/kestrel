@@ -26,7 +26,11 @@ function resolveWindowRoute(): {
       : "island";
   const rawTab = injectedTab ?? params.get("tab");
   const tab: DashboardTab =
-    rawTab === "uninstaller" ? "uninstaller" : "downloads";
+    rawTab === "uninstaller" ||
+    rawTab === "cleaner" ||
+    rawTab === "settings"
+      ? rawTab
+      : "downloads";
   return { mode, tab };
 }
 

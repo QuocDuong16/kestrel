@@ -18,6 +18,8 @@ interface IslandIdleCardProps {
   glance: SystemGlance | null;
   pinned: boolean;
   shelfCount: number;
+  boosting: boolean;
+  onBoost: () => void;
   onOpenShelf: () => void;
   onOpenClipboard: () => void;
   onTogglePin: () => void;
@@ -31,6 +33,8 @@ export function IslandIdleCard({
   glance,
   pinned,
   shelfCount,
+  boosting,
+  onBoost,
   onOpenShelf,
   onOpenClipboard,
   onTogglePin,
@@ -164,7 +168,7 @@ export function IslandIdleCard({
         </button>
       </div>
 
-      <SystemGlanceStrip glance={glance} />
+      <SystemGlanceStrip glance={glance} boosting={boosting} onBoost={onBoost} />
     </>
   );
 }
