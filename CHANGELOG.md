@@ -4,6 +4,12 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.9] - 2026-12-11
+
+### Fixed
+- **Windows `aria2c` "unreachable network" (`WSAENETUNREACH`) error on dual-stack CDNs**: Added `--disable-ipv6=true`, automatic retries (`--max-tries=5`, `--retry-wait=2`), socket timeouts (`--connect-timeout=15`, `--timeout=30`), and a standard Chrome fallback `--user-agent` to `aria2c`, fixing direct downloads from Cloudflare/dual-stack hosts (such as TeamViewer, Facebook, and Google) on IPv4-only routers and VPN/WARP setups.
+- **Clean per-download `user-agent` and `referer` RPC options**: Passed browser `user-agent` and `referer` through native `aria2.addUri` options instead of raw HTTP headers so Chrome Extension values override defaults cleanly without duplicate headers.
+
 ## [0.1.8] - 2026-12-11
 
 ### Added
