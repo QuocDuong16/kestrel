@@ -4,6 +4,16 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.7] - 2026-12-11
+
+### Added
+- **IDM-Style Download Rows & Right-Click Context Menu**: Added category-coded file-type badges (`ZIP`, `EXE`, `WEBM`, `MP4`, `MP3`, `PDF`, `ISO`, etc.), recorded completion duration & average speed (`durationSecs` persisted in `history.json`), double-click to launch completed files, and a full right-click / `⋮` context menu (**Open File**, **Open Containing Folder**, **Pause/Resume**, **Redownload/Retry**, **Copy Download URL**, **Copy File Path**, **Remove from List**, and safe **Delete File to Recycle Bin**).
+- **Twilight Light & Midnight Dark Extension Popup**: Redesigned the Manifest V3 Chrome Extension popup with custom pill toggle switches, a Light/Dark theme switcher matching Kestrel's Sky Blue / Lavender / Sunset Peach palette, and live last-interception feedback.
+
+### Fixed
+- **Reliable `.zip` & archive interception in Chrome**: Switched the Chrome Extension from `onCreated` to `chrome.downloads.onDeterminingFilename` with immediate pause, always-catch rules for common archives/installers/media (`.zip`, `.rar`, `.7z`, `.exe`, `.msi`, `.mp4`, `.pdf`...) regardless of size threshold, and proper handling of Chrome's `fileSize === 0` chunked/redirect quirk.
+- **Smooth Dynamic Island corner radius during hover expansion**: Replaced `borderRadius: 9999` with exact half-height pill radii (`17px` / `19px` → `28px`) and GPU compositing so Framer Motion's spring never overshoots negative into a brief square-corner flash.
+
 ## [0.1.6] - 2026-12-10
 
 ### Added
