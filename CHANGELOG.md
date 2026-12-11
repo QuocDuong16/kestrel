@@ -4,6 +4,12 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-11
+
+### Changed
+- **Real Zlib/DEFLATE PNG Compression for Clipboard Screenshots**: Upgraded Kestrel's clipboard PNG codec (`src-tauri/src/clipboard/png_codec.rs`) to PNG Sub filtering + `miniz_oxide` DEFLATE level 6, shrinking captured 1080p screenshots from ~8 MB raw down to ~150–400 KB with lossless round-trip `CF_DIB` restore and zero new transitive crates.
+- **Modularized Dynamic Island & Deep Uninstaller Frontend**: Split `Island.tsx` and `UninstallerView.tsx` into focused sub-components under `src/components/island/` and `src/components/uninstaller/` while preserving identical UI/UX behavior and deduplicating `.reg` backup paths in cleanup reports.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
