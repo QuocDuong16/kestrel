@@ -3,6 +3,7 @@ use tauri::{AppHandle, Manager, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
+use crate::clipboard::{ClipboardEntry, ClipboardEntryKind, ClipboardStore};
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
     DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest, PendingIntercept,
@@ -21,7 +22,7 @@ use crate::uninstaller::{
     RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
-use crate::{dashboard, island, platform, shelf, telemetry, uninstaller, updater};
+use crate::{clipboard, dashboard, island, platform, shelf, telemetry, uninstaller, updater};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -675,6 +676,72 @@ pub fn open_shelf_item_folder(
         .first()
         .ok_or_else(|| "Shelf item not found".to_string())?;
     platform::open_in_file_manager(std::path::Path::new(&item.path))
+}
+
+#[tauri::command]
+pub fn list_clipboard_history(clipboard_store: State<'_, ClipboardStore>) -> Vec<ClipboardEntry> {
+    clipboard_store.list()
+}
+
+#[tauri::command]
+pub fn copy_clipboard_entry(
+    id: String,
+    clipboard_store: State<'_, ClipboardStore>,
+) -> Result<(), String> {
+    let entry = clipboard_store
+        .get(&id)
+        .ok_or_else(|| "Clipboard entry not found".to_string())?;
+    clipboard::write_entry_to_clipboard(&entry, &clipboard_store)
+}
+
+#[tauri::command]
+pub fn toggle_clipboard_pin(
+    id: String,
+    clipboard_store: State<'_, ClipboardStore>,
+) -> Vec<ClipboardEntry> {
+    clipboard_store.toggle_pin(&id)
+}
+
+#[tauri::command]
+pub fn remove_clipboard_entry(
+    id: String,
+    clipboard_store: State<'_, ClipboardStore>,
+) -> Vec<ClipboardEntry> {
+    clipboard_store.remove(&id)
+}
+
+#[tauri::command]
+pub fn clear_clipboard_history(clipboard_store: State<'_, ClipboardStore>) -> Vec<ClipboardEntry> {
+    clipboard_store.clear_unpinned()
+}
+
+#[tauri::command]
+pub fn send_clipboard_entry_to_shelf(
+    id: String,
+    state: State<'_, AppState>,
+    clipboard_store: State<'_, ClipboardStore>,
+    shelf_store: State<'_, ShelfStore>,
+) -> Result<Vec<ShelfItem>, String> {
+    let entry = clipboard_store
+        .get(&id)
+        .ok_or_else(|| "Clipboard entry not found".to_string())?;
+    let items = match entry.kind {
+        ClipboardEntryKind::Image => {
+            let path = entry
+                .image_path
+                .ok_or_else(|| "Clipboard image path is missing".to_string())?;
+            shelf_store.add_paths(&[path])
+        }
+        ClipboardEntryKind::Text => {
+            let text = entry
+                .text
+                .ok_or_else(|| "Clipboard text payload is missing".to_string())?;
+            let (_item, all) = shelf_store.add_text_snippet(&text)?;
+            all
+        }
+    };
+    state.set_has_shelf_items(!items.is_empty());
+    Ok(items)
 }
 
 #[cfg(test)]

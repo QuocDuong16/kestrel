@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardList,
   Disc3,
   Download,
   Film,
@@ -35,12 +36,14 @@ import {
   addShelfImage,
   addShelfPaths,
   addShelfText,
+  clearClipboardHistory,
   clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
   controlMediaPlayPause,
   controlMediaPrevious,
   convertShelfItems,
+  copyClipboardEntry,
   copyShelfItems,
   dismissInterceptDownload,
   getDownloadsSnapshot,
@@ -49,9 +52,12 @@ import {
   getSystemGlance,
   getSystemStatus,
   installFfmpeg,
+  listClipboardHistory,
   listShelfItems,
+  onClipboardUpdated,
   onDownloadsProgress,
   onIslandInterceptQueue,
+  onIslandOpenClipboard,
   onIslandToggleExpand,
   onMediaStatus,
   onShelfConvertProgress,
@@ -62,12 +68,16 @@ import {
   openMediaDownloadOptions,
   openShelfItemFolder,
   pauseDownload,
+  removeClipboardEntry,
   removeShelfItem,
   resumeDownload,
+  sendClipboardEntryToShelf,
   setIslandMode,
   setIslandToastActive,
   stageDownloadIntercept,
   startShelfDrag,
+  toggleClipboardPin,
+  type ClipboardEntry,
   type ConvertAction,
   type ConvertProgressEvent,
   type DashboardTab,
@@ -82,6 +92,7 @@ import {
   type SystemStatus,
 } from "../lib/tauri";
 import { AudioVisualizer } from "./AudioVisualizer";
+import { IslandClipboardView } from "./IslandClipboardView";
 import { IslandShelfView } from "./IslandShelfView";
 import { KestrelMark } from "./KestrelMark";
 import { ProgressRing } from "./ProgressRing";
@@ -153,12 +164,17 @@ export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [islandTab, setIslandTab] = useState<"main" | "shelf">("main");
+  const [islandTab, setIslandTab] = useState<"main" | "shelf" | "clipboard">(
+    "main",
+  );
   const [dragActive, setDragActive] = useState(false);
   const [fileDragActive, setFileDragActive] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
+  const [clipboardEntries, setClipboardEntries] = useState<ClipboardEntry[]>(
+    [],
+  );
   const [convertProgress, setConvertProgress] =
     useState<ConvertProgressEvent | null>(null);
   const [ffmpegMissing, setFfmpegMissing] = useState(false);
@@ -201,9 +217,12 @@ export function Island() {
     expanded || activeIntercept !== null || fileDragActive;
   const showingShelfView =
     !activeIntercept && (islandTab === "shelf" || fileDragActive);
+  const showingClipboardView =
+    !activeIntercept && !fileDragActive && islandTab === "clipboard";
+  const showingTallDrawer = showingShelfView || showingClipboardView;
 
   const visualMode: IslandMode = isEffectiveExpanded
-    ? showingShelfView
+    ? showingTallDrawer
       ? "shelf"
       : "expanded"
     : hasCompactBanner
@@ -239,7 +258,11 @@ export function Island() {
       if (openShelfDirectly) {
         setIslandTab("shelf");
       }
-      void setIslandMode(nextTab === "shelf" && !activeIntercept ? "shelf" : "expanded");
+      void setIslandMode(
+        (nextTab === "shelf" || nextTab === "clipboard") && !activeIntercept
+          ? "shelf"
+          : "expanded",
+      );
       setExpanded(true);
     }
   }, [
@@ -269,11 +292,11 @@ export function Island() {
       setPinned(false);
       setExpanded(false);
     } else {
-      void setIslandMode(showingShelfView ? "shelf" : "expanded");
+      void setIslandMode(showingTallDrawer ? "shelf" : "expanded");
       setExpanded(true);
       setPinned(true);
     }
-  }, [clearCloseTimer, pinned, showingShelfView]);
+  }, [clearCloseTimer, pinned, showingTallDrawer]);
 
   const handleOpenShelfTab = useCallback(() => {
     clearCloseTimer();
@@ -281,6 +304,71 @@ export function Island() {
     void setIslandMode("shelf");
     setExpanded(true);
   }, [clearCloseTimer]);
+
+  const handleOpenClipboardTab = useCallback(() => {
+    clearCloseTimer();
+    setIslandTab("clipboard");
+    void setIslandMode("shelf");
+    setExpanded(true);
+    void listClipboardHistory().then((entries) => {
+      setClipboardEntries(entries);
+    });
+  }, [clearCloseTimer]);
+
+  const handleSelectClipboardEntry = useCallback(
+    async (entry: ClipboardEntry) => {
+      clearCloseTimer();
+      try {
+        await copyClipboardEntry(entry.id);
+        setPinned(false);
+        setExpanded(false);
+        setIslandTab("main");
+        showToast({
+          kind: "queued",
+          title: "Copied — press Ctrl+V",
+        });
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Could not copy clip",
+        });
+      }
+    },
+    [clearCloseTimer, showToast],
+  );
+
+  const handleTogglePinClipboardEntry = useCallback(async (id: string) => {
+    const next = await toggleClipboardPin(id);
+    setClipboardEntries(next);
+  }, []);
+
+  const handleRemoveClipboardEntry = useCallback(async (id: string) => {
+    const next = await removeClipboardEntry(id);
+    setClipboardEntries(next);
+  }, []);
+
+  const handleClearClipboardHistory = useCallback(async () => {
+    const next = await clearClipboardHistory();
+    setClipboardEntries(next);
+  }, []);
+
+  const handleSendClipboardToShelf = useCallback(
+    async (id: string) => {
+      try {
+        const items = await sendClipboardEntryToShelf(id);
+        setShelfItems(items);
+        setIslandTab("shelf");
+        void setIslandMode("shelf");
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title:
+            err instanceof Error ? err.message : "Could not move clip to Shelf",
+        });
+      }
+    },
+    [showToast],
+  );
 
   const handleSwitchToMainTab = useCallback(() => {
     clearCloseTimer();
@@ -621,6 +709,11 @@ export function Island() {
         setShelfItems(items);
       }
     });
+    void listClipboardHistory().then((entries) => {
+      if (active) {
+        setClipboardEntries(entries);
+      }
+    });
     void getPendingIntercepts().then((queue) => {
       if (active && queue.length > 0) {
         setPendingIntercepts(queue);
@@ -634,6 +727,8 @@ export function Island() {
     let unlistenDownloads: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
     let unlistenHotkey: (() => void) | null = null;
+    let unlistenClipboardHotkey: (() => void) | null = null;
+    let unlistenClipboardUpdated: (() => void) | null = null;
     let unlistenIntercept: (() => void) | null = null;
     let unlistenConvert: (() => void) | null = null;
     let unlistenDragDrop: (() => void) | null = null;
@@ -682,6 +777,30 @@ export function Island() {
       });
     }).then((fn) => {
       unlistenHotkey = fn;
+    });
+
+    void onIslandOpenClipboard(() => {
+      if (!active) return;
+      clearCloseTimer();
+      setIslandTab("clipboard");
+      void setIslandMode("shelf");
+      setExpanded(true);
+      setPinned(true);
+      void listClipboardHistory().then((entries) => {
+        if (active) {
+          setClipboardEntries(entries);
+        }
+      });
+    }).then((fn) => {
+      unlistenClipboardHotkey = fn;
+    });
+
+    void onClipboardUpdated((entries) => {
+      if (active) {
+        setClipboardEntries(entries);
+      }
+    }).then((fn) => {
+      unlistenClipboardUpdated = fn;
     });
 
     void onShelfConvertProgress((event) => {
@@ -735,6 +854,8 @@ export function Island() {
       if (unlistenDownloads) unlistenDownloads();
       if (unlistenMedia) unlistenMedia();
       if (unlistenHotkey) unlistenHotkey();
+      if (unlistenClipboardHotkey) unlistenClipboardHotkey();
+      if (unlistenClipboardUpdated) unlistenClipboardUpdated();
       if (unlistenIntercept) unlistenIntercept();
       if (unlistenConvert) unlistenConvert();
       if (unlistenDragDrop) unlistenDragDrop();
@@ -1311,6 +1432,30 @@ export function Island() {
                     </button>
                   </div>
                 </div>
+              ) : showingClipboardView ? (
+                <IslandClipboardView
+                  entries={clipboardEntries}
+                  pinned={pinned}
+                  hasOtherActivity={hasLiveDownload || hasMedia}
+                  glance={glance}
+                  onSwitchToMain={handleSwitchToMainTab}
+                  onTogglePinIsland={handleTogglePin}
+                  onSelectEntry={(entry) => {
+                    void handleSelectClipboardEntry(entry);
+                  }}
+                  onTogglePinEntry={(id) => {
+                    void handleTogglePinClipboardEntry(id);
+                  }}
+                  onSendToShelf={(id) => {
+                    void handleSendClipboardToShelf(id);
+                  }}
+                  onRemoveEntry={(id) => {
+                    void handleRemoveClipboardEntry(id);
+                  }}
+                  onClearUnpinned={() => {
+                    void handleClearClipboardHistory();
+                  }}
+                />
               ) : showingShelfView ? (
                 <IslandShelfView
                   items={shelfItems}
@@ -1792,6 +1937,18 @@ export function Island() {
                             {shelfItems.length}
                           </span>
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleOpenClipboardTab();
+                        }}
+                        aria-label="Open Clipboard History"
+                        title="Clipboard History (Alt+V)"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/15 hover:text-[#F5B69E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+                      >
+                        <ClipboardList className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"

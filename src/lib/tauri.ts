@@ -1225,3 +1225,83 @@ export async function onWindowDragDrop(
     }
   });
 }
+
+export type ClipboardEntryKind = "text" | "image";
+
+export interface ClipboardEntry {
+  id: string;
+  kind: ClipboardEntryKind;
+  preview: string;
+  text: string | null;
+  imagePath: string | null;
+  thumbnailDataUrl: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  pinned: boolean;
+  createdAtMs: number;
+  contentHash: string;
+}
+
+export async function listClipboardHistory(): Promise<ClipboardEntry[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ClipboardEntry[]>("list_clipboard_history");
+}
+
+export async function copyClipboardEntry(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("copy_clipboard_entry", { id });
+}
+
+export async function toggleClipboardPin(id: string): Promise<ClipboardEntry[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ClipboardEntry[]>("toggle_clipboard_pin", { id });
+}
+
+export async function removeClipboardEntry(id: string): Promise<ClipboardEntry[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ClipboardEntry[]>("remove_clipboard_entry", { id });
+}
+
+export async function clearClipboardHistory(): Promise<ClipboardEntry[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ClipboardEntry[]>("clear_clipboard_history");
+}
+
+export async function sendClipboardEntryToShelf(id: string): Promise<ShelfItem[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<ShelfItem[]>("send_clipboard_entry_to_shelf", { id });
+}
+
+export async function onClipboardUpdated(
+  handler: (entries: ClipboardEntry[]) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<ClipboardEntry[]>("clipboard:updated", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onIslandOpenClipboard(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen("island:open-clipboard", () => {
+    handler();
+  });
+}

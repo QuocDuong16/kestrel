@@ -9,6 +9,7 @@ use crate::state::{AppState, IslandMode};
 
 pub const ISLAND_LABEL: &str = "island";
 pub const ISLAND_TOGGLE_EXPAND_EVENT: &str = "island:toggle-expand";
+pub const ISLAND_OPEN_CLIPBOARD_EVENT: &str = "island:open-clipboard";
 pub const ISLAND_INTERCEPT_QUEUE_EVENT: &str = "island:intercept-queue";
 
 /// Compact transparent window footprint around the ~160x34px idle pill.
@@ -292,6 +293,22 @@ pub fn trigger_global_shortcut_toggle(app: &AppHandle) {
         }
         let _ = set_island_ignore_cursor(app, false);
         let _ = window.emit(ISLAND_TOGGLE_EXPAND_EVENT, ());
+    }
+}
+
+/// Reveals the Island in tall drawer mode and emits `island:open-clipboard` for Alt+V.
+pub fn trigger_clipboard_shortcut(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        if !state.is_fullscreen_hidden() {
+            state.set_user_hidden(false);
+            state.set_auto_hidden(false);
+            let _ = set_island_mode(app, IslandMode::Shelf);
+            let _ = platform::configure_island_window(&window);
+            let _ = set_island_ignore_cursor(app, false);
+            let _ = window.show();
+        }
+        let _ = window.emit(ISLAND_OPEN_CLIPBOARD_EVENT, ());
     }
 }
 

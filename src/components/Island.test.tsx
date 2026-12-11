@@ -422,4 +422,63 @@ describe("Island", () => {
       "Meeting notes for Zalo",
     );
   });
+
+  it("opens Clipboard History on Alt+V, pins favorites, and copies + collapses on click", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    const clipEntry: tauriBridge.ClipboardEntry = {
+      id: "clip-1",
+      kind: "text",
+      preview: "0123456789 - Vietcombank",
+      text: "0123456789 - Vietcombank",
+      imagePath: null,
+      thumbnailDataUrl: null,
+      imageWidth: null,
+      imageHeight: null,
+      pinned: false,
+      createdAtMs: 5000,
+      contentHash: "abc123",
+    };
+
+    const openClipRef: { current: (() => void) | null } = { current: null };
+    vi.spyOn(tauriBridge, "onIslandOpenClipboard").mockImplementation(
+      async (cb) => {
+        openClipRef.current = cb;
+        return () => {};
+      },
+    );
+    vi.spyOn(tauriBridge, "listClipboardHistory").mockResolvedValue([clipEntry]);
+    const pinSpy = vi
+      .spyOn(tauriBridge, "toggleClipboardPin")
+      .mockResolvedValue([{ ...clipEntry, pinned: true }]);
+    const copySpy = vi
+      .spyOn(tauriBridge, "copyClipboardEntry")
+      .mockResolvedValue();
+
+    render(<Island />);
+
+    await waitFor(() => {
+      expect(openClipRef.current).not.toBeNull();
+    });
+
+    openClipRef.current?.();
+
+    const clipView = await screen.findByTestId("island-clipboard-view");
+    expect(clipView).toHaveTextContent("0123456789 - Vietcombank");
+
+    fireEvent.click(screen.getByRole("button", { name: "Pin clip" }));
+    await waitFor(() => {
+      expect(pinSpy).toHaveBeenCalledWith("clip-1");
+    });
+
+    fireEvent.click(screen.getByTestId("clipboard-entry-row"));
+    await waitFor(() => {
+      expect(copySpy).toHaveBeenCalledWith("clip-1");
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("dynamic-island")).toHaveAttribute(
+        "data-expanded",
+        "false",
+      );
+    });
+  });
 });
