@@ -38,17 +38,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
+use super::lnk::{LnkTarget, extract_local_drive_root, parse_lnk_file};
 use super::safety::{
     ELEVATED_CLEANUP_FLAG, ELEVATED_RESTORE_POINT_FLAG, create_backup_directory_path,
-    encode_rgba_to_png_data_url, extract_search_tokens, extract_search_tokens_with_location,
-    is_blocked_fs_path, is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
+    encode_base64, encode_rgba_to_png_data_url, extract_search_tokens,
+    extract_search_tokens_with_location, is_blocked_appx_package, is_blocked_fs_path,
+    is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
     normalize_registry_key, normalize_windows_path, parse_display_icon_location,
-    parse_uninstall_command, request_requires_elevation,
+    parse_uninstall_command, path_requires_elevation, request_requires_elevation,
 };
 use super::types::{
-    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, ElevatedCleanupOutput,
-    InstalledApp, LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
-    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
+    BrokenShortcutItem, BrokenShortcutScanResult, CleanupFailure, CleanupReport, CleanupRequest,
+    CloseProcessesResult, ElevatedCleanupOutput, InstalledApp, LeftoverConfidence, LeftoverItem,
+    LeftoverKind, LeftoverScanResult, RegistryHive, RestorePointResult, RunningProcessInfo,
+    ScanMode, UninstallRunResult,
 };
 
 /// Prevents background `reg.exe` / `powershell.exe` child processes from flashing a black console window.
@@ -528,8 +531,243 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
                 url_info_about,
                 display_icon,
                 icon_data_url,
+                package_full_name: None,
+                package_family_name: None,
             });
         }
+    }
+
+    apps.sort_by(|a, b| {
+        a.display_name
+            .to_ascii_lowercase()
+            .cmp(&b.display_name.to_ascii_lowercase())
+    });
+
+    Ok(apps)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawAppxRecord {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default)]
+    publisher_display_name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    architecture: String,
+    #[serde(default)]
+    package_full_name: String,
+    #[serde(default)]
+    package_family_name: String,
+    #[serde(default)]
+    install_location: String,
+    #[serde(default)]
+    logo_rel: String,
+}
+
+fn humanize_appx_name(raw_name: &str) -> String {
+    let trimmed = raw_name.trim();
+    if let Some((_, suffix)) = trimmed.rsplit_once('.')
+        && suffix.len() >= 3
+    {
+        return suffix.to_string();
+    }
+    trimmed.to_string()
+}
+
+fn load_appx_logo_data_url(install_location: &str, logo_rel: &str) -> Option<String> {
+    let base_dir = Path::new(install_location.trim());
+    let rel = logo_rel.trim().trim_start_matches(['\\', '/']);
+    if rel.is_empty() || !base_dir.is_dir() {
+        return None;
+    }
+
+    let exact = base_dir.join(rel);
+    let mut candidates = vec![exact.clone()];
+
+    // Windows Store packages frequently store MRT scale-qualified PNGs (e.g. `Logo.scale-100.png`).
+    if let (Some(parent), Some(stem), Some(ext)) = (
+        exact.parent(),
+        exact.file_stem().and_then(|s| s.to_str()),
+        exact.extension().and_then(|e| e.to_str()),
+    ) {
+        for suffix in [
+            ".scale-100",
+            ".scale-125",
+            ".scale-150",
+            ".scale-200",
+            ".targetsize-48",
+            ".targetsize-32",
+            ".targetsize-48_altform-unplated",
+        ] {
+            candidates.push(parent.join(format!("{stem}{suffix}.{ext}")));
+        }
+    }
+
+    for candidate in candidates {
+        let Ok(meta) = fs::metadata(&candidate) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() == 0 || meta.len() > 256 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&candidate) else {
+            continue;
+        };
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Some(format!("data:image/png;base64,{}", encode_base64(&bytes)));
+        }
+    }
+    None
+}
+
+/// Lists user-removable Microsoft Store (Appx / MSIX) applications, hiding protected Windows
+/// core components & runtime frameworks via Layer 1 safety.
+pub fn list_store_apps() -> Result<Vec<InstalledApp>, String> {
+    let ps_script = r#"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$pkgs = Get-AppxPackage | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -ne 'System' }
+$out = foreach ($p in $pkgs) {
+    $disp = ''
+    $pub = ''
+    $logo = ''
+    if ($p.InstallLocation) {
+        $mf = Join-Path $p.InstallLocation 'AppxManifest.xml'
+        if (Test-Path -LiteralPath $mf) {
+            try {
+                [xml]$xml = Get-Content -LiteralPath $mf -Raw -ErrorAction Stop
+                $props = $xml.Package.Properties
+                if ($props) {
+                    if ($props.DisplayName -and -not ($props.DisplayName -like 'ms-resource:*')) { $disp = [string]$props.DisplayName }
+                    if ($props.PublisherDisplayName -and -not ($props.PublisherDisplayName -like 'ms-resource:*')) { $pub = [string]$props.PublisherDisplayName }
+                    if ($props.Logo) { $logo = [string]$props.Logo }
+                }
+            } catch {}
+        }
+    }
+    [PSCustomObject]@{
+        Name = [string]$p.Name
+        DisplayName = $disp
+        PublisherDisplayName = $pub
+        Version = [string]$p.Version
+        Architecture = [string]$p.Architecture
+        PackageFullName = [string]$p.PackageFullName
+        PackageFamilyName = [string]$p.PackageFamilyName
+        InstallLocation = [string]$p.InstallLocation
+        LogoRel = $logo
+    }
+}
+@($out) | ConvertTo-Json -Compress -Depth 3
+"#;
+
+    let output = Command::new("powershell.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            ps_script,
+        ])
+        .output()
+        .map_err(|err| format!("Failed to query Microsoft Store packages: {err}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "PowerShell Get-AppxPackage failed".to_string()
+        } else {
+            stderr
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if stdout.is_empty() || stdout == "null" {
+        return Ok(Vec::new());
+    }
+
+    let records: Vec<RawAppxRecord> = if stdout.starts_with('[') {
+        serde_json::from_str(&stdout)
+            .map_err(|err| format!("Failed to parse Appx package JSON: {err}"))?
+    } else {
+        let single: RawAppxRecord = serde_json::from_str(&stdout)
+            .map_err(|err| format!("Failed to parse single Appx package JSON: {err}"))?;
+        vec![single]
+    };
+
+    let local_packages_dir = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|base| base.join("Packages"));
+
+    let mut apps = Vec::new();
+    for rec in records {
+        if rec.package_full_name.trim().is_empty()
+            || is_blocked_appx_package(&rec.name)
+            || is_blocked_appx_package(&rec.package_full_name)
+        {
+            continue;
+        }
+
+        let display_name = if !rec.display_name.trim().is_empty() {
+            rec.display_name.trim().to_string()
+        } else {
+            humanize_appx_name(&rec.name)
+        };
+        let publisher = (!rec.publisher_display_name.trim().is_empty())
+            .then(|| rec.publisher_display_name.trim().to_string());
+        let display_version =
+            (!rec.version.trim().is_empty()).then(|| rec.version.trim().to_string());
+        let install_location = (!rec.install_location.trim().is_empty())
+            .then(|| rec.install_location.trim().to_string());
+        let icon_data_url = install_location
+            .as_deref()
+            .and_then(|loc| load_appx_logo_data_url(loc, &rec.logo_rel));
+
+        let mut total_bytes = 0u64;
+        if let Some(loc) = install_location.as_deref() {
+            total_bytes = total_bytes.saturating_add(bounded_dir_size(Path::new(loc)));
+        }
+        if let Some(ref pkg_dir) = local_packages_dir
+            && !rec.package_family_name.trim().is_empty()
+        {
+            let state_dir = pkg_dir.join(rec.package_family_name.trim());
+            if state_dir.exists() {
+                total_bytes = total_bytes.saturating_add(bounded_dir_size(&state_dir));
+            }
+        }
+
+        let escaped_pkg = rec.package_full_name.replace('\'', "''");
+        let uninstall_cmd = format!("Remove-AppxPackage -Package '{escaped_pkg}'");
+
+        apps.push(InstalledApp {
+            id: format!("APPX::{}", rec.package_full_name),
+            display_name,
+            publisher,
+            display_version,
+            install_location,
+            uninstall_string: Some(uninstall_cmd),
+            quiet_uninstall_string: None,
+            estimated_size_kb: total_bytes / 1024,
+            install_date: None,
+            registry_key_path: format!("APPX\\{}", rec.package_family_name),
+            hive: RegistryHive::Appx,
+            architecture: if rec.architecture.trim().is_empty() {
+                "Store".to_string()
+            } else {
+                rec.architecture.trim().to_string()
+            },
+            url_info_about: None,
+            display_icon: None,
+            icon_data_url,
+            package_full_name: Some(rec.package_full_name),
+            package_family_name: (!rec.package_family_name.trim().is_empty())
+                .then_some(rec.package_family_name),
+        });
     }
 
     apps.sort_by(|a, b| {
@@ -545,6 +783,59 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
 /// verb `"open"`) so Windows handles complex quoting cleanly and displays the UAC prompt natively
 /// whenever the vendor uninstaller requires elevation.
 pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
+    if app.hive == RegistryHive::Appx {
+        let pkg_full = app
+            .package_full_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{} is missing its Appx PackageFullName.", app.display_name))?;
+        if is_blocked_appx_package(pkg_full) {
+            return Err(format!(
+                "Blocked by Layer 1 safety: {pkg_full} is a protected Windows system package."
+            ));
+        }
+
+        let escaped = pkg_full.replace('\'', "''");
+        let cmd_str = format!("Remove-AppxPackage -Package '{escaped}' -ErrorAction Stop");
+        info!(app = %app.display_name, package = %pkg_full, "removing Microsoft Store Appx package");
+
+        let output = Command::new("powershell.exe")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &cmd_str,
+            ])
+            .output()
+            .map_err(|err| format!("Failed to invoke Remove-AppxPackage: {err}"))?;
+
+        let exit_code = output.status.code();
+        let succeeded = output.status.success();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let message = if succeeded {
+            format!(
+                "Microsoft Store package {} removed. Choose a scan mode and click Scan for leftovers.",
+                app.display_name
+            )
+        } else if stderr.is_empty() {
+            format!("Remove-AppxPackage exited with code {:?}.", exit_code)
+        } else {
+            stderr
+        };
+
+        return Ok(UninstallRunResult {
+            app_id: app.id.clone(),
+            launched_command: cmd_str,
+            exit_code,
+            succeeded,
+            message,
+        });
+    }
+
     let raw_cmd = app
         .uninstall_string
         .as_deref()
@@ -694,6 +985,36 @@ pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScan
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(normalize_windows_path);
+
+    // 1b. Microsoft Store package state folder (`%LocalAppData%\Packages\<PackageFamilyName>`)
+    if app.hive == RegistryHive::Appx
+        && let Some(family) = app
+            .package_family_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        && let Some(local_appdata) = env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    {
+        let pkg_state = local_appdata.join("Packages").join(family);
+        if pkg_state.exists() {
+            let pkg_str = pkg_state.display().to_string();
+            if is_blocked_fs_path(&pkg_str) {
+                skipped_blocked_count += 1;
+            } else if seen_paths.insert(normalize_windows_path(&pkg_str)) {
+                items.push(LeftoverItem {
+                    id: Uuid::new_v4().to_string(),
+                    kind: LeftoverKind::Directory,
+                    path: pkg_str,
+                    confidence: LeftoverConfidence::High,
+                    reason: "Microsoft Store package state folder (%LocalAppData%\\Packages)"
+                        .to_string(),
+                    size_bytes: bounded_dir_size(&pkg_state),
+                    value_name: None,
+                    modified_at_ms: path_modified_ms(&pkg_state),
+                });
+            }
+        }
+    }
 
     // 1. Exact InstallLocation directory (High confidence)
     if let Some(install_loc) = app
@@ -878,43 +1199,96 @@ pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScan
             }
         }
 
-        // 4. Orphaned Start Menu & Desktop shortcuts (Moderate & Advanced)
-        if mode != ScanMode::Safe {
-            let mut shortcut_roots: Vec<(&str, PathBuf)> = Vec::new();
-            if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
-                shortcut_roots.push((
-                    "Start Menu",
-                    appdata.join(r"Microsoft\Windows\Start Menu\Programs"),
-                ));
-            }
-            if let Some(progdata) = env::var_os("PROGRAMDATA").map(PathBuf::from) {
-                shortcut_roots.push((
-                    "All Users Start Menu",
-                    progdata.join(r"Microsoft\Windows\Start Menu\Programs"),
-                ));
-            }
-            if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from) {
-                shortcut_roots.push(("Desktop", profile.join("Desktop")));
-            }
-
-            for (label, dir) in shortcut_roots {
-                let Ok(entries) = fs::read_dir(&dir) else {
+        // 4. Orphaned Start Menu, Desktop, Public Desktop, and Taskbar shortcuts (recursive + `.lnk` target resolution)
+        let shortcut_roots = collect_shortcut_roots();
+        for (label, dir, max_depth) in shortcut_roots {
+            let mut stack = vec![(dir, 0usize)];
+            let mut visited = 0usize;
+            while let Some((current_dir, depth)) = stack.pop() {
+                let Ok(entries) = fs::read_dir(&current_dir) else {
                     continue;
                 };
                 for entry in entries.flatten() {
-                    let fname = entry.file_name().to_string_lossy().to_string();
-                    let stem = fname
-                        .strip_suffix(".lnk")
-                        .or_else(|| fname.strip_suffix(".LNK"))
-                        .unwrap_or(&fname);
-                    let Some(match_reason) = matches_candidate_name(stem, &tokens) else {
-                        continue;
-                    };
-                    if match_reason.starts_with("Publisher") {
-                        continue;
+                    visited += 1;
+                    if visited > 1_500 {
+                        break;
                     }
                     let full_path = entry.path();
                     let full_str = full_path.display().to_string();
+                    let fname = entry.file_name().to_string_lossy().to_string();
+                    let is_dir = full_path.is_dir();
+
+                    if is_dir {
+                        if mode != ScanMode::Safe
+                            && let Some(match_reason) = matches_candidate_name(&fname, &tokens)
+                            && !match_reason.starts_with("Publisher")
+                        {
+                            if is_blocked_fs_path(&full_str) {
+                                skipped_blocked_count += 1;
+                            } else if seen_paths.insert(normalize_windows_path(&full_str)) {
+                                items.push(LeftoverItem {
+                                    id: Uuid::new_v4().to_string(),
+                                    kind: LeftoverKind::Directory,
+                                    path: full_str,
+                                    confidence: LeftoverConfidence::Medium,
+                                    reason: format!(
+                                        "Orphaned shortcut folder ({match_reason}) in {label}"
+                                    ),
+                                    size_bytes: bounded_dir_size(&full_path),
+                                    value_name: None,
+                                    modified_at_ms: path_modified_ms(&full_path),
+                                });
+                            }
+                            continue;
+                        }
+                        if depth < max_depth {
+                            stack.push((full_path, depth + 1));
+                        }
+                        continue;
+                    }
+
+                    let is_lnk = fname
+                        .rsplit_once('.')
+                        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("lnk"));
+                    if !is_lnk {
+                        continue;
+                    }
+
+                    // 4a. Exact `.lnk` target inside removed `InstallLocation` -> High confidence!
+                    let target_matches_install = install_prefix.as_deref().is_some_and(|prefix| {
+                        matches!(
+                            parse_lnk_file(&full_path),
+                            Some(LnkTarget::LocalPath(ref target))
+                                if normalize_windows_path(target).starts_with(prefix)
+                        )
+                    });
+
+                    let match_info: Option<(LeftoverConfidence, String)> = if target_matches_install
+                    {
+                        Some((
+                            LeftoverConfidence::High,
+                            format!("Orphaned shortcut targeting removed install folder ({label})"),
+                        ))
+                    } else if mode != ScanMode::Safe {
+                        let stem = fname
+                            .strip_suffix(".lnk")
+                            .or_else(|| fname.strip_suffix(".LNK"))
+                            .unwrap_or(&fname);
+                        matches_candidate_name(stem, &tokens)
+                            .filter(|reason| !reason.starts_with("Publisher"))
+                            .map(|reason| {
+                                (
+                                    LeftoverConfidence::Medium,
+                                    format!("Orphaned shortcut ({reason}) in {label}"),
+                                )
+                            })
+                    } else {
+                        None
+                    };
+
+                    let Some((confidence, reason)) = match_info else {
+                        continue;
+                    };
                     if is_blocked_fs_path(&full_str) {
                         skipped_blocked_count += 1;
                         continue;
@@ -922,18 +1296,13 @@ pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScan
                     if !seen_paths.insert(normalize_windows_path(&full_str)) {
                         continue;
                     }
-                    let kind = if full_path.is_dir() {
-                        LeftoverKind::Directory
-                    } else {
-                        LeftoverKind::File
-                    };
                     items.push(LeftoverItem {
                         id: Uuid::new_v4().to_string(),
-                        kind,
+                        kind: LeftoverKind::File,
                         path: full_str,
-                        confidence: LeftoverConfidence::Medium,
-                        reason: format!("Orphaned shortcut ({match_reason}) in {label}"),
-                        size_bytes: bounded_dir_size(&full_path),
+                        confidence,
+                        reason,
+                        size_bytes: fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0),
                         value_name: None,
                         modified_at_ms: path_modified_ms(&full_path),
                     });
@@ -1832,4 +2201,164 @@ pub fn close_running_processes(pids: &[u32]) -> Result<CloseProcessesResult, Str
         closed_pids,
         failed_pids,
     })
+}
+
+fn collect_shortcut_roots() -> Vec<(&'static str, PathBuf, usize)> {
+    let mut roots = Vec::new();
+    if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from) {
+        roots.push(("Desktop", profile.join("Desktop"), 1));
+    }
+    if let Some(public_dir) = env::var_os("PUBLIC").map(PathBuf::from) {
+        roots.push(("Public Desktop", public_dir.join("Desktop"), 1));
+    }
+    if let Some(appdata) = env::var_os("APPDATA").map(PathBuf::from) {
+        roots.push((
+            "Start Menu",
+            appdata.join(r"Microsoft\Windows\Start Menu\Programs"),
+            4,
+        ));
+        roots.push((
+            "Taskbar",
+            appdata.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
+            1,
+        ));
+    }
+    if let Some(progdata) = env::var_os("PROGRAMDATA").map(PathBuf::from) {
+        roots.push((
+            "All Users Start Menu",
+            progdata.join(r"Microsoft\Windows\Start Menu\Programs"),
+            4,
+        ));
+    }
+    roots
+}
+
+/// Scans Desktop, Public Desktop, Start Menu, All Users Start Menu, and Taskbar pinned shortcuts
+/// for `.lnk` files whose local target path no longer exists on mounted local drives.
+/// Skips UNC network shares, unmounted removable drives, MSI advertised shortcuts, and protected
+/// Windows system subfolders to avoid false positives.
+pub fn scan_broken_shortcuts() -> Result<BrokenShortcutScanResult, String> {
+    let mut items = Vec::new();
+    let mut seen_paths = HashSet::new();
+    let mut scanned_count = 0usize;
+    let mut skipped_count = 0usize;
+
+    for (label, root_dir, max_depth) in collect_shortcut_roots() {
+        if !root_dir.is_dir() {
+            continue;
+        }
+        let mut stack = vec![(root_dir, 0usize)];
+        let mut visited = 0usize;
+        while let Some((dir, depth)) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited > 2_000 {
+                    break;
+                }
+                let path = entry.path();
+                if path.is_dir() {
+                    if depth < max_depth {
+                        stack.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                let fname = entry.file_name().to_string_lossy().to_string();
+                let is_lnk = fname
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("lnk"));
+                if !is_lnk {
+                    continue;
+                }
+
+                scanned_count += 1;
+                let shortcut_str = path.display().to_string();
+                if is_blocked_fs_path(&shortcut_str) {
+                    skipped_count += 1;
+                    continue;
+                }
+
+                let Some(parsed) = parse_lnk_file(&path) else {
+                    skipped_count += 1;
+                    continue;
+                };
+
+                let LnkTarget::LocalPath(target_path) = parsed else {
+                    // Network shares and MSI/UWP virtual shortcuts are intentionally skipped.
+                    skipped_count += 1;
+                    continue;
+                };
+
+                // Only evaluate mounted local drives (never flag unplugged USB / external drives).
+                let Some(drive_root) = extract_local_drive_root(&target_path) else {
+                    skipped_count += 1;
+                    continue;
+                };
+                if !Path::new(&drive_root).exists() {
+                    skipped_count += 1;
+                    continue;
+                }
+
+                if Path::new(&target_path).exists() {
+                    continue;
+                }
+
+                if !seen_paths.insert(normalize_windows_path(&shortcut_str)) {
+                    continue;
+                }
+
+                items.push(BrokenShortcutItem {
+                    id: Uuid::new_v4().to_string(),
+                    name: fname,
+                    shortcut_path: shortcut_str.clone(),
+                    target_path,
+                    location_label: label.to_string(),
+                    size_bytes: fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+                    modified_at_ms: path_modified_ms(&path),
+                    requires_elevation: path_requires_elevation(&shortcut_str),
+                });
+            }
+        }
+    }
+
+    items.sort_by(|a, b| {
+        a.location_label.cmp(&b.location_label).then_with(|| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        })
+    });
+
+    Ok(BrokenShortcutScanResult {
+        items,
+        scanned_count,
+        skipped_count,
+    })
+}
+
+/// Moves selected broken shortcuts to Recycle Bin via the 3-layer safe cleanup pipeline
+/// (automatically prompting on-demand UAC for Public Desktop / All Users Start Menu items).
+pub fn cleanup_broken_shortcuts(items: Vec<BrokenShortcutItem>) -> Result<CleanupReport, String> {
+    let request = CleanupRequest {
+        app_id: "broken-shortcuts".to_string(),
+        app_name: "Broken Shortcuts".to_string(),
+        selected_items: items
+            .into_iter()
+            .map(|it| LeftoverItem {
+                id: it.id,
+                kind: LeftoverKind::File,
+                path: it.shortcut_path,
+                confidence: LeftoverConfidence::High,
+                reason: format!("Broken shortcut targeting missing {}", it.target_path),
+                size_bytes: it.size_bytes,
+                value_name: None,
+                modified_at_ms: it.modified_at_ms,
+            })
+            .collect(),
+        create_restore_point: false,
+    };
+
+    execute_cleanup(request)
 }

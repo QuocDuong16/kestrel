@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "windows", test))]
+pub mod lnk;
 pub mod safety;
 pub mod sessions;
 pub mod types;
@@ -12,21 +14,23 @@ use std::path::Path;
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    close_running_processes, create_restore_point, create_restore_point_direct, execute_cleanup,
-    execute_cleanup_direct, find_running_processes, list_installed_apps, run_native_uninstaller,
+    cleanup_broken_shortcuts, close_running_processes, create_restore_point,
+    create_restore_point_direct, execute_cleanup, execute_cleanup_direct, find_running_processes,
+    list_installed_apps, list_store_apps, run_native_uninstaller, scan_broken_shortcuts,
     scan_leftovers,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    close_running_processes, create_restore_point, create_restore_point_direct, execute_cleanup,
-    execute_cleanup_direct, find_running_processes, list_installed_apps, run_native_uninstaller,
+    cleanup_broken_shortcuts, close_running_processes, create_restore_point,
+    create_restore_point_direct, execute_cleanup, execute_cleanup_direct, find_running_processes,
+    list_installed_apps, list_store_apps, run_native_uninstaller, scan_broken_shortcuts,
     scan_leftovers,
 };
 
 pub use types::{
-    CleanupReport, CleanupRequest, CloseProcessesResult, ElevatedCleanupOutput, InstalledApp,
-    LeftoverScanResult, PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode,
-    UninstallRunResult,
+    BrokenShortcutItem, BrokenShortcutScanResult, CleanupReport, CleanupRequest,
+    CloseProcessesResult, ElevatedCleanupOutput, InstalledApp, LeftoverScanResult,
+    PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 
 /// Executes a single serialized `CleanupRequest` from disk and writes the resulting

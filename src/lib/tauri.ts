@@ -186,7 +186,7 @@ export interface PendingIntercept {
   source: string;
 }
 
-export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu";
+export type RegistryHive = "hklm" | "hklmWow6432" | "hkcu" | "appx";
 export type ScanMode = "safe" | "moderate" | "advanced";
 export type LeftoverKind = "file" | "directory" | "registryKey" | "registryValue";
 export type LeftoverConfidence = "high" | "medium";
@@ -207,6 +207,25 @@ export interface InstalledApp {
   urlInfoAbout?: string | null;
   displayIcon?: string | null;
   iconDataUrl?: string | null;
+  packageFullName?: string | null;
+  packageFamilyName?: string | null;
+}
+
+export interface BrokenShortcutItem {
+  id: string;
+  name: string;
+  shortcutPath: string;
+  targetPath: string;
+  locationLabel: string;
+  sizeBytes: number;
+  modifiedAtMs?: number | null;
+  requiresElevation: boolean;
+}
+
+export interface BrokenShortcutScanResult {
+  items: BrokenShortcutItem[];
+  scannedCount: number;
+  skippedCount: number;
 }
 
 export interface LeftoverItem {
@@ -1001,6 +1020,37 @@ export async function executeLeftoverCleanup(
     };
   }
   return invoke<CleanupReport>("execute_leftover_cleanup", { request });
+}
+
+export async function listStoreApps(): Promise<InstalledApp[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<InstalledApp[]>("list_store_apps");
+}
+
+export async function scanBrokenShortcuts(): Promise<BrokenShortcutScanResult> {
+  if (!isTauriRuntime()) {
+    return { items: [], scannedCount: 0, skippedCount: 0 };
+  }
+  return invoke<BrokenShortcutScanResult>("scan_broken_shortcuts");
+}
+
+export async function cleanupBrokenShortcuts(
+  items: BrokenShortcutItem[],
+): Promise<CleanupReport> {
+  if (!isTauriRuntime()) {
+    return {
+      backupRegFiles: [],
+      restorePointCreated: false,
+      restorePointNote: "Browser preview mode.",
+      trashedFiles: items.map((i) => i.shortcutPath),
+      deletedRegistryKeys: [],
+      blockedItems: [],
+      failedItems: [],
+    };
+  }
+  return invoke<CleanupReport>("cleanup_broken_shortcuts", { items });
 }
 
 export interface SystemGlance {

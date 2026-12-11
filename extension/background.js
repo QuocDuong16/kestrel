@@ -1,8 +1,11 @@
 import {
+  CONTEXT_MENU_ITEM_ID,
+  CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
   evaluateDownloadIntercept,
   extractBaseFilename,
   isHttpUrl,
+  resolveContextMenuTarget,
 } from "./intercept-rules.js";
 
 const HANDOFF_TIMEOUT_MS = 3500;
@@ -303,3 +306,76 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     removed: true,
   });
 });
+
+function registerContextMenus() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_ITEM_ID,
+      title: "Download with Kestrel",
+      contexts: ["link", "image", "video", "audio"],
+    });
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_PAGE_ID,
+      title: "Download Page Video with Kestrel",
+      contexts: ["page"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+  });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  registerContextMenus();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  registerContextMenus();
+});
+
+if (chrome.contextMenus?.onClicked) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    void (async () => {
+      const target = resolveContextMenuTarget(info, tab);
+      if (!target.ok) {
+        await recordLastStatus(target.error);
+        return;
+      }
+
+      const settings = await getSettings();
+      if (!settings.token) {
+        await recordLastStatus("Connect Kestrel token in popup before downloading.");
+        return;
+      }
+
+      const alive = await isKestrelRunning(settings.serverUrl);
+      if (!alive) {
+        await recordLastStatus("Kestrel app is offline — launch Kestrel and retry.");
+        return;
+      }
+
+      const cookies = await buildCookieHeader(target.url);
+      const res = await handoffToKestrel(
+        settings,
+        {
+          url: target.url,
+          filename: target.filename,
+          cookies,
+          referer: target.referer,
+          userAgent: navigator.userAgent,
+          source: target.source,
+        },
+        "/api/v1/intercept",
+      );
+
+      if (res.ok) {
+        await recordLastStatus(
+          `Sent to Island: ${target.filename || target.url}`,
+        );
+      } else {
+        await recordLastStatus(
+          `Right-click handoff failed (${res.error || "Kestrel rejected request"})`,
+        );
+      }
+    })();
+  });
+}

@@ -115,6 +115,8 @@ mod tests {
                 url_info_about: Some("https://opencode.ai".to_string()),
                 display_icon: None,
                 icon_data_url: None,
+                package_full_name: None,
+                package_family_name: None,
             },
             scan_mode: ScanMode::Moderate,
             restore_point_created: true,

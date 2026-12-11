@@ -6,6 +6,7 @@ pub enum RegistryHive {
     Hklm,
     HklmWow6432,
     Hkcu,
+    Appx,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -39,6 +40,10 @@ pub struct InstalledApp {
     pub display_icon: Option<String>,
     #[serde(default)]
     pub icon_data_url: Option<String>,
+    #[serde(default)]
+    pub package_full_name: Option<String>,
+    #[serde(default)]
+    pub package_family_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +153,27 @@ pub struct CleanupReport {
     pub deleted_registry_keys: Vec<String>,
     pub blocked_items: Vec<String>,
     pub failed_items: Vec<CleanupFailure>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokenShortcutItem {
+    pub id: String,
+    pub name: String,
+    pub shortcut_path: String,
+    pub target_path: String,
+    pub location_label: String,
+    pub size_bytes: u64,
+    pub modified_at_ms: Option<u64>,
+    pub requires_elevation: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokenShortcutScanResult {
+    pub items: Vec<BrokenShortcutItem>,
+    pub scanned_count: usize,
+    pub skipped_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

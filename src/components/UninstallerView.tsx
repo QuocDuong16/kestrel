@@ -9,12 +9,15 @@ import {
   Folder,
   FolderOpen,
   History,
+  Link2Off,
   Loader2,
   MoreVertical,
+  Monitor,
   RefreshCw,
   Search,
   Shield,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
   X,
 } from "lucide-react";
@@ -35,6 +38,7 @@ import {
   executeLeftoverCleanup,
   listInstalledApps,
   listPendingUninstallSessions,
+  listStoreApps,
   openAppInstallFolder,
   runNativeUninstaller,
   savePendingUninstallSession,
@@ -48,8 +52,10 @@ import {
   type ScanMode,
   type UninstallRunResult,
 } from "../lib/tauri";
+import { BrokenShortcutsPanel } from "./BrokenShortcutsPanel";
 import { RegistryTreeView } from "./RegistryTreeView";
 
+type UninstallerSubTab = "desktop" | "store" | "shortcuts";
 type SizeFilter = "all" | "50mb" | "200mb" | "500mb";
 type SortOrder = "name" | "size-desc" | "date-desc";
 
@@ -326,7 +332,11 @@ const MENU_ITEM_CLASS =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle-hover disabled:cursor-not-allowed disabled:opacity-45";
 
 export function UninstallerView() {
+  const [subTab, setSubTab] = useState<UninstallerSubTab>("desktop");
   const [apps, setApps] = useState<InstalledApp[]>([]);
+  const [storeApps, setStoreApps] = useState<InstalledApp[]>([]);
+  const [storeLoaded, setStoreLoaded] = useState(false);
+  const [loadingStore, setLoadingStore] = useState(false);
   const [pendingSessions, setPendingSessions] = useState<
     PendingUninstallSession[]
   >([]);
@@ -341,6 +351,20 @@ export function UninstallerView() {
   const [stage, setStage] = useState<WorkflowStage>({ kind: "list" });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
+  const loadStoreAppsList = useCallback(async () => {
+    setLoadingStore(true);
+    setError(null);
+    try {
+      const list = await listStoreApps();
+      setStoreApps(list);
+      setStoreLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingStore(false);
+    }
+  }, []);
+
   const loadAppsAndSessions = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -351,12 +375,30 @@ export function UninstallerView() {
       ]);
       setApps(list);
       setPendingSessions(sessions);
+      if (storeLoaded) {
+        const storeList = await listStoreApps();
+        setStoreApps(storeList);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [storeLoaded]);
+
+  const handleSelectSubTab = useCallback(
+    (nextTab: UninstallerSubTab) => {
+      setSubTab(nextTab);
+      setSearchQuery("");
+      setPublisherFilter("all");
+      setSizeFilter("all");
+      setError(null);
+      if (nextTab === "store" && !storeLoaded && !loadingStore) {
+        void loadStoreAppsList();
+      }
+    },
+    [loadStoreAppsList, loadingStore, storeLoaded],
+  );
 
   useEffect(() => {
     let active = true;
@@ -399,21 +441,24 @@ export function UninstallerView() {
     };
   }, [contextMenu]);
 
+  const activeApps = subTab === "store" ? storeApps : apps;
+  const activeLoading = subTab === "store" ? loadingStore : loading;
+
   const publishers = useMemo(() => {
     const unique = new Set<string>();
-    for (const app of apps) {
+    for (const app of activeApps) {
       if (app.publisher && app.publisher.trim()) {
         unique.add(app.publisher.trim());
       }
     }
     return [...unique].sort((a, b) => a.localeCompare(b));
-  }, [apps]);
+  }, [activeApps]);
 
   const filteredApps = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const minKb = minKbForSizeFilter(sizeFilter);
 
-    const matched = apps.filter((app) => {
+    const matched = activeApps.filter((app) => {
       if (app.estimatedSizeKb < minKb) return false;
       if (
         publisherFilter !== "all" &&
@@ -439,7 +484,7 @@ export function UninstallerView() {
     return [...matched].sort((a, b) =>
       a.displayName.localeCompare(b.displayName),
     );
-  }, [apps, publisherFilter, searchQuery, sizeFilter, sortOrder]);
+  }, [activeApps, publisherFilter, searchQuery, sizeFilter, sortOrder]);
 
   const handleOpenAppMenu = useCallback(
     (event: MouseEvent, app: InstalledApp) => {
@@ -870,20 +915,98 @@ export function UninstallerView() {
           </span>
         </div>
 
-        {stage.kind === "list" && (
+        {stage.kind === "list" && subTab !== "shortcuts" && (
           <button
             type="button"
-            onClick={() => void loadAppsAndSessions()}
-            disabled={loading}
+            onClick={() =>
+              void (subTab === "store"
+                ? loadStoreAppsList()
+                : loadAppsAndSessions())
+            }
+            disabled={activeLoading}
             className={SUBTLE_BTN_CLASS}
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-ink-secondary ${loading ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
           </button>
         )}
       </header>
+
+      {/* 3-Tab Sub-Navigation: Desktop Apps · Store Apps · Broken Shortcuts */}
+      {stage.kind === "list" && (
+        <div
+          role="tablist"
+          aria-label="Uninstaller sections"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-xl border border-border-subtle bg-panel p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "desktop"}
+            onClick={() => handleSelectSubTab("desktop")}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+              subTab === "desktop"
+                ? "bg-cta text-cta-ink"
+                : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            <span>Desktop Apps</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+                subTab === "desktop"
+                  ? "bg-cta-ink/15 text-cta-ink"
+                  : "bg-recessed text-ink-muted"
+              }`}
+            >
+              {apps.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "store"}
+            onClick={() => handleSelectSubTab("store")}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+              subTab === "store"
+                ? "bg-cta text-cta-ink"
+                : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5" />
+            <span>Store Apps</span>
+            {storeLoaded && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+                  subTab === "store"
+                    ? "bg-cta-ink/15 text-cta-ink"
+                    : "bg-recessed text-ink-muted"
+                }`}
+              >
+                {storeApps.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "shortcuts"}
+            onClick={() => handleSelectSubTab("shortcuts")}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+              subTab === "shortcuts"
+                ? "bg-cta text-cta-ink"
+                : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
+            }`}
+          >
+            <Link2Off className="h-3.5 w-3.5" />
+            <span>Broken Shortcuts</span>
+          </button>
+        </div>
+      )}
 
       {error && (
         <div
@@ -945,8 +1068,13 @@ export function UninstallerView() {
         </div>
       )}
 
-      {/* Main Installed Applications List */}
-      {stage.kind === "list" && (
+      {/* Broken Shortcuts Cleaner Sub-tab */}
+      {stage.kind === "list" && subTab === "shortcuts" && (
+        <BrokenShortcutsPanel />
+      )}
+
+      {/* Main Installed Applications List (Desktop or Microsoft Store) */}
+      {stage.kind === "list" && subTab !== "shortcuts" && (
         <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
           <div className="grid grid-cols-1 gap-3 border-b border-border-subtle p-4 md:grid-cols-12">
             <div className="md:col-span-5">
@@ -1025,18 +1153,25 @@ export function UninstallerView() {
 
           <div className="flex items-center justify-between border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11px] text-ink-muted">
             <span className="tabular-nums">
-              {filteredApps.length} installed{" "}
+              {filteredApps.length}{" "}
+              {subTab === "store" ? "Microsoft Store" : "installed"}{" "}
               {filteredApps.length === 1 ? "application" : "applications"}
             </span>
             <span>
-              4-step uninstall wizard · Right-click row for advanced actions
+              {subTab === "store"
+                ? "Core Windows & runtime packages safely hidden · Remove-AppxPackage + leftover sweep"
+                : "4-step uninstall wizard · Right-click row for advanced actions"}
             </span>
           </div>
 
-          {loading ? (
+          {activeLoading ? (
             <div className="flex flex-1 flex-col items-center justify-center py-16 text-xs text-ink-muted">
               <Loader2 className="mb-2 h-4 w-4 animate-spin text-sky-text" />
-              <span>Reading installed applications &amp; icons...</span>
+              <span>
+                {subTab === "store"
+                  ? "Reading Microsoft Store (Appx) packages & logos..."
+                  : "Reading installed applications & icons..."}
+              </span>
             </div>
           ) : filteredApps.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">

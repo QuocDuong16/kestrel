@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  CONTEXT_MENU_ITEM_ID,
+  CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
   evaluateDownloadIntercept,
+  resolveContextMenuTarget,
 } from "../extension/intercept-rules.js";
 
 const CONNECTED_SETTINGS = {
@@ -80,5 +83,56 @@ describe("extension intercept-rules", () => {
     );
     assert.equal(htmlDoc.intercept, false);
     assert.equal(htmlDoc.reason, "ignored-web-extension");
+  });
+
+  it("resolves right-click links, images, and blob video streams for Download with Kestrel", () => {
+    const imgTarget = resolveContextMenuTarget(
+      {
+        menuItemId: CONTEXT_MENU_ITEM_ID,
+        mediaType: "image",
+        srcUrl: "https://cdn.example.com/assets/hero%20banner.webp",
+        linkUrl: "https://example.com/post/123",
+        pageUrl: "https://example.com/gallery",
+      },
+      null,
+    );
+    assert.equal(imgTarget.ok, true);
+    assert.equal(imgTarget.url, "https://cdn.example.com/assets/hero%20banner.webp");
+    assert.equal(imgTarget.filename, "hero banner.webp");
+    assert.equal(imgTarget.referer, "https://example.com/gallery");
+
+    // YouTube/TikTok MSE blob video falls back to pageUrl for yt-dlp
+    const blobVideo = resolveContextMenuTarget(
+      {
+        menuItemId: CONTEXT_MENU_ITEM_ID,
+        mediaType: "video",
+        srcUrl: "blob:https://www.youtube.com/abcd-1234",
+        pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      },
+      null,
+    );
+    assert.equal(blobVideo.ok, true);
+    assert.equal(blobVideo.url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+
+    const linkTarget = resolveContextMenuTarget(
+      {
+        menuItemId: CONTEXT_MENU_ITEM_ID,
+        linkUrl: "https://dl.teamviewer.com/download/TeamViewer_Setup_x64.exe",
+        pageUrl: "https://www.teamviewer.com/en/download/windows/",
+      },
+      null,
+    );
+    assert.equal(linkTarget.ok, true);
+    assert.equal(linkTarget.filename, "TeamViewer_Setup_x64.exe");
+
+    const pageVideo = resolveContextMenuTarget(
+      {
+        menuItemId: CONTEXT_MENU_PAGE_ID,
+        pageUrl: "https://www.tiktok.com/@creator/video/123456",
+      },
+      null,
+    );
+    assert.equal(pageVideo.ok, true);
+    assert.equal(pageVideo.url, "https://www.tiktok.com/@creator/video/123456");
   });
 });

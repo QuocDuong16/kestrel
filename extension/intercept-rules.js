@@ -169,3 +169,98 @@ export function evaluateDownloadIntercept(item, rawSettings) {
     extension,
   };
 }
+
+export const CONTEXT_MENU_ITEM_ID = "kestrel-download-target";
+export const CONTEXT_MENU_PAGE_ID = "kestrel-download-page-video";
+
+/**
+ * Resolves the target HTTP(S) download URL, referer, and optional filename hint from a
+ * Chrome `contextMenus.onClicked` payload.
+ *
+ * Special-cases `<video>`/`<audio>` elements whose `srcUrl` is a `blob:` MSE stream
+ * (YouTube, Facebook, TikTok, etc.) by falling back to `pageUrl` so `yt-dlp` resolves it.
+ */
+export function resolveContextMenuTarget(info, tab) {
+  const pageUrl = isHttpUrl(info?.pageUrl)
+    ? info.pageUrl
+    : isHttpUrl(tab?.url)
+      ? tab.url
+      : undefined;
+
+  if (info?.menuItemId === CONTEXT_MENU_PAGE_ID) {
+    if (!pageUrl) {
+      return { ok: false, error: "This page does not have an HTTP(S) URL." };
+    }
+    return {
+      ok: true,
+      url: pageUrl,
+      referer: pageUrl,
+      filename: undefined,
+      source: "Chrome Menu",
+    };
+  }
+
+  const srcUrl = typeof info?.srcUrl === "string" ? info.srcUrl : "";
+  const linkUrl = typeof info?.linkUrl === "string" ? info.linkUrl : "";
+  const mediaType = info?.mediaType || "";
+
+  if (isHttpUrl(srcUrl)) {
+    let filename;
+    try {
+      filename = extractBaseFilename(decodeURIComponent(new URL(srcUrl).pathname));
+    } catch {
+      filename = undefined;
+    }
+    return {
+      ok: true,
+      url: srcUrl,
+      referer: pageUrl,
+      filename,
+      source: "Chrome Menu",
+    };
+  }
+
+  if ((mediaType === "video" || mediaType === "audio") && srcUrl.startsWith("blob:") && pageUrl) {
+    return {
+      ok: true,
+      url: pageUrl,
+      referer: pageUrl,
+      filename: undefined,
+      source: "Chrome Menu",
+    };
+  }
+
+  if (isHttpUrl(linkUrl)) {
+    let filename;
+    try {
+      const candidate = extractBaseFilename(decodeURIComponent(new URL(linkUrl).pathname));
+      if (candidate && extractExtension(candidate)) {
+        filename = candidate;
+      }
+    } catch {
+      filename = undefined;
+    }
+    return {
+      ok: true,
+      url: linkUrl,
+      referer: pageUrl,
+      filename,
+      source: "Chrome Menu",
+    };
+  }
+
+  if (pageUrl) {
+    return {
+      ok: true,
+      url: pageUrl,
+      referer: pageUrl,
+      filename: undefined,
+      source: "Chrome Menu",
+    };
+  }
+
+  return {
+    ok: false,
+    error: "No downloadable HTTP(S) link, image, or media URL found here.",
+  };
+}

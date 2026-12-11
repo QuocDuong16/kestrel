@@ -5,14 +5,15 @@ use std::sync::{Mutex, OnceLock};
 use tracing::debug;
 
 use super::safety::{
-    create_backup_directory_path, extract_search_tokens_with_location, is_blocked_fs_path,
-    is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
-    parse_uninstall_command, request_requires_elevation,
+    create_backup_directory_path, extract_search_tokens_with_location, is_blocked_appx_package,
+    is_blocked_fs_path, is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
+    parse_uninstall_command, path_requires_elevation, request_requires_elevation,
 };
 use super::types::{
-    CleanupFailure, CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp,
-    LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, RegistryHive,
-    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
+    BrokenShortcutItem, BrokenShortcutScanResult, CleanupFailure, CleanupReport, CleanupRequest,
+    CloseProcessesResult, InstalledApp, LeftoverConfidence, LeftoverItem, LeftoverKind,
+    LeftoverScanResult, RegistryHive, RestorePointResult, RunningProcessInfo, ScanMode,
+    UninstallRunResult,
 };
 
 fn removed_mock_ids() -> &'static Mutex<HashSet<String>> {
@@ -48,6 +49,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://discord.com".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VLC media player"
@@ -70,6 +73,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://www.videolan.org".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
         InstalledApp {
             id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OpenCode".to_string(),
@@ -93,6 +98,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://opencode.ai".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
         InstalledApp {
             id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Obsidian".to_string(),
@@ -114,6 +121,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://obsidian.md".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\7-Zip"
@@ -136,6 +145,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://www.7-zip.org".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
         InstalledApp {
             id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Postman".to_string(),
@@ -156,6 +167,8 @@ fn seed_mock_apps() -> Vec<InstalledApp> {
             url_info_about: Some("https://www.postman.com".to_string()),
             display_icon: None,
             icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
         },
     ]
 }
@@ -192,6 +205,32 @@ pub fn create_restore_point(app_name: &str) -> Result<RestorePointResult, String
 
 /// Simulates running the native Windows uninstaller on Linux.
 pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
+    if app.hive == RegistryHive::Appx {
+        if let Some(pkg) = app.package_full_name.as_deref()
+            && is_blocked_appx_package(pkg)
+        {
+            return Err(format!(
+                "Blocked by Layer 1 safety: {pkg} is a protected Windows system package."
+            ));
+        }
+        if let Ok(mut removed) = removed_mock_ids().lock() {
+            removed.insert(app.id.clone());
+        }
+        return Ok(UninstallRunResult {
+            app_id: app.id.clone(),
+            launched_command: app
+                .uninstall_string
+                .clone()
+                .unwrap_or_else(|| format!("Remove-AppxPackage {}", app.display_name)),
+            exit_code: Some(0),
+            succeeded: true,
+            message: format!(
+                "Simulated Remove-AppxPackage for {} (Linux mock). Choose a scan mode and click Scan.",
+                app.display_name
+            ),
+        });
+    }
+
     let cmd = app
         .uninstall_string
         .clone()
@@ -228,6 +267,20 @@ pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScan
         .collect();
 
     let mut items = Vec::new();
+    if app.hive == RegistryHive::Appx
+        && let Some(family) = app.package_family_name.as_deref()
+    {
+        items.push(LeftoverItem {
+            id: format!("mock-appx-pkg-{slug}"),
+            kind: LeftoverKind::Directory,
+            path: format!(r"C:\Users\dev\AppData\Local\Packages\{family}"),
+            confidence: LeftoverConfidence::High,
+            reason: "Microsoft Store package state folder (%LocalAppData%\\Packages)".to_string(),
+            size_bytes: 34_600_000,
+            value_name: None,
+            modified_at_ms: Some(1_765_000_000_000),
+        });
+    }
     let sample_ts = 1_764_500_000_000u64;
 
     if let Some(loc) = app.install_location.as_deref()
@@ -512,6 +565,200 @@ pub fn find_running_processes(app: &InstalledApp) -> Result<Vec<RunningProcessIn
     }
 
     Ok(Vec::new())
+}
+
+fn removed_mock_shortcuts() -> &'static Mutex<HashSet<String>> {
+    static REMOVED_LNKS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    REMOVED_LNKS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn seed_mock_store_apps() -> Vec<InstalledApp> {
+    vec![
+        InstalledApp {
+            id: "APPX::SpotifyAB.SpotifyMusic_1.252.442.0_x64__zpdnekdrzrea0".to_string(),
+            display_name: "Spotify Music".to_string(),
+            publisher: Some("Spotify AB".to_string()),
+            display_version: Some("1.252.442.0".to_string()),
+            install_location: Some(
+                r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.252.442.0_x64__zpdnekdrzrea0"
+                    .to_string(),
+            ),
+            uninstall_string: Some(
+                "Remove-AppxPackage -Package 'SpotifyAB.SpotifyMusic_1.252.442.0_x64__zpdnekdrzrea0'"
+                    .to_string(),
+            ),
+            quiet_uninstall_string: None,
+            estimated_size_kb: 248_500,
+            install_date: Some("20261115".to_string()),
+            registry_key_path: "APPX\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0".to_string(),
+            hive: RegistryHive::Appx,
+            architecture: "x64".to_string(),
+            url_info_about: None,
+            display_icon: None,
+            icon_data_url: None,
+            package_full_name: Some(
+                "SpotifyAB.SpotifyMusic_1.252.442.0_x64__zpdnekdrzrea0".to_string(),
+            ),
+            package_family_name: Some("SpotifyAB.SpotifyMusic_zpdnekdrzrea0".to_string()),
+        },
+        InstalledApp {
+            id: "APPX::5319275A.WhatsAppDesktop_2.2449.4.0_x64__cv1g1gvanyjgm".to_string(),
+            display_name: "WhatsApp".to_string(),
+            publisher: Some("WhatsApp Inc.".to_string()),
+            display_version: Some("2.2449.4.0".to_string()),
+            install_location: Some(
+                r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2449.4.0_x64__cv1g1gvanyjgm"
+                    .to_string(),
+            ),
+            uninstall_string: Some(
+                "Remove-AppxPackage -Package '5319275A.WhatsAppDesktop_2.2449.4.0_x64__cv1g1gvanyjgm'"
+                    .to_string(),
+            ),
+            quiet_uninstall_string: None,
+            estimated_size_kb: 184_200,
+            install_date: Some("20261028".to_string()),
+            registry_key_path: "APPX\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm".to_string(),
+            hive: RegistryHive::Appx,
+            architecture: "x64".to_string(),
+            url_info_about: None,
+            display_icon: None,
+            icon_data_url: None,
+            package_full_name: Some(
+                "5319275A.WhatsAppDesktop_2.2449.4.0_x64__cv1g1gvanyjgm".to_string(),
+            ),
+            package_family_name: Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm".to_string()),
+        },
+        InstalledApp {
+            id: "APPX::Microsoft.WindowsTerminal_1.22.3232.0_x64__8wekyb3d8bbwe".to_string(),
+            display_name: "Windows Terminal".to_string(),
+            publisher: Some("Microsoft Corporation".to_string()),
+            display_version: Some("1.22.3232.0".to_string()),
+            install_location: Some(
+                r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.22.3232.0_x64__8wekyb3d8bbwe"
+                    .to_string(),
+            ),
+            uninstall_string: Some(
+                "Remove-AppxPackage -Package 'Microsoft.WindowsTerminal_1.22.3232.0_x64__8wekyb3d8bbwe'"
+                    .to_string(),
+            ),
+            quiet_uninstall_string: None,
+            estimated_size_kb: 62_400,
+            install_date: Some("20261102".to_string()),
+            registry_key_path: "APPX\\Microsoft.WindowsTerminal_8wekyb3d8bbwe".to_string(),
+            hive: RegistryHive::Appx,
+            architecture: "x64".to_string(),
+            url_info_about: None,
+            display_icon: None,
+            icon_data_url: None,
+            package_full_name: Some(
+                "Microsoft.WindowsTerminal_1.22.3232.0_x64__8wekyb3d8bbwe".to_string(),
+            ),
+            package_family_name: Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe".to_string()),
+        },
+    ]
+}
+
+/// Lists mock Microsoft Store (Appx) applications on Linux.
+pub fn list_store_apps() -> Result<Vec<InstalledApp>, String> {
+    let removed = removed_mock_ids()
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+
+    let mut apps: Vec<InstalledApp> = seed_mock_store_apps()
+        .into_iter()
+        .filter(|app| {
+            !removed.contains(&app.id)
+                && !app
+                    .package_full_name
+                    .as_deref()
+                    .is_some_and(is_blocked_appx_package)
+        })
+        .collect();
+    apps.sort_by(|a, b| {
+        a.display_name
+            .to_ascii_lowercase()
+            .cmp(&b.display_name.to_ascii_lowercase())
+    });
+    Ok(apps)
+}
+
+/// Scans mock broken Desktop / Start Menu shortcuts on Linux.
+pub fn scan_broken_shortcuts() -> Result<BrokenShortcutScanResult, String> {
+    let removed = removed_mock_shortcuts()
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+
+    let candidates = vec![
+        BrokenShortcutItem {
+            id: "mock-lnk-1".to_string(),
+            name: "Old Game Launcher.lnk".to_string(),
+            shortcut_path: r"C:\Users\dev\Desktop\Old Game Launcher.lnk".to_string(),
+            target_path: r"D:\Games\OldGame\Launcher.exe".to_string(),
+            location_label: "Desktop".to_string(),
+            size_bytes: 1_428,
+            modified_at_ms: Some(1_765_000_000_000),
+            requires_elevation: path_requires_elevation(
+                r"C:\Users\dev\Desktop\Old Game Launcher.lnk",
+            ),
+        },
+        BrokenShortcutItem {
+            id: "mock-lnk-2".to_string(),
+            name: "Legacy Editor.lnk".to_string(),
+            shortcut_path:
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Legacy\Legacy Editor.lnk"
+                    .to_string(),
+            target_path: r"C:\Program Files\Legacy Editor\editor.exe".to_string(),
+            location_label: "All Users Start Menu".to_string(),
+            size_bytes: 1_964,
+            modified_at_ms: Some(1_764_100_000_000),
+            requires_elevation: path_requires_elevation(
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Legacy\Legacy Editor.lnk",
+            ),
+        },
+    ];
+
+    let items: Vec<BrokenShortcutItem> = candidates
+        .into_iter()
+        .filter(|item| !removed.contains(&item.shortcut_path))
+        .collect();
+
+    Ok(BrokenShortcutScanResult {
+        items,
+        scanned_count: 42,
+        skipped_count: 7,
+    })
+}
+
+/// Simulates trashing selected broken shortcuts on Linux while enforcing Layer 1 blocklist.
+pub fn cleanup_broken_shortcuts(items: Vec<BrokenShortcutItem>) -> Result<CleanupReport, String> {
+    let req = CleanupRequest {
+        app_id: "broken-shortcuts".to_string(),
+        app_name: "Broken Shortcuts".to_string(),
+        selected_items: items
+            .iter()
+            .map(|it| LeftoverItem {
+                id: it.id.clone(),
+                kind: LeftoverKind::File,
+                path: it.shortcut_path.clone(),
+                confidence: LeftoverConfidence::High,
+                reason: format!("Broken shortcut targeting missing {}", it.target_path),
+                size_bytes: it.size_bytes,
+                value_name: None,
+                modified_at_ms: it.modified_at_ms,
+            })
+            .collect(),
+        create_restore_point: false,
+    };
+
+    let report = execute_cleanup(req)?;
+    if let Ok(mut removed) = removed_mock_shortcuts().lock() {
+        for trashed in &report.trashed_files {
+            removed.insert(trashed.clone());
+        }
+    }
+    Ok(report)
 }
 
 /// Simulates closing confirmed mock processes on Linux.

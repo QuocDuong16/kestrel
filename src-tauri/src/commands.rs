@@ -16,8 +16,9 @@ use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
 use crate::telemetry::SystemGlance;
 use crate::uninstaller::{
-    CleanupReport, CleanupRequest, CloseProcessesResult, InstalledApp, LeftoverScanResult,
-    PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
+    BrokenShortcutItem, BrokenShortcutScanResult, CleanupReport, CleanupRequest,
+    CloseProcessesResult, InstalledApp, LeftoverScanResult, PendingUninstallSession,
+    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
 use crate::{dashboard, island, platform, shelf, telemetry, uninstaller, updater};
@@ -491,6 +492,29 @@ pub async fn scan_app_leftovers(
     tokio::task::spawn_blocking(move || uninstaller::scan_leftovers(&app, resolved_mode))
         .await
         .map_err(|err| format!("leftover scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn list_store_apps() -> Result<Vec<InstalledApp>, String> {
+    tokio::task::spawn_blocking(uninstaller::list_store_apps)
+        .await
+        .map_err(|err| format!("store app scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn scan_broken_shortcuts() -> Result<BrokenShortcutScanResult, String> {
+    tokio::task::spawn_blocking(uninstaller::scan_broken_shortcuts)
+        .await
+        .map_err(|err| format!("shortcut scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn cleanup_broken_shortcuts(
+    items: Vec<BrokenShortcutItem>,
+) -> Result<CleanupReport, String> {
+    tokio::task::spawn_blocking(move || uninstaller::cleanup_broken_shortcuts(items))
+        .await
+        .map_err(|err| format!("shortcut cleanup task failed: {err}"))?
 }
 
 #[tauri::command]

@@ -78,15 +78,31 @@ const PROTECTED_CONTAINER_PATHS: &[&str] = &[
     "program files (x86)",
     "program files\\common files",
     "program files (x86)\\common files",
+    "program files\\windowsapps",
     "programdata",
     "programdata\\microsoft",
     "users",
     "users\\default",
     "users\\public",
+    "users\\public\\desktop",
     "windows",
     "boot",
     "efi",
     "perflogs",
+];
+
+/// Protected Windows Start Menu subfolders that must never be deleted during shortcut cleanup.
+const PROTECTED_START_MENU_SUBDIRS: &[&str] = &[
+    "administrative tools",
+    "windows tools",
+    "system tools",
+    "accessories",
+    "accessibility",
+    "maintenance",
+    "startup",
+    "windows powershell",
+    "windows system",
+    "windows administrative tools",
 ];
 
 /// Relative path suffixes inside a user profile that must NEVER be deleted as a whole or under Microsoft.
@@ -94,6 +110,7 @@ const BLOCKED_USER_SUBPATHS: &[&str] = &[
     "appdata",
     "appdata\\roaming",
     "appdata\\local",
+    "appdata\\local\\packages",
     "appdata\\locallow",
     "appdata\\roaming\\microsoft",
     "appdata\\local\\microsoft",
@@ -105,6 +122,103 @@ const BLOCKED_USER_SUBPATHS: &[&str] = &[
     "videos",
     "music",
 ];
+
+/// Microsoft Store / MSIX system package name prefixes strictly forbidden from listing or removal.
+const BLOCKED_APPX_PREFIXES: &[&str] = &[
+    "windows.",
+    "microsoft.windows.",
+    "microsoft.vclibs",
+    "microsoft.ui.xaml",
+    "microsoft.net.native",
+    "microsoft.windowsappruntime",
+    "microsoft.services.store",
+    "microsoft.desktopappinstaller",
+    "microsoft.windowsstore",
+    "microsoft.storepurchaseapp",
+    "microsoft.sechealthui",
+    "microsoft.aad.",
+    "microsoft.accountscontrol",
+    "microsoft.bioenrollment",
+    "microsoft.creddialoghost",
+    "microsoft.lockapp",
+    "microsoft.microsoftedge",
+    "microsoft.win32webviewhost",
+    "microsoft.ecapp",
+    "microsoft.asynctextservice",
+    "microsoft.winget.",
+    "microsoft.heifimageextension",
+    "microsoft.vp9videoextensions",
+    "microsoft.webmediaextensions",
+    "microsoft.webpimageextension",
+    "microsoft.rawimageextension",
+    "microsoft.av1videoextension",
+    "microsoft.mpeg2videoextension",
+    "microsoft.hevcvideoextension",
+    "microsoft.directx",
+    "microsoft.d3d",
+    "microsoft.languageexperiencepack",
+    "microsoft.startexperiencesapp",
+    "microsoft.widgetsplatformruntime",
+    "microsoft.screenSketch",
+    "microsoft.gamingservices",
+    "microsoft.xboxidentityprovider",
+];
+
+/// Returns `true` if a Microsoft Store / Appx package name (or package family/full name) is
+/// a protected Windows OS / runtime framework component that must never be offered for removal.
+pub fn is_blocked_appx_package(package_name: &str) -> bool {
+    let lower = package_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return true;
+    }
+    BLOCKED_APPX_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(&prefix.to_ascii_lowercase()))
+        || lower.starts_with("microsoft.system")
+}
+
+/// Returns `true` if `tail` (normalized drive-relative lowercase path) is a safe third-party
+/// shortcut file or folder strictly inside Start Menu\Programs or Taskbar Pinned shortcuts.
+fn is_allowed_shortcut_path(tail: &str) -> bool {
+    // 1. All Users Start Menu: `programdata\microsoft\windows\start menu\programs\<child>`
+    if let Some(child) =
+        tail.strip_prefix("programdata\\microsoft\\windows\\start menu\\programs\\")
+    {
+        if child.is_empty() {
+            return false;
+        }
+        let first_seg = child.split('\\').next().unwrap_or_default();
+        return !PROTECTED_START_MENU_SUBDIRS.contains(&first_seg);
+    }
+
+    // 2. User-scoped Start Menu & Taskbar pinned `.lnk` files
+    if let Some(after_users) = tail.strip_prefix("users\\") {
+        let mut parts = after_users.splitn(2, '\\');
+        let user_dir = parts.next().unwrap_or_default();
+        let Some(sub) = parts.next() else {
+            return false;
+        };
+        if user_dir.is_empty() || user_dir == "default" || user_dir == "public" {
+            return false;
+        }
+        if let Some(child) =
+            sub.strip_prefix("appdata\\roaming\\microsoft\\windows\\start menu\\programs\\")
+        {
+            if child.is_empty() {
+                return false;
+            }
+            let first_seg = child.split('\\').next().unwrap_or_default();
+            return !PROTECTED_START_MENU_SUBDIRS.contains(&first_seg);
+        }
+        if let Some(child) = sub.strip_prefix(
+            "appdata\\roaming\\microsoft\\internet explorer\\quick launch\\user pinned\\taskbar\\",
+        ) {
+            return !child.is_empty() && child.ends_with(".lnk");
+        }
+    }
+
+    false
+}
 
 /// Normalizes a filesystem path to lowercase Windows backslash form for deterministic safety checks.
 pub fn normalize_windows_path(raw: &str) -> String {
@@ -186,6 +300,12 @@ pub fn is_blocked_fs_path(raw_path: &str) -> bool {
         return true;
     }
 
+    // Allow verified third-party shortcut files/folders under Start Menu\Programs or Taskbar Pinned
+    // (which live under `Microsoft\Windows\Start Menu\Programs` and would otherwise match `windows`).
+    if is_allowed_shortcut_path(tail) {
+        return false;
+    }
+
     // Block Windows OS root, System32, SysWOW64, WinSxS, etc.
     for segment in tail.split('\\') {
         if BLOCKED_PATH_SEGMENTS.contains(&segment) {
@@ -193,7 +313,7 @@ pub fn is_blocked_fs_path(raw_path: &str) -> bool {
         }
     }
 
-    // Block exact top-level protected containers & everything under Common Files / Users\Default / ProgramData\Microsoft.
+    // Block exact top-level protected containers & everything under Common Files / WindowsApps / Users\Default / ProgramData\Microsoft.
     for protected in PROTECTED_CONTAINER_PATHS {
         if tail == *protected {
             return true;
@@ -203,6 +323,7 @@ pub fn is_blocked_fs_path(raw_path: &str) -> bool {
         || tail.starts_with("users\\default\\")
         || tail.starts_with("program files\\common files\\")
         || tail.starts_with("program files (x86)\\common files\\")
+        || tail.starts_with("program files\\windowsapps\\")
         || tail.starts_with("programdata\\microsoft\\")
         || tail.starts_with("boot\\")
         || tail.starts_with("efi\\")
@@ -210,7 +331,7 @@ pub fn is_blocked_fs_path(raw_path: &str) -> bool {
         return true;
     }
 
-    // Block user profile roots (`C:\Users\<name>`) and Microsoft AppData subtrees.
+    // Block user profile roots (`C:\Users\<name>`), Microsoft AppData subtrees, and critical Appx package state.
     if let Some(after_users) = tail.strip_prefix("users\\") {
         let mut parts = after_users.splitn(2, '\\');
         let user_dir = parts.next().unwrap_or_default();
@@ -221,6 +342,12 @@ pub fn is_blocked_fs_path(raw_path: &str) -> bool {
         if let Some(sub) = rest {
             for blocked_sub in BLOCKED_USER_SUBPATHS {
                 if sub == *blocked_sub {
+                    return true;
+                }
+            }
+            if let Some(pkg_rest) = sub.strip_prefix("appdata\\local\\packages\\") {
+                let pkg_folder = pkg_rest.split('\\').next().unwrap_or_default();
+                if is_blocked_appx_package(pkg_folder) {
                     return true;
                 }
             }
@@ -768,7 +895,7 @@ fn adler32(data: &[u8]) -> u32 {
 }
 
 #[cfg(any(target_os = "windows", test))]
-fn encode_base64(input: &[u8]) -> String {
+pub(crate) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
@@ -800,25 +927,29 @@ fn encode_base64(input: &[u8]) -> String {
     out
 }
 
+/// Returns `true` when removing a filesystem path typically requires Administrator (UAC) rights.
+pub fn path_requires_elevation(raw_path: &str) -> bool {
+    let norm = normalize_windows_path(raw_path);
+    let stripped = norm.get(2..).unwrap_or(norm.as_str());
+    stripped.starts_with("\\program files\\")
+        || stripped == "\\program files"
+        || stripped.starts_with("\\program files (x86)\\")
+        || stripped == "\\program files (x86)"
+        || stripped.starts_with("\\programdata\\")
+        || stripped == "\\programdata"
+        || stripped.starts_with("\\users\\public\\")
+        || stripped.starts_with("\\windows\\")
+        || stripped == "\\windows"
+}
+
 /// Returns `true` when removing `item` typically requires Administrator (UAC) privileges on Windows
-/// (such as `Program Files`, `Program Files (x86)`, `ProgramData`, or `HKLM\` registry keys).
+/// (such as `Program Files`, `Program Files (x86)`, `ProgramData`, `Users\Public`, or `HKLM\` keys).
 pub fn item_requires_elevation(item: &LeftoverItem) -> bool {
     match item.kind {
         LeftoverKind::RegistryKey | LeftoverKind::RegistryValue => {
             normalize_registry_key(&item.path).starts_with("HKLM\\")
         }
-        LeftoverKind::File | LeftoverKind::Directory => {
-            let norm = normalize_windows_path(&item.path);
-            let stripped = norm.get(2..).unwrap_or(norm.as_str());
-            stripped.starts_with("\\program files\\")
-                || stripped == "\\program files"
-                || stripped.starts_with("\\program files (x86)\\")
-                || stripped == "\\program files (x86)"
-                || stripped.starts_with("\\programdata\\")
-                || stripped == "\\programdata"
-                || stripped.starts_with("\\windows\\")
-                || stripped == "\\windows"
-        }
+        LeftoverKind::File | LeftoverKind::Directory => path_requires_elevation(&item.path),
     }
 }
 
@@ -833,10 +964,11 @@ mod tests {
 
     use super::{
         ELEVATED_CLEANUP_FLAG, encode_rgba_to_png_data_url, extract_search_tokens,
-        extract_search_tokens_with_location, is_blocked_fs_path, is_blocked_registry_key,
-        is_blocked_registry_value, is_generic_or_too_short_token, item_requires_elevation,
-        matches_candidate_name, parse_display_icon_location, parse_elevated_cleanup_args,
-        parse_uninstall_command, request_requires_elevation,
+        extract_search_tokens_with_location, is_blocked_appx_package, is_blocked_fs_path,
+        is_blocked_registry_key, is_blocked_registry_value, is_generic_or_too_short_token,
+        item_requires_elevation, matches_candidate_name, parse_display_icon_location,
+        parse_elevated_cleanup_args, parse_uninstall_command, path_requires_elevation,
+        request_requires_elevation,
     };
     use crate::uninstaller::types::{
         CleanupRequest, LeftoverConfidence, LeftoverItem, LeftoverKind,
@@ -872,6 +1004,34 @@ mod tests {
             r"C:\Users\alice\AppData\Local\Obsidian"
         ));
         assert!(!is_blocked_fs_path(r"C:\ProgramData\AcmeStudio"));
+        assert!(!is_blocked_fs_path(
+            r"C:\Users\alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Discord\Discord.lnk"
+        ));
+        assert!(!is_blocked_fs_path(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\OldApp.lnk"
+        ));
+        assert!(!is_blocked_fs_path(
+            r"C:\Users\alice\AppData\Local\Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0"
+        ));
+        assert!(is_blocked_fs_path(
+            r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.0"
+        ));
+        assert!(is_blocked_fs_path(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Administrative Tools"
+        ));
+        assert!(is_blocked_fs_path(
+            r"C:\Users\alice\AppData\Local\Packages\Microsoft.WindowsStore_8wekyb3d8bbwe"
+        ));
+        assert!(is_blocked_appx_package("Microsoft.WindowsStore"));
+        assert!(is_blocked_appx_package("Microsoft.VCLibs.140.00"));
+        assert!(is_blocked_appx_package(
+            "Microsoft.Windows.ShellExperienceHost"
+        ));
+        assert!(!is_blocked_appx_package("SpotifyAB.SpotifyMusic"));
+        assert!(!is_blocked_appx_package("5319275A.WhatsAppDesktop"));
+        assert!(path_requires_elevation(
+            r"C:\Users\Public\Desktop\OldGame.lnk"
+        ));
     }
 
     #[test]

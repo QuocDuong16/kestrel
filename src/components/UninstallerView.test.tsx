@@ -272,4 +272,81 @@ describe("UninstallerView", () => {
       );
     });
   });
+
+  it("switches to Store Apps tab to list Microsoft Store packages and Broken Shortcuts tab to clean dead links", async () => {
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    const storeSpy = vi.spyOn(tauriBridge, "listStoreApps").mockResolvedValue([
+      {
+        id: "APPX::SpotifyAB.SpotifyMusic_1.252_x64__zpdnekdrzrea0",
+        displayName: "Spotify Music",
+        publisher: "Spotify AB",
+        displayVersion: "1.252.442.0",
+        installLocation: "C:\\Program Files\\WindowsApps\\SpotifyAB.SpotifyMusic",
+        uninstallString: "Remove-AppxPackage -Package 'SpotifyAB.SpotifyMusic_1.252_x64__zpdnekdrzrea0'",
+        quietUninstallString: null,
+        estimatedSizeKb: 248_500,
+        installDate: null,
+        registryKeyPath: "APPX\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0",
+        hive: "appx",
+        architecture: "x64",
+        packageFullName: "SpotifyAB.SpotifyMusic_1.252_x64__zpdnekdrzrea0",
+        packageFamilyName: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0",
+      },
+    ]);
+    const shortcutItem: tauriBridge.BrokenShortcutItem = {
+      id: "lnk-1",
+      name: "Old Game.lnk",
+      shortcutPath: "C:\\Users\\Public\\Desktop\\Old Game.lnk",
+      targetPath: "D:\\Games\\OldGame\\Game.exe",
+      locationLabel: "Public Desktop",
+      sizeBytes: 1_536,
+      modifiedAtMs: 1_765_000_000_000,
+      requiresElevation: true,
+    };
+    const scanShortcutSpy = vi
+      .spyOn(tauriBridge, "scanBrokenShortcuts")
+      .mockResolvedValue({
+        items: [shortcutItem],
+        scannedCount: 28,
+        skippedCount: 4,
+      });
+    const cleanShortcutSpy = vi
+      .spyOn(tauriBridge, "cleanupBrokenShortcuts")
+      .mockResolvedValue({
+        backupRegFiles: [],
+        restorePointCreated: false,
+        restorePointNote: "",
+        trashedFiles: [shortcutItem.shortcutPath],
+        deletedRegistryKeys: [],
+        blockedItems: [],
+        failedItems: [],
+      });
+
+    render(<UninstallerView />);
+
+    // 1. Switch to Store Apps sub-tab
+    fireEvent.click(await screen.findByRole("tab", { name: /store apps/i }));
+    await waitFor(() => {
+      expect(storeSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("Spotify Music")).toBeInTheDocument();
+
+    // 2. Switch to Broken Shortcuts sub-tab and clean the broken link
+    fireEvent.click(screen.getByRole("tab", { name: /broken shortcuts/i }));
+    await waitFor(() => {
+      expect(scanShortcutSpy).toHaveBeenCalledTimes(1);
+    });
+    const panel = await screen.findByTestId("broken-shortcuts-panel");
+    expect(panel).toHaveTextContent("Old Game.lnk");
+    expect(panel).toHaveTextContent("D:\\Games\\OldGame\\Game.exe");
+    expect(panel).toHaveTextContent("Admin");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /move 1 to recycle bin/i }),
+    );
+    await waitFor(() => {
+      expect(cleanShortcutSpy).toHaveBeenCalledWith([shortcutItem]);
+    });
+  });
 });
