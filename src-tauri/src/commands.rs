@@ -23,8 +23,8 @@ use crate::state::{AppState, IslandMode};
 use crate::telemetry::SystemGlance;
 use crate::uninstaller::{
     BrokenShortcutItem, BrokenShortcutScanResult, CleanupReport, CleanupRequest,
-    CloseProcessesResult, InstalledApp, LeftoverScanResult, PendingUninstallSession,
-    RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
+    CloseProcessesResult, InstalledApp, LeftoverScanResult, MsiHealthStatus,
+    PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
 use crate::{
@@ -482,6 +482,13 @@ pub fn open_app_install_folder(path: String) -> Result<(), String> {
         return Err("No install location recorded for this application.".to_string());
     }
     platform::open_in_file_manager(std::path::Path::new(trimmed))
+}
+
+#[tauri::command]
+pub async fn check_msi_health(app: InstalledApp) -> Result<MsiHealthStatus, String> {
+    tokio::task::spawn_blocking(move || uninstaller::check_msi_health(&app))
+        .await
+        .map_err(|err| format!("MSI health check task failed: {err}"))
 }
 
 #[tauri::command]

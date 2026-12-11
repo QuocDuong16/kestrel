@@ -349,4 +349,86 @@ describe("UninstallerView", () => {
       expect(cleanShortcutSpy).toHaveBeenCalledWith([shortcutItem]);
     });
   });
+
+  it("auto-detects broken MSI source (WinGet %TEMP%) and offers 1-click Force Uninstall & Scan", async () => {
+    const brokenMsiApp: tauriBridge.InstalledApp = {
+      id: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+      displayName: "cloudflared",
+      publisher: "Cloudflare",
+      displayVersion: "2025.8.1",
+      installLocation: "C:\\Program Files (x86)\\cloudflared",
+      uninstallString: "MsiExec.exe /I{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+      quietUninstallString: null,
+      estimatedSizeKb: 66_800,
+      installDate: "20251203",
+      registryKeyPath:
+        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+      hive: "hklm",
+      architecture: "32-bit",
+    };
+
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue([brokenMsiApp]);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "savePendingUninstallSession").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "checkRunningProcesses").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "checkMsiHealth").mockResolvedValue({
+      isMsi: true,
+      productGuid: "{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+      rewriteIToX: true,
+      missingSourceDetected: true,
+      missingPath: "C:\\Users\\duongnvq\\AppData\\Local\\Temp\\WinGet\\",
+      reason:
+        "Original MSI installer folder in %TEMP% (e.g. WinGet) was deleted.",
+    });
+    vi.spyOn(tauriBridge, "createPreUninstallRestorePoint").mockResolvedValue({
+      created: true,
+      note: "Restore point created.",
+    });
+    const nativeSpy = vi.spyOn(tauriBridge, "runNativeUninstaller");
+    const scanSpy = vi.spyOn(tauriBridge, "scanAppLeftovers").mockResolvedValue({
+      appId: brokenMsiApp.id,
+      appName: brokenMsiApp.displayName,
+      scanMode: "moderate",
+      skippedBlockedCount: 0,
+      totalReclaimableBytes: 0,
+      items: [
+        {
+          id: "msi-reg-1",
+          kind: "registryKey",
+          path: brokenMsiApp.registryKeyPath,
+          confidence: "high",
+          reason: "Lingering Windows Uninstall entry",
+          sizeBytes: 0,
+        },
+        {
+          id: "msi-prod-1",
+          kind: "registryKey",
+          path: "HKLM\\SOFTWARE\\Classes\\Installer\\Products\\4EA42A62D9304AC4784BF2238110110F",
+          confidence: "high",
+          reason: "Windows Installer (MSI) product registration key",
+          sizeBytes: 0,
+        },
+      ],
+    });
+
+    render(<UninstallerView />);
+    expect(await screen.findByText("cloudflared")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall cloudflared" }));
+
+    expect(
+      await screen.findByTestId("broken-msi-autodetect-banner"),
+    ).toHaveTextContent(/Temp\\WinGet/i);
+    expect(screen.getByText(/Auto-fix: \/I → \/X/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("force-uninstall-msi-btn"));
+
+    await waitFor(() => {
+      expect(scanSpy).toHaveBeenCalledWith(brokenMsiApp, "moderate");
+    });
+    expect(nativeSpy).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/4EA42A62D9304AC4784BF2238110110F/),
+    ).toBeInTheDocument();
+  });
 });

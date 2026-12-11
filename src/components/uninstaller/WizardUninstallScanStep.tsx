@@ -1,4 +1,10 @@
-import { ArrowLeft, CheckCircle2, Loader2, Search } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  Search,
+} from "lucide-react";
 
 import type { ScanMode } from "../../lib/tauri";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
@@ -65,7 +71,11 @@ export function WizardUninstallScanStep({
             <span>{stage.restorePointNote}</span>
           </li>
           <li className="flex items-center gap-2 text-ink">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-status-ready" />
+            {stage.nativeResult?.brokenMsiDetected ? (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-sunset-text" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-status-ready" />
+            )}
             <span>
               {stage.nativeResult
                 ? stage.nativeResult.message

@@ -21,6 +21,9 @@ pub fn configure_island_window(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+/// Non-Windows stub for re-asserting `HWND_TOPMOST` without stealing focus.
+pub fn ensure_island_topmost(_window: &WebviewWindow) {}
+
 /// Non-Windows stub for foreground fullscreen detection.
 pub fn is_foreground_fullscreen(_own_window: &WebviewWindow) -> bool {
     MOCK_FULLSCREEN.load(Ordering::Relaxed)

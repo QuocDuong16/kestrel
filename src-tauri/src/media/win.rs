@@ -7,11 +7,44 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 use windows::Storage::Streams::DataReader;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
-use super::{MediaPlaybackState, MediaSessionInfo, detect_image_mime, encode_base64};
+use super::{
+    MediaPlaybackState, MediaSessionInfo, detect_image_mime, encode_base64, format_source_app,
+    resolve_media_metadata,
+};
 
 const MAX_THUMBNAIL_BYTES: u32 = 256 * 1024;
 const TICKS_PER_SECOND: i64 = 10_000_000;
+
+/// RAII guard ensuring the current worker thread has a valid WinRT/COM MTA apartment before
+/// calling `GlobalSystemMediaTransportControlsSessionManager::RequestAsync()` or session methods.
+/// Safely tolerates threads that are already initialized as STA (`RPC_E_CHANGED_MODE`).
+struct ComMtaGuard {
+    should_uninit: bool,
+}
+
+impl ComMtaGuard {
+    fn enter() -> Self {
+        // SAFETY: `CoInitializeEx` initializes COM on the current thread; if it returns S_OK or
+        // S_FALSE (`is_ok()`), we balance it with `CoUninitialize()` on drop.
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        Self {
+            should_uninit: hr.is_ok(),
+        }
+    }
+}
+
+impl Drop for ComMtaGuard {
+    fn drop(&mut self) {
+        if self.should_uninit {
+            // SAFETY: Paired strictly with a successful `CoInitializeEx` on this thread.
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
 
 struct CachedThumbnail {
     key: String,
@@ -23,59 +56,74 @@ fn thumbnail_cache() -> &'static Mutex<Option<CachedThumbnail>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
-fn current_smtc_session() -> Option<GlobalSystemMediaTransportControlsSession> {
-    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+fn session_manager_cache()
+-> &'static Mutex<Option<GlobalSystemMediaTransportControlsSessionManager>> {
+    static MANAGER: OnceLock<Mutex<Option<GlobalSystemMediaTransportControlsSessionManager>>> =
+        OnceLock::new();
+    MANAGER.get_or_init(|| Mutex::new(None))
+}
+
+fn acquire_session_manager(
+    force_refresh: bool,
+) -> Option<GlobalSystemMediaTransportControlsSessionManager> {
+    if !force_refresh
+        && let Ok(guard) = session_manager_cache().lock()
+        && let Some(existing) = guard.as_ref()
+    {
+        return Some(existing.clone());
+    }
+
+    let fresh = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .ok()?
         .join()
         .ok()?;
 
-    // Prefer an actively playing session when multiple players (e.g. Chrome + Spotify) exist.
-    if let Ok(sessions) = manager.GetSessions() {
-        let count = sessions.Size().unwrap_or(0);
-        for idx in 0..count {
-            if let Ok(candidate) = sessions.GetAt(idx)
-                && let Ok(info) = candidate.GetPlaybackInfo()
-                && info.PlaybackStatus().ok()
-                    == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+    if let Ok(mut guard) = session_manager_cache().lock() {
+        *guard = Some(fresh.clone());
+    }
+    Some(fresh)
+}
+
+fn pick_best_session(
+    manager: &GlobalSystemMediaTransportControlsSessionManager,
+) -> Result<Option<GlobalSystemMediaTransportControlsSession>, windows::core::Error> {
+    // Prefer an actively Playing session, then Changing (buffering/switching), when multiple
+    // players (e.g. Chrome + Spotify) exist simultaneously.
+    let sessions = manager.GetSessions()?;
+    let count = sessions.Size().unwrap_or(0);
+    let mut changing_fallback: Option<GlobalSystemMediaTransportControlsSession> = None;
+    for idx in 0..count {
+        if let Ok(candidate) = sessions.GetAt(idx)
+            && let Ok(info) = candidate.GetPlaybackInfo()
+            && let Ok(status) = info.PlaybackStatus()
+        {
+            if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
+                return Ok(Some(candidate));
+            }
+            if changing_fallback.is_none()
+                && status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing
             {
-                return Some(candidate);
+                changing_fallback = Some(candidate);
             }
         }
     }
+    if changing_fallback.is_some() {
+        return Ok(changing_fallback);
+    }
 
-    manager.GetCurrentSession().ok()
+    Ok(manager.GetCurrentSession().ok())
 }
 
-fn format_source_app(raw_id: &str) -> String {
-    let trimmed = raw_id.trim();
-    if trimmed.is_empty() {
-        return "Media".to_string();
+fn current_smtc_session() -> Option<GlobalSystemMediaTransportControlsSession> {
+    if let Some(manager) = acquire_session_manager(false)
+        && let Ok(session) = pick_best_session(&manager)
+    {
+        return session;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("spotify") {
-        return "Spotify".to_string();
-    }
-    if lower.contains("chrome") {
-        return "Chrome".to_string();
-    }
-    if lower.contains("msedge") || lower.contains("edge") {
-        return "Edge".to_string();
-    }
-    if lower.contains("firefox") {
-        return "Firefox".to_string();
-    }
-    if lower.contains("applemusic") || lower.contains("itunes") {
-        return "Apple Music".to_string();
-    }
-    if lower.contains("vlc") {
-        return "VLC".to_string();
-    }
-    trimmed
-        .rsplit(['\\', '/', '!'])
-        .next()
-        .unwrap_or(trimmed)
-        .trim_end_matches(".exe")
-        .to_string()
+
+    // Cached manager may have become stale (e.g. Windows Media Service restarted); retry fresh once.
+    let fresh = acquire_session_manager(true)?;
+    pick_best_session(&fresh).ok().flatten()
 }
 
 fn read_thumbnail_data_url(
@@ -150,6 +198,7 @@ fn query_timeline_seconds(
 
 /// Queries the active Windows Global System Media Transport Controls (SMTC) session.
 pub fn query_media_session() -> MediaSessionInfo {
+    let _com = ComMtaGuard::enter();
     let Some(session) = current_smtc_session() else {
         return MediaSessionInfo::default();
     };
@@ -181,20 +230,21 @@ pub fn query_media_session() -> MediaSessionInfo {
         .TryGetMediaPropertiesAsync()
         .ok()
         .and_then(|op| op.join().ok());
-    let title = props
+    let raw_title = props
         .as_ref()
         .and_then(|p| p.Title().ok())
         .map(|s| s.to_string_lossy().trim().to_string())
         .unwrap_or_default();
-    let artist = props
+    let raw_artist = props
         .as_ref()
         .and_then(|p| p.Artist().ok())
         .map(|s| s.to_string_lossy().trim().to_string())
         .unwrap_or_default();
 
-    if title.is_empty() && artist.is_empty() {
+    let Some((title, artist)) = resolve_media_metadata(&raw_title, &raw_artist, playback_state)
+    else {
         return MediaSessionInfo::default();
-    }
+    };
 
     let source_raw = session
         .SourceAppUserModelId()
@@ -233,6 +283,7 @@ pub fn query_media_session() -> MediaSessionInfo {
 }
 
 pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
+    let _com = ComMtaGuard::enter();
     let session =
         current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
     let initial_status = session
@@ -291,6 +342,7 @@ pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
 }
 
 pub fn media_next() -> Result<MediaSessionInfo, String> {
+    let _com = ComMtaGuard::enter();
     let session =
         current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
     session
@@ -303,6 +355,7 @@ pub fn media_next() -> Result<MediaSessionInfo, String> {
 }
 
 pub fn media_previous() -> Result<MediaSessionInfo, String> {
+    let _com = ComMtaGuard::enter();
     let session =
         current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
     session

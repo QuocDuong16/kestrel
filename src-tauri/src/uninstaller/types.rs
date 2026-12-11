@@ -94,12 +94,27 @@ pub struct LeftoverScanResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MsiHealthStatus {
+    pub is_msi: bool,
+    pub product_guid: Option<String>,
+    pub rewrite_i_to_x: bool,
+    pub missing_source_detected: bool,
+    pub missing_path: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UninstallRunResult {
     pub app_id: String,
     pub launched_command: String,
     pub exit_code: Option<i32>,
     pub succeeded: bool,
     pub message: String,
+    #[serde(default)]
+    pub broken_msi_detected: bool,
+    #[serde(default)]
+    pub msi_auto_fixed_flag: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

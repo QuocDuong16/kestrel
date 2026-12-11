@@ -239,6 +239,7 @@ pub fn set_island_mode(app: &AppHandle, mode: IslandMode) -> Result<(), String> 
         state.set_auto_hidden(false);
         let _ = platform::configure_island_window(&window);
         let _ = window.show();
+        platform::ensure_island_topmost(&window);
     }
     Ok(())
 }
@@ -267,6 +268,7 @@ pub fn present_download_intercept(app: &AppHandle, queue: &[PendingIntercept]) {
             let _ = platform::configure_island_window(&window);
             let _ = set_island_ignore_cursor(app, false);
             let _ = window.show();
+            platform::ensure_island_topmost(&window);
         }
         let _ = window.emit(ISLAND_INTERCEPT_QUEUE_EVENT, queue);
     }
@@ -290,6 +292,7 @@ pub fn trigger_global_shortcut_toggle(app: &AppHandle) {
             let _ = platform::configure_island_window(&window);
             let _ = center_island_top(&window, width);
             let _ = window.show();
+            platform::ensure_island_topmost(&window);
         }
         let _ = set_island_ignore_cursor(app, false);
         let _ = window.emit(ISLAND_TOGGLE_EXPAND_EVENT, ());
@@ -307,6 +310,7 @@ pub fn trigger_clipboard_shortcut(app: &AppHandle) {
             let _ = platform::configure_island_window(&window);
             let _ = set_island_ignore_cursor(app, false);
             let _ = window.show();
+            platform::ensure_island_topmost(&window);
         }
         let _ = window.emit(ISLAND_OPEN_CLIPBOARD_EVENT, ());
     }
@@ -330,6 +334,7 @@ pub fn apply_auto_hide_setting(app: &AppHandle, enabled: bool) {
         let _ = platform::configure_island_window(&window);
         let _ = center_island_top(&window, width);
         let _ = window.show();
+        platform::ensure_island_topmost(&window);
     }
 }
 
@@ -353,6 +358,7 @@ pub fn toggle_island_visibility(app: &AppHandle) -> Result<bool, String> {
         window
             .show()
             .map_err(|err| format!("failed to show island window: {err}"))?;
+        platform::ensure_island_topmost(&window);
         Ok(true)
     } else {
         state.set_user_hidden(true);
@@ -369,6 +375,7 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut ticker = tokio::time::interval(FULLSCREEN_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut topmost_tick: u8 = 0;
 
         loop {
             ticker.tick().await;
@@ -401,8 +408,16 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
                     if let Err(err) = window.show() {
                         warn!(error = %err, "failed to restore island after fullscreen");
                     } else {
+                        platform::ensure_island_topmost(&window);
                         debug!("restored island after fullscreen exited");
                     }
+                }
+            } else if !active_fullscreen && !currently_suppressed && !state.is_auto_hidden() {
+                // Periodically re-assert HWND_TOPMOST (without stealing focus) so `Win+D`,
+                // Taskbar interactions, or wake-from-sleep never leave the Island hidden/buried.
+                topmost_tick = topmost_tick.wrapping_add(1);
+                if topmost_tick.is_multiple_of(3) {
+                    platform::ensure_island_topmost(&window);
                 }
             }
         }
@@ -467,6 +482,7 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                     let _ = platform::configure_island_window(&window);
                     let _ = center_island_top(&window, width);
                     let _ = window.show();
+                    platform::ensure_island_topmost(&window);
                 } else if !should_show && !state.is_auto_hidden() {
                     state.set_auto_hidden(true);
                     let _ = window.hide();
@@ -475,6 +491,7 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
             } else if state.is_auto_hidden() {
                 state.set_auto_hidden(false);
                 let _ = window.show();
+                platform::ensure_island_topmost(&window);
             }
 
             // Click-through for transparent border around the pill (Windows).

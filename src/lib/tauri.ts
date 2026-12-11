@@ -268,12 +268,23 @@ export interface PendingUninstallSession {
   startedAtMs: number;
 }
 
+export interface MsiHealthStatus {
+  isMsi: boolean;
+  productGuid: string | null;
+  rewriteIToX: boolean;
+  missingSourceDetected: boolean;
+  missingPath: string | null;
+  reason: string | null;
+}
+
 export interface UninstallRunResult {
   appId: string;
   launchedCommand: string;
   exitCode: number | null;
   succeeded: boolean;
   message: string;
+  brokenMsiDetected?: boolean;
+  msiAutoFixedFlag?: boolean;
 }
 
 export interface CleanupRequest {
@@ -1017,6 +1028,33 @@ export async function openAppInstallFolder(path: string): Promise<void> {
     return;
   }
   await invoke("open_app_install_folder", { path });
+}
+
+export async function checkMsiHealth(
+  app: InstalledApp,
+): Promise<MsiHealthStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      isMsi: false,
+      productGuid: null,
+      rewriteIToX: false,
+      missingSourceDetected: false,
+      missingPath: null,
+      reason: null,
+    };
+  }
+  try {
+    return await invoke<MsiHealthStatus>("check_msi_health", { app });
+  } catch {
+    return {
+      isMsi: false,
+      productGuid: null,
+      rewriteIToX: false,
+      missingSourceDetected: false,
+      missingPath: null,
+      reason: null,
+    };
+  }
 }
 
 export async function runNativeUninstaller(

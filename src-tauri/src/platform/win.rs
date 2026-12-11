@@ -4,21 +4,23 @@ use std::process::Command;
 
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetDesktopWindow,
-    GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
-    SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetDesktopWindow,
+    GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, IsZoomed, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{HSTRING, w};
 
 use super::{
-    ScreenRect, is_ignored_shell_class, is_rect_covering_monitor, normalize_windows_explorer_path,
+    ScreenRect, is_ignored_shell_class, is_normal_maximized_framed_window,
+    is_rect_covering_monitor, normalize_windows_explorer_path,
 };
 
 pub const fn platform_name() -> &'static str {
@@ -56,8 +58,36 @@ pub fn configure_island_window(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns `true` when the active foreground window on Windows is covering its entire monitor
-/// (e.g. a fullscreen game or video player), excluding Kestrel itself and desktop shell windows.
+/// Ensures the Island remains visible (without stealing focus) and pinned to `HWND_TOPMOST`,
+/// recovering cleanly after `Win+D` (Show Desktop), Taskbar clicks, or display sleep/wake.
+pub fn ensure_island_topmost(window: &WebviewWindow) {
+    let _ = configure_island_window(window);
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level window handle owned by Tauri; `SW_SHOWNOACTIVATE`
+        // and `SWP_NOACTIVATE` guarantee zero focus stealing.
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+/// Returns `true` when the active foreground window on Windows is genuinely covering the SAME
+/// monitor as Dynamic Island (e.g. a fullscreen game or video player), while ignoring:
+/// - Kestrel itself, desktop/shell/Windows 11 overlay classes, and DWM-cloaked windows
+/// - Normal maximized framed windows (e.g. Chrome/VS Code when "Auto-hide taskbar" is enabled)
+/// - Fullscreen apps running on a secondary monitor different from Dynamic Island's monitor
 pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
     let own_hwnd = own_window.hwnd().map(|raw| HWND(raw.0)).unwrap_or_default();
 
@@ -72,7 +102,20 @@ pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
             return false;
         }
 
-        if !IsWindowVisible(fg).as_bool() {
+        if !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
+            return false;
+        }
+
+        // Ignore DWM-cloaked UWP/shell windows (invisible suspended Windows 11 apps/overlays).
+        let mut cloaked: u32 = 0;
+        let cloaked_ok = DwmGetWindowAttribute(
+            fg,
+            DWMWA_CLOAKED,
+            std::ptr::from_mut(&mut cloaked).cast(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
+        )
+        .is_ok();
+        if cloaked_ok && cloaked != 0 {
             return false;
         }
 
@@ -85,13 +128,35 @@ pub fn is_foreground_fullscreen(own_window: &WebviewWindow) -> bool {
             }
         }
 
-        let mut win_rect = RECT::default();
-        if GetWindowRect(fg, &mut win_rect).is_err() {
+        // Ignore layered tool overlays (e.g. wallpaper/screen-dimmer overlays).
+        let ex_style = GetWindowLongPtrW(fg, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 && (ex_style & WS_EX_LAYERED.0) != 0 {
+            return false;
+        }
+
+        // Ignore normal maximized framed windows (prevents false positives when Windows
+        // "Automatically hide the taskbar" is enabled).
+        let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+        let is_zoomed = IsZoomed(fg).as_bool();
+        if is_normal_maximized_framed_window(style, is_zoomed) {
             return false;
         }
 
         let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         if monitor.0.is_null() {
+            return false;
+        }
+
+        // Only hide Island if the fullscreen app is on the SAME monitor as Dynamic Island.
+        if !own_hwnd.0.is_null() {
+            let own_monitor = MonitorFromWindow(own_hwnd, MONITOR_DEFAULTTONEAREST);
+            if !own_monitor.0.is_null() && monitor != own_monitor {
+                return false;
+            }
+        }
+
+        let mut win_rect = RECT::default();
+        if GetWindowRect(fg, &mut win_rect).is_err() {
             return false;
         }
 

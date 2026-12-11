@@ -15,6 +15,7 @@ import {
 } from "react";
 
 import {
+  checkMsiHealth,
   checkRunningProcesses,
   clearPendingUninstallSession,
   closeRunningProcesses,
@@ -29,6 +30,7 @@ import {
   type CleanupReport,
   type InstalledApp,
   type PendingUninstallSession,
+  type ScanMode,
 } from "../lib/tauri";
 import { BrokenShortcutsPanel } from "./BrokenShortcutsPanel";
 import { AppListPanel } from "./uninstaller/AppListPanel";
@@ -220,127 +222,248 @@ export function UninstallerView() {
     [],
   );
 
-  // Step 1: Open confirmation screen + check running processes
+  // Step 1: Open confirmation screen + check running processes & MSI health in parallel
   const handleStartWizard = useCallback(async (app: InstalledApp) => {
     setError(null);
     setStage({
       kind: "confirm-uninstall",
       app,
       processes: [],
+      msiHealth: null,
       checkingProcesses: true,
       createRestorePoint: true,
       closeProcessesFirst: true,
       busy: false,
       busyLabel: "",
     });
-    try {
-      const running = await checkRunningProcesses(app);
-      setStage((prev) =>
-        prev.kind === "confirm-uninstall" && prev.app.id === app.id
-          ? { ...prev, processes: running, checkingProcesses: false }
-          : prev,
-      );
-    } catch {
-      setStage((prev) =>
-        prev.kind === "confirm-uninstall" && prev.app.id === app.id
-          ? { ...prev, checkingProcesses: false }
-          : prev,
-      );
-    }
+    const [running, msiHealth] = await Promise.all([
+      checkRunningProcesses(app).catch(() => []),
+      checkMsiHealth(app).catch(() => null),
+    ]);
+    setStage((prev) =>
+      prev.kind === "confirm-uninstall" && prev.app.id === app.id
+        ? { ...prev, processes: running, msiHealth, checkingProcesses: false }
+        : prev,
+    );
   }, []);
 
-  // Step 1 -> Step 2: Persist reboot-safe session -> Optional Restore Point -> Run vendor uninstaller
-  const handleConfirmBeginUninstall = useCallback(async () => {
-    if (stage.kind !== "confirm-uninstall") return;
-    const { app, processes, createRestorePoint, closeProcessesFirst } = stage;
-    const sessionId = `uninst-${Date.now()}`;
-    setError(null);
+  // Helper that executes a read-only dry-run leftover scan and routes to Step 3 / Step 4 / Done
+  const runScanIntoReview = useCallback(
+    async (
+      sessionId: string,
+      app: InstalledApp,
+      restorePointCreated: boolean,
+      restorePointNote: string,
+      scanMode: ScanMode,
+    ) => {
+      const scan = await scanAppLeftovers(app, scanMode);
+      const registryItems = scan.items.filter(
+        (i) => i.kind === "registryKey" || i.kind === "registryValue",
+      );
+      const fileItems = scan.items.filter(
+        (i) => i.kind === "directory" || i.kind === "file",
+      );
 
-    try {
-      const initialSession: PendingUninstallSession = {
-        id: sessionId,
-        app,
-        scanMode: "moderate",
-        restorePointCreated: false,
-        restorePointNote: createRestorePoint
-          ? "Creating System Restore Point..."
-          : "System Restore Point skipped by user.",
-        startedAtMs: Date.now(),
-      };
-      const updatedSessions = await savePendingUninstallSession(initialSession);
-      setPendingSessions(updatedSessions);
-
-      if (closeProcessesFirst && processes.length > 0) {
-        setStage((prev) =>
-          prev.kind === "confirm-uninstall"
-            ? {
-                ...prev,
-                busy: true,
-                busyLabel: `Closing ${processes.length} running process(es)...`,
-              }
-            : prev,
+      if (registryItems.length > 0) {
+        setSelectedIds(
+          new Set(
+            registryItems
+              .filter((i) => i.confidence === "high")
+              .map((i) => i.id),
+          ),
         );
-        await closeRunningProcesses(processes.map((p) => p.pid));
+        setStage({
+          kind: "review-registry",
+          sessionId,
+          app,
+          restorePointCreated,
+          restorePointNote,
+          scan,
+          registryItems,
+          fileItems,
+          cleaning: false,
+        });
+      } else if (fileItems.length > 0) {
+        setSelectedIds(
+          new Set(
+            fileItems.filter((i) => i.confidence === "high").map((i) => i.id),
+          ),
+        );
+        setStage({
+          kind: "review-files",
+          sessionId,
+          app,
+          restorePointCreated,
+          restorePointNote,
+          scan,
+          fileItems,
+          registryReport: null,
+          cleaning: false,
+        });
+      } else {
+        const remaining = await clearPendingUninstallSession(sessionId).catch(
+          () => pendingSessions.filter((s) => s.id !== sessionId),
+        );
+        setPendingSessions(remaining);
+        setStage({
+          kind: "done",
+          app,
+          report: {
+            backupRegFiles: [],
+            restorePointCreated,
+            restorePointNote,
+            trashedFiles: [],
+            deletedRegistryKeys: [],
+            blockedItems: [],
+            failedItems: [],
+          },
+        });
+        await loadAppsAndSessions();
       }
+    },
+    [loadAppsAndSessions, pendingSessions],
+  );
 
-      let rpCreated = false;
-      let rpNote = "System Restore Point disabled by user.";
-      if (createRestorePoint) {
+  // Step 1 -> Step 2 (or direct Force Scan when Broken MSI is auto-detected)
+  const handleConfirmBeginUninstall = useCallback(
+    async (forceSkipNative = false) => {
+      if (stage.kind !== "confirm-uninstall") return;
+      const { app, processes, createRestorePoint, closeProcessesFirst } = stage;
+      const sessionId = `uninst-${Date.now()}`;
+      setError(null);
+
+      try {
+        const initialSession: PendingUninstallSession = {
+          id: sessionId,
+          app,
+          scanMode: "moderate",
+          restorePointCreated: false,
+          restorePointNote: createRestorePoint
+            ? "Creating System Restore Point..."
+            : "System Restore Point skipped by user.",
+          startedAtMs: Date.now(),
+        };
+        const updatedSessions =
+          await savePendingUninstallSession(initialSession);
+        setPendingSessions(updatedSessions);
+
+        if (closeProcessesFirst && processes.length > 0) {
+          setStage((prev) =>
+            prev.kind === "confirm-uninstall"
+              ? {
+                  ...prev,
+                  busy: true,
+                  busyLabel: `Closing ${processes.length} running process(es)...`,
+                }
+              : prev,
+          );
+          await closeRunningProcesses(processes.map((p) => p.pid));
+        }
+
+        let rpCreated = false;
+        let rpNote = "System Restore Point disabled by user.";
+        if (createRestorePoint) {
+          setStage((prev) =>
+            prev.kind === "confirm-uninstall"
+              ? {
+                  ...prev,
+                  busy: true,
+                  busyLabel:
+                    "Creating Windows System Restore Point (approve UAC if prompted)...",
+                }
+              : prev,
+          );
+          try {
+            const rp = await createPreUninstallRestorePoint(app.displayName);
+            rpCreated = rp.created;
+            rpNote = rp.note;
+          } catch (err) {
+            rpNote =
+              err instanceof Error
+                ? err.message
+                : "Could not create System Restore Point.";
+          }
+          const savedAfterRp = await savePendingUninstallSession({
+            ...initialSession,
+            restorePointCreated: rpCreated,
+            restorePointNote: rpNote,
+          });
+          setPendingSessions(savedAfterRp);
+        }
+
+        if (forceSkipNative) {
+          setStage((prev) =>
+            prev.kind === "confirm-uninstall"
+              ? {
+                  ...prev,
+                  busy: true,
+                  busyLabel: `Force scanning ${app.displayName}'s files, Uninstall entry, and MSI registration...`,
+                }
+              : prev,
+          );
+          await runScanIntoReview(
+            sessionId,
+            app,
+            rpCreated,
+            rpNote,
+            "moderate",
+          );
+          return;
+        }
+
         setStage((prev) =>
           prev.kind === "confirm-uninstall"
             ? {
                 ...prev,
                 busy: true,
-                busyLabel:
-                  "Creating Windows System Restore Point (approve UAC if prompted)...",
+                busyLabel: `Running ${app.displayName}'s built-in uninstaller...`,
               }
             : prev,
         );
-        try {
-          const rp = await createPreUninstallRestorePoint(app.displayName);
-          rpCreated = rp.created;
-          rpNote = rp.note;
-        } catch (err) {
-          rpNote =
-            err instanceof Error
-              ? err.message
-              : "Could not create System Restore Point.";
+        const nativeResult = await runNativeUninstaller(app);
+
+        // Reactive Auto-Detect: if MsiExec failed due to missing .msi source (1612/1602/1603),
+        // seamlessly auto-scan leftovers so the user can review & confirm Force Cleanup immediately.
+        if (nativeResult.brokenMsiDetected) {
+          setStage({
+            kind: "uninstall-and-scan",
+            sessionId,
+            app,
+            resumedAfterReboot: false,
+            restorePointCreated: rpCreated,
+            restorePointNote: rpNote,
+            nativeResult,
+            scanMode: "moderate",
+            scanning: true,
+          });
+          await runScanIntoReview(
+            sessionId,
+            app,
+            rpCreated,
+            rpNote,
+            "moderate",
+          );
+          return;
         }
-        const savedAfterRp = await savePendingUninstallSession({
-          ...initialSession,
+
+        setStage({
+          kind: "uninstall-and-scan",
+          sessionId,
+          app,
+          resumedAfterReboot: false,
           restorePointCreated: rpCreated,
           restorePointNote: rpNote,
+          nativeResult,
+          scanMode: "moderate",
+          scanning: false,
         });
-        setPendingSessions(savedAfterRp);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        setStage({ kind: "list" });
       }
-
-      setStage((prev) =>
-        prev.kind === "confirm-uninstall"
-          ? {
-              ...prev,
-              busy: true,
-              busyLabel: `Running ${app.displayName}'s built-in uninstaller...`,
-            }
-          : prev,
-      );
-      const nativeResult = await runNativeUninstaller(app);
-
-      setStage({
-        kind: "uninstall-and-scan",
-        sessionId,
-        app,
-        resumedAfterReboot: false,
-        restorePointCreated: rpCreated,
-        restorePointNote: rpNote,
-        nativeResult,
-        scanMode: "moderate",
-        scanning: false,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStage({ kind: "list" });
-    }
-  }, [stage]);
+    },
+    [runScanIntoReview, stage],
+  );
 
   const handleResumeSession = useCallback(
     (session: PendingUninstallSession) => {
@@ -784,7 +907,10 @@ export function UninstallerView() {
             void handleCancelWizard();
           }}
           onContinue={() => {
-            void handleConfirmBeginUninstall();
+            void handleConfirmBeginUninstall(false);
+          }}
+          onForceUninstall={() => {
+            void handleConfirmBeginUninstall(true);
           }}
         />
       )}

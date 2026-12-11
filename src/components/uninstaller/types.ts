@@ -3,6 +3,7 @@ import type {
   InstalledApp,
   LeftoverItem,
   LeftoverScanResult,
+  MsiHealthStatus,
   RunningProcessInfo,
   ScanMode,
   UninstallRunResult,
@@ -24,6 +25,7 @@ export type WorkflowStage =
       kind: "confirm-uninstall";
       app: InstalledApp;
       processes: RunningProcessInfo[];
+      msiHealth: MsiHealthStatus | null;
       checkingProcesses: boolean;
       createRestorePoint: boolean;
       closeProcessesFirst: boolean;

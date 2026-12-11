@@ -5,15 +5,16 @@ use std::sync::{Mutex, OnceLock};
 use tracing::debug;
 
 use super::safety::{
-    create_backup_directory_path, extract_search_tokens_with_location, is_blocked_appx_package,
-    is_blocked_fs_path, is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
+    create_backup_directory_path, extract_msi_product_guid, extract_search_tokens_with_location,
+    is_blocked_appx_package, is_blocked_fs_path, is_blocked_registry_key,
+    is_blocked_registry_value, matches_candidate_name, normalize_msi_uninstall_command,
     parse_uninstall_command, path_requires_elevation, request_requires_elevation,
 };
 use super::types::{
     BrokenShortcutItem, BrokenShortcutScanResult, CleanupFailure, CleanupReport, CleanupRequest,
     CloseProcessesResult, InstalledApp, LeftoverConfidence, LeftoverItem, LeftoverKind,
-    LeftoverScanResult, RegistryHive, RestorePointResult, RunningProcessInfo, ScanMode,
-    UninstallRunResult,
+    LeftoverScanResult, MsiHealthStatus, RegistryHive, RestorePointResult, RunningProcessInfo,
+    ScanMode, UninstallRunResult,
 };
 
 fn removed_mock_ids() -> &'static Mutex<HashSet<String>> {
@@ -204,6 +205,24 @@ pub fn create_restore_point(app_name: &str) -> Result<RestorePointResult, String
 }
 
 /// Simulates running the native Windows uninstaller on Linux.
+pub fn check_msi_health(app: &InstalledApp) -> MsiHealthStatus {
+    let product_guid =
+        extract_msi_product_guid(&app.registry_key_path, app.uninstall_string.as_deref());
+    let rewrite_i_to_x = app
+        .uninstall_string
+        .as_deref()
+        .and_then(parse_uninstall_command)
+        .is_some_and(|(exe, args)| normalize_msi_uninstall_command(&exe, &args).2);
+    MsiHealthStatus {
+        is_msi: product_guid.is_some() || rewrite_i_to_x,
+        product_guid,
+        rewrite_i_to_x,
+        missing_source_detected: false,
+        missing_path: None,
+        reason: None,
+    }
+}
+
 pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, String> {
     if app.hive == RegistryHive::Appx {
         if let Some(pkg) = app.package_full_name.as_deref()
@@ -228,6 +247,8 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
                 "Simulated Remove-AppxPackage for {} (Linux mock). Choose a scan mode and click Scan.",
                 app.display_name
             ),
+            broken_msi_detected: false,
+            msi_auto_fixed_flag: false,
         });
     }
 
@@ -238,6 +259,9 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         .unwrap_or_else(|| format!("mock-uninstall {}", app.display_name));
 
     let parsed = parse_uninstall_command(&cmd);
+    let msi_auto_fixed_flag = parsed
+        .as_ref()
+        .is_some_and(|(exe, args)| normalize_msi_uninstall_command(exe, args).2);
     debug!(app = %app.display_name, cmd = %cmd, parsed = ?parsed, "uninstaller/mock: simulated vendor uninstaller");
     Ok(UninstallRunResult {
         app_id: app.id.clone(),
@@ -246,6 +270,8 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         succeeded: true,
         message: "Simulated vendor uninstaller completed (Linux mock). Choose a scan mode and click Scan."
             .to_string(),
+        broken_msi_detected: false,
+        msi_auto_fixed_flag,
     })
 }
 

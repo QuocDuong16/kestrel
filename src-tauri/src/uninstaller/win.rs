@@ -40,18 +40,20 @@ use windows::core::{PCWSTR, PWSTR, w};
 
 use super::lnk::{LnkTarget, extract_local_drive_root, parse_lnk_file};
 use super::safety::{
-    ELEVATED_CLEANUP_FLAG, ELEVATED_RESTORE_POINT_FLAG, create_backup_directory_path,
-    encode_base64, encode_rgba_to_png_data_url, extract_search_tokens,
-    extract_search_tokens_with_location, is_blocked_appx_package, is_blocked_fs_path,
-    is_blocked_registry_key, is_blocked_registry_value, matches_candidate_name,
-    normalize_registry_key, normalize_windows_path, parse_display_icon_location,
-    parse_uninstall_command, path_requires_elevation, request_requires_elevation,
+    ELEVATED_CLEANUP_FLAG, ELEVATED_RESTORE_POINT_FLAG, clean_msi_source_path,
+    create_backup_directory_path, encode_base64, encode_rgba_to_png_data_url,
+    extract_msi_product_guid, extract_search_tokens, extract_search_tokens_with_location,
+    is_blocked_appx_package, is_blocked_fs_path, is_blocked_registry_key,
+    is_blocked_registry_value, is_broken_msi_exit_code, matches_candidate_name,
+    normalize_msi_uninstall_command, normalize_registry_key, normalize_windows_path,
+    pack_msi_product_guid, parse_display_icon_location, parse_uninstall_command,
+    path_requires_elevation, request_requires_elevation,
 };
 use super::types::{
     BrokenShortcutItem, BrokenShortcutScanResult, CleanupFailure, CleanupReport, CleanupRequest,
     CloseProcessesResult, ElevatedCleanupOutput, InstalledApp, LeftoverConfidence, LeftoverItem,
-    LeftoverKind, LeftoverScanResult, RegistryHive, RestorePointResult, RunningProcessInfo,
-    ScanMode, UninstallRunResult,
+    LeftoverKind, LeftoverScanResult, MsiHealthStatus, RegistryHive, RestorePointResult,
+    RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 
 /// Prevents background `reg.exe` / `powershell.exe` child processes from flashing a black console window.
@@ -779,6 +781,115 @@ $out = foreach ($p in $pkgs) {
     Ok(apps)
 }
 
+/// Pre-flight check for Windows Installer (MSI) apps:
+/// 1. Detects whether `UninstallString` uses `/I{GUID}` (which Kestrel auto-rewrites to `/X{GUID}`).
+/// 2. Verifies whether the cached `LocalPackage` (`C:\Windows\Installer\*.msi`) or original
+///    `InstallSource` / `LastUsedSource` (e.g. `%TEMP%\WinGet\...`) is missing on disk so Kestrel
+///    can warn proactively and offer 1-click Force Uninstall before MsiExec pops error 1612.
+pub fn check_msi_health(app: &InstalledApp) -> MsiHealthStatus {
+    let product_guid =
+        extract_msi_product_guid(&app.registry_key_path, app.uninstall_string.as_deref());
+    let rewrite_i_to_x = app
+        .uninstall_string
+        .as_deref()
+        .and_then(parse_uninstall_command)
+        .is_some_and(|(exe, args)| normalize_msi_uninstall_command(&exe, &args).2);
+
+    let Some(guid) = product_guid else {
+        return MsiHealthStatus {
+            is_msi: rewrite_i_to_x,
+            product_guid: None,
+            rewrite_i_to_x,
+            missing_source_detected: false,
+            missing_path: None,
+            reason: None,
+        };
+    };
+
+    let mut missing_source_detected = false;
+    let mut missing_path: Option<String> = None;
+    let mut reason: Option<String> = None;
+
+    if let Some(packed) = pack_msi_product_guid(&guid) {
+        // 1. Check Windows Installer's LocalPackage & InstallSource in Machine UserData
+        let install_props_subkey = format!(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\{packed}\InstallProperties"
+        );
+        if let Some(key) = open_subkey(HKEY_LOCAL_MACHINE, &install_props_subkey, KEY_QUERY_VALUE.0)
+        {
+            if let Some(local_pkg) = query_reg_string(key.0, "LocalPackage") {
+                let trimmed = local_pkg.trim();
+                if !trimmed.is_empty() && !Path::new(trimmed).exists() {
+                    missing_source_detected = true;
+                    missing_path = Some(trimmed.to_string());
+                    reason = Some(
+                        "Cached Windows Installer package (LocalPackage) is missing from disk. Standard MsiExec will fail with error 1612."
+                            .to_string(),
+                    );
+                }
+            }
+            if !missing_source_detected && let Some(src) = query_reg_string(key.0, "InstallSource")
+            {
+                let trimmed = src.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                if !trimmed.is_empty()
+                    && (lower.contains("\\temp\\") || lower.contains("\\winget\\"))
+                    && !Path::new(trimmed).exists()
+                {
+                    missing_source_detected = true;
+                    missing_path = Some(trimmed.to_string());
+                    reason = Some(
+                        "Original MSI installer folder in %TEMP% (e.g. WinGet) was deleted. Standard MsiExec may ask for the missing .msi package."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+
+        // 2. Check SourceList\LastUsedSource in HKLM\SOFTWARE\Classes\Installer\Products and HKCU
+        if !missing_source_detected {
+            let source_list_candidates = [
+                (
+                    HKEY_LOCAL_MACHINE,
+                    format!(r"SOFTWARE\Classes\Installer\Products\{packed}\SourceList"),
+                ),
+                (
+                    HKEY_CURRENT_USER,
+                    format!(r"SOFTWARE\Microsoft\Installer\Products\{packed}\SourceList"),
+                ),
+            ];
+            for (hive, subkey) in source_list_candidates {
+                if let Some(key) = open_subkey(hive, &subkey, KEY_QUERY_VALUE.0)
+                    && let Some(raw_last) = query_reg_string(key.0, "LastUsedSource")
+                    && let Some(cleaned) = clean_msi_source_path(&raw_last)
+                {
+                    let lower = cleaned.to_ascii_lowercase();
+                    if (lower.contains("\\temp\\") || lower.contains("\\winget\\"))
+                        && !Path::new(&cleaned).exists()
+                    {
+                        missing_source_detected = true;
+                        missing_path = Some(cleaned);
+                        reason = Some(
+                            "MSI LastUsedSource points to a deleted temporary folder. Standard MsiExec may fail with error 1612."
+                                .to_string(),
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    MsiHealthStatus {
+        is_msi: true,
+        product_guid: Some(guid),
+        rewrite_i_to_x,
+        missing_source_detected,
+        missing_path,
+        reason,
+    }
+}
+
 /// Runs the application's native vendor uninstaller via `ShellExecuteExW` (`SEE_MASK_NOCLOSEPROCESS`,
 /// verb `"open"`) so Windows handles complex quoting cleanly and displays the UAC prompt natively
 /// whenever the vendor uninstaller requires elevation.
@@ -833,6 +944,8 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
             exit_code,
             succeeded,
             message,
+            broken_msi_detected: false,
+            msi_auto_fixed_flag: false,
         });
     }
 
@@ -844,10 +957,26 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("{} does not register an UninstallString.", app.display_name))?;
 
-    let (exe, args) = parse_uninstall_command(raw_cmd)
+    let (parsed_exe, parsed_args) = parse_uninstall_command(raw_cmd)
         .ok_or_else(|| format!("Could not parse UninstallString: {raw_cmd}"))?;
+    let (exe, args, msi_auto_fixed_flag) =
+        normalize_msi_uninstall_command(&parsed_exe, &parsed_args);
+    let is_msi = msi_auto_fixed_flag
+        || extract_msi_product_guid(&app.registry_key_path, Some(raw_cmd)).is_some();
 
-    info!(app = %app.display_name, exe = %exe, args = %args, "launching native uninstaller via ShellExecuteExW");
+    let launched_command = if args.is_empty() {
+        exe.clone()
+    } else {
+        format!("{exe} {args}")
+    };
+
+    info!(
+        app = %app.display_name,
+        exe = %exe,
+        args = %args,
+        msi_auto_fixed_flag,
+        "launching native uninstaller via ShellExecuteExW"
+    );
 
     let verb_w = to_wide_null("open");
     let exe_w = to_wide_null(&exe);
@@ -891,9 +1020,20 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
     }
 
     let succeeded = matches!(exit_code, None | Some(0) | Some(3010));
+    let broken_msi_detected = is_broken_msi_exit_code(is_msi, exit_code);
     let message = if succeeded {
-        "Vendor uninstaller completed. Ready to scan for leftover files and registry entries."
-            .to_string()
+        if msi_auto_fixed_flag {
+            "Vendor MSI uninstaller completed (Kestrel auto-corrected /I to /X). Ready to scan for leftovers."
+                .to_string()
+        } else {
+            "Vendor uninstaller completed. Ready to scan for leftover files and registry entries."
+                .to_string()
+        }
+    } else if broken_msi_detected {
+        format!(
+            "Broken MSI uninstaller detected (exit code {} — missing cached .msi source). Kestrel can force-clean its files, Uninstall entry, and MSI registration safely.",
+            exit_code.map_or_else(|| "unknown".to_string(), |c| c.to_string())
+        )
     } else {
         format!(
             "Vendor uninstaller exited with code {}. You can still review leftover items safely.",
@@ -903,10 +1043,12 @@ pub fn run_native_uninstaller(app: &InstalledApp) -> Result<UninstallRunResult, 
 
     Ok(UninstallRunResult {
         app_id: app.id.clone(),
-        launched_command: raw_cmd.to_string(),
+        launched_command,
         exit_code,
         succeeded,
         message,
+        broken_msi_detected,
+        msi_auto_fixed_flag,
     })
 }
 
@@ -1067,6 +1209,36 @@ pub fn scan_leftovers(app: &InstalledApp, mode: ScanMode) -> Result<LeftoverScan
                 value_name: None,
                 modified_at_ms: None,
             });
+        }
+    }
+
+    // 2b. Broken MSI Product registration keys (`Installer\Products\<32-HEX-PACKED-GUID>`)
+    if let Some(guid) =
+        extract_msi_product_guid(&app.registry_key_path, app.uninstall_string.as_deref())
+        && let Some(packed) = pack_msi_product_guid(&guid)
+    {
+        let msi_product_keys = [
+            format!(r"HKLM\SOFTWARE\Classes\Installer\Products\{packed}"),
+            format!(r"HKCU\SOFTWARE\Microsoft\Installer\Products\{packed}"),
+        ];
+        for key_path in msi_product_keys {
+            if !is_blocked_registry_key(&key_path) && registry_key_exists(&key_path) {
+                let norm_key = normalize_registry_key(&key_path);
+                if seen_reg.insert(norm_key) {
+                    items.push(LeftoverItem {
+                        id: Uuid::new_v4().to_string(),
+                        kind: LeftoverKind::RegistryKey,
+                        path: key_path,
+                        confidence: LeftoverConfidence::High,
+                        reason: format!(
+                            "Windows Installer (MSI) product registration key for {guid}"
+                        ),
+                        size_bytes: 0,
+                        value_name: None,
+                        modified_at_ms: None,
+                    });
+                }
+            }
         }
     }
 

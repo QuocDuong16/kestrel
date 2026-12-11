@@ -5,13 +5,15 @@ mod win;
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    bring_window_to_front, configure_island_window, cursor_position, is_foreground_fullscreen,
-    open_external_url, open_file_default, open_in_file_manager, platform_name,
+    bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
+    is_foreground_fullscreen, open_external_url, open_file_default, open_in_file_manager,
+    platform_name,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    bring_window_to_front, configure_island_window, cursor_position, is_foreground_fullscreen,
-    open_external_url, open_file_default, open_in_file_manager, platform_name,
+    bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
+    is_foreground_fullscreen, open_external_url, open_file_default, open_in_file_manager,
+    platform_name,
 };
 
 /// Axis-aligned rectangle in physical screen coordinates.
@@ -44,7 +46,26 @@ pub const fn is_rect_covering_monitor(window: ScreenRect, monitor: ScreenRect) -
         && window.bottom >= monitor.bottom
 }
 
-/// Windows desktop shell window classes that span the monitor but are never fullscreen apps.
+/// Win32 `WS_CAPTION` (`0x00C0_0000`) and `WS_THICKFRAME` (`0x0004_0000`) bitmasks.
+#[cfg(any(target_os = "windows", test))]
+pub const WIN32_WS_CAPTION: u32 = 0x00C0_0000;
+#[cfg(any(target_os = "windows", test))]
+pub const WIN32_WS_THICKFRAME: u32 = 0x0004_0000;
+
+/// Returns `true` when a foreground window covering the monitor is actually a normal maximized
+/// framed desktop app (e.g. Chrome/VS Code/Explorer when Windows "Auto-hide taskbar" is enabled),
+/// rather than a genuine borderless/exclusive fullscreen video or game.
+#[cfg(any(target_os = "windows", test))]
+pub const fn is_normal_maximized_framed_window(style: u32, is_zoomed: bool) -> bool {
+    if !is_zoomed {
+        return false;
+    }
+    let has_caption = (style & WIN32_WS_CAPTION) == WIN32_WS_CAPTION;
+    let has_thickframe = (style & WIN32_WS_THICKFRAME) != 0;
+    has_caption || has_thickframe
+}
+
+/// Windows desktop shell / system overlay window classes that may span the monitor but are never fullscreen apps.
 #[cfg(any(target_os = "windows", test))]
 pub fn is_ignored_shell_class(class_name: &str) -> bool {
     matches!(
@@ -55,6 +76,14 @@ pub fn is_ignored_shell_class(class_name: &str) -> bool {
             | "Shell_SecondaryTrayWnd"
             | "NotifyIconOverflowWindow"
             | "TopLevelWindowForOverflowXamlIsland"
+            | "MultitaskingViewFrame"
+            | "XamlExplorerHostIslandWindow"
+            | "Windows.UI.Core.CoreWindow"
+            | "ForegroundStaging"
+            | "ApplicationManager_DesktopShellWindow"
+            | "TaskListThumbnailWnd"
+            | "Shell_InputSwitchTopLevelWindow"
+            | "SearchHost"
     )
 }
 
@@ -76,7 +105,8 @@ pub fn normalize_windows_explorer_path(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ScreenRect, is_ignored_shell_class, is_rect_covering_monitor,
+        ScreenRect, WIN32_WS_CAPTION, WIN32_WS_THICKFRAME, is_ignored_shell_class,
+        is_normal_maximized_framed_window, is_rect_covering_monitor,
         normalize_windows_explorer_path,
     };
 
@@ -139,8 +169,24 @@ mod tests {
         assert!(is_ignored_shell_class("Progman"));
         assert!(is_ignored_shell_class("WorkerW"));
         assert!(is_ignored_shell_class("Shell_TrayWnd"));
+        assert!(is_ignored_shell_class("MultitaskingViewFrame"));
+        assert!(is_ignored_shell_class("XamlExplorerHostIslandWindow"));
+        assert!(is_ignored_shell_class("Windows.UI.Core.CoreWindow"));
         assert!(!is_ignored_shell_class("Chrome_WidgetWin_1"));
         assert!(!is_ignored_shell_class("UnrealWindow"));
+    }
+
+    #[test]
+    fn distinguishes_maximized_app_on_autohide_taskbar_from_real_fullscreen() {
+        // Normal Maximized Chrome/VS Code on auto-hide taskbar has WS_CAPTION | WS_THICKFRAME + IsZoomed
+        assert!(is_normal_maximized_framed_window(
+            WIN32_WS_CAPTION | WIN32_WS_THICKFRAME,
+            true
+        ));
+        // Chrome F11 / YouTube fullscreen strips WS_CAPTION/WS_THICKFRAME and/or is not zoomed
+        assert!(!is_normal_maximized_framed_window(0x8000_0000, false));
+        assert!(!is_normal_maximized_framed_window(0x8000_0000, true));
+        assert!(!is_normal_maximized_framed_window(WIN32_WS_CAPTION, false));
     }
 
     #[test]

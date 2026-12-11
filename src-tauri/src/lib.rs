@@ -161,6 +161,7 @@ pub fn run() {
             commands::save_pending_uninstall_session,
             commands::clear_pending_uninstall_session,
             commands::open_app_install_folder,
+            commands::check_msi_health,
             commands::run_native_uninstaller,
             commands::scan_app_leftovers,
             commands::execute_leftover_cleanup,

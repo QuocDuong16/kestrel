@@ -58,6 +58,94 @@ pub use mock::{media_next, media_play_pause, media_previous, query_media_session
 #[cfg(target_os = "windows")]
 pub use win::{media_next, media_play_pause, media_previous, query_media_session};
 
+/// Formats raw Windows SMTC `SourceAppUserModelId` into a clean display label.
+#[cfg(any(target_os = "windows", test))]
+pub fn format_source_app(raw_id: &str) -> String {
+    let trimmed = raw_id.trim();
+    if trimmed.is_empty() {
+        return "Media".to_string();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("spotify") {
+        return "Spotify".to_string();
+    }
+    if lower.contains("brave") {
+        return "Brave".to_string();
+    }
+    if lower.contains("coccoc") {
+        return "Cốc Cốc".to_string();
+    }
+    if lower.contains("opera") {
+        return "Opera".to_string();
+    }
+    if lower.contains("chrome") {
+        return "Chrome".to_string();
+    }
+    if lower.contains("msedge") || lower.contains("edge") {
+        return "Edge".to_string();
+    }
+    if lower.contains("firefox") {
+        return "Firefox".to_string();
+    }
+    if lower.contains("applemusic") || lower.contains("itunes") {
+        return "Apple Music".to_string();
+    }
+    if lower.contains("tidal") {
+        return "TIDAL".to_string();
+    }
+    if lower.contains("vlc") {
+        return "VLC".to_string();
+    }
+    if lower.contains("potplayer") {
+        return "PotPlayer".to_string();
+    }
+    if lower.contains("mpv") {
+        return "mpv".to_string();
+    }
+    if lower.contains("zunemusic") || lower.contains("mediaplayer") {
+        return "Media Player".to_string();
+    }
+    if lower.contains("foobar") {
+        return "foobar2000".to_string();
+    }
+    trimmed
+        .rsplit(['\\', '/', '!'])
+        .next()
+        .unwrap_or(trimmed)
+        .trim_end_matches(".exe")
+        .to_string()
+}
+
+/// Resolves display title/artist for an SMTC session.
+/// Active `Playing` sessions with missing metadata still activate with a `"Now Playing"` fallback
+/// so browsers or video sites that omit title/artist tags still trigger Dynamic Island media UI.
+#[cfg(any(target_os = "windows", test))]
+pub fn resolve_media_metadata(
+    title: &str,
+    artist: &str,
+    playback_state: MediaPlaybackState,
+) -> Option<(String, String)> {
+    let clean_title = title.trim();
+    let clean_artist = artist.trim();
+    if clean_title.is_empty() && clean_artist.is_empty() {
+        if playback_state == MediaPlaybackState::Playing {
+            return Some(("Now Playing".to_string(), String::new()));
+        }
+        return None;
+    }
+    let resolved_title = if clean_title.is_empty() {
+        clean_artist.to_string()
+    } else {
+        clean_title.to_string()
+    };
+    let resolved_artist = if clean_title.is_empty() {
+        String::new()
+    } else {
+        clean_artist.to_string()
+    };
+    Some((resolved_title, resolved_artist))
+}
+
 /// Encodes raw bytes into standard RFC 4648 base64 without adding an external crate dependency.
 #[cfg(any(target_os = "windows", test))]
 pub fn encode_base64(input: &[u8]) -> String {
@@ -134,7 +222,10 @@ pub fn spawn_media_watcher(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{detect_image_mime, encode_base64};
+    use super::{
+        MediaPlaybackState, detect_image_mime, encode_base64, format_source_app,
+        resolve_media_metadata,
+    };
 
     #[test]
     fn encodes_rfc4648_base64_vectors() {
@@ -153,5 +244,33 @@ mod tests {
         );
         assert_eq!(detect_image_mime(b"RIFF1234WEBPVP8 "), "image/webp");
         assert_eq!(detect_image_mime(&[0xff, 0xd8, 0xff, 0xe0]), "image/jpeg");
+    }
+
+    #[test]
+    fn formats_known_browser_and_player_aumids() {
+        assert_eq!(format_source_app("Brave.exe"), "Brave");
+        assert_eq!(format_source_app("CocCoc.exe"), "Cốc Cốc");
+        assert_eq!(format_source_app("MSEdge"), "Edge");
+        assert_eq!(
+            format_source_app("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "Media Player"
+        );
+        assert_eq!(format_source_app(""), "Media");
+    }
+
+    #[test]
+    fn falls_back_to_now_playing_when_playing_session_lacks_metadata() {
+        assert_eq!(
+            resolve_media_metadata("", "", MediaPlaybackState::Playing),
+            Some(("Now Playing".to_string(), String::new()))
+        );
+        assert_eq!(
+            resolve_media_metadata("", "", MediaPlaybackState::Paused),
+            None
+        );
+        assert_eq!(
+            resolve_media_metadata("  Song  ", " Artist ", MediaPlaybackState::Playing),
+            Some(("Song".to_string(), "Artist".to_string()))
+        );
     }
 }

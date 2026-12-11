@@ -390,14 +390,62 @@ pub fn normalize_registry_key(raw_key: &str) -> String {
     canonical.trim_end_matches('\\').to_string()
 }
 
+/// Allows strictly a single third-party application leaf subkey under Windows' `Uninstall` hives
+/// (e.g. broken MSI `{GUID}` or orphaned `Uninstall\cloudflared`) or an exact 32-hex MSI Packed
+/// Product GUID leaf under `Installer\Products\<32-HEX>` so broken MSI apps can be force-cleaned.
+/// Never allows deleting parent containers (`Uninstall`, `Products`) or Microsoft/Windows entries.
+fn is_allowed_app_uninstall_or_msi_leaf(key: &str) -> bool {
+    const UNINSTALL_PREFIXES: &[&str] = &[
+        "HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\UNINSTALL\\",
+        "HKLM\\SOFTWARE\\WOW6432NODE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\UNINSTALL\\",
+        "HKCU\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\UNINSTALL\\",
+    ];
+    for prefix in UNINSTALL_PREFIXES {
+        if let Some(leaf) = key.strip_prefix(prefix) {
+            if leaf.is_empty() || leaf.contains('\\') {
+                return false;
+            }
+            let blocked_leaf_prefixes = [
+                "MICROSOFT",
+                "WINDOWS",
+                "KB",
+                "EDGE",
+                "DIRECTX",
+                "DOTNET",
+                "SYSTEM",
+                "SECURITY",
+                "DEFENDER",
+            ];
+            return !blocked_leaf_prefixes.iter().any(|p| leaf.starts_with(p));
+        }
+    }
+
+    const MSI_PRODUCTS_PREFIXES: &[&str] = &[
+        "HKLM\\SOFTWARE\\CLASSES\\INSTALLER\\PRODUCTS\\",
+        "HKCU\\SOFTWARE\\MICROSOFT\\INSTALLER\\PRODUCTS\\",
+    ];
+    for prefix in MSI_PRODUCTS_PREFIXES {
+        if let Some(leaf) = key.strip_prefix(prefix) {
+            return leaf.len() == 32 && leaf.bytes().all(|b| b.is_ascii_hexdigit());
+        }
+    }
+
+    false
+}
+
 /// Layer 1 Safety Blocklist for Windows Registry keys.
-/// Only allows specific third-party application subkeys under `HKCU\SOFTWARE\...` or `HKLM\SOFTWARE\...`.
+/// Only allows specific third-party application subkeys under `HKCU\SOFTWARE\...` or `HKLM\SOFTWARE\...`
+/// (plus strictly validated third-party leaf entries under `Uninstall\<leaf>` and `Installer\Products\<32-HEX>`).
 /// Strictly forbids all root hives, `SYSTEM`, `SECURITY`, `SAM`, `HARDWARE`, `Classes`, `Policies`,
-/// and ALL `Microsoft` / `Windows` keys.
+/// and ALL other `Microsoft` / `Windows` keys.
 pub fn is_blocked_registry_key(raw_key: &str) -> bool {
     let key = normalize_registry_key(raw_key);
     if key.is_empty() || key.contains("..") {
         return true;
+    }
+
+    if is_allowed_app_uninstall_or_msi_leaf(&key) {
+        return false;
     }
 
     // Must live strictly inside HKCU\SOFTWARE\<subkey> or HKLM\SOFTWARE\<subkey>.
@@ -638,6 +686,154 @@ pub fn create_backup_directory_path(app_name: &str) -> PathBuf {
         .join("backups")
         .join("uninstaller")
         .join(format!("{timestamp}-{safe_slug}"))
+}
+
+/// Extracts a canonical uppercase Windows Installer Product GUID (`{8-4-4-4-12}`)
+/// from an `UninstallString` (e.g. `MsiExec.exe /I{...}`) or from the leaf of `registry_key_path`.
+pub fn extract_msi_product_guid(
+    registry_key_path: &str,
+    uninstall_string: Option<&str>,
+) -> Option<String> {
+    fn find_guid(haystack: &str) -> Option<String> {
+        let bytes = haystack.as_bytes();
+        let mut i = 0usize;
+        while i + 38 <= bytes.len() {
+            if bytes[i] == b'{' && bytes[i + 37] == b'}' {
+                let candidate = &haystack[i..i + 38];
+                let inner = &candidate[1..37];
+                let parts: Vec<&str> = inner.split('-').collect();
+                let valid = parts.len() == 5
+                    && parts[0].len() == 8
+                    && parts[1].len() == 4
+                    && parts[2].len() == 4
+                    && parts[3].len() == 4
+                    && parts[4].len() == 12
+                    && parts
+                        .iter()
+                        .all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()));
+                if valid {
+                    return Some(candidate.to_ascii_uppercase());
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    if let Some(cmd) = uninstall_string
+        && let Some(guid) = find_guid(cmd)
+    {
+        return Some(guid);
+    }
+    let leaf = registry_key_path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(registry_key_path);
+    find_guid(leaf)
+}
+
+/// Converts a standard MSI Product GUID (`{AABBCCDD-EEFF-GGHH-IIJJ-KKLLMMNNOOPP}`) into Windows
+/// Installer's official 32-hex compressed/packed Product Code used under `Installer\Products\<CODE>`.
+#[cfg(any(target_os = "windows", test))]
+pub fn pack_msi_product_guid(guid: &str) -> Option<String> {
+    let inner = guid.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let parts: Vec<&str> = inner.split('-').collect();
+    if parts.len() != 5
+        || parts[0].len() != 8
+        || parts[1].len() != 4
+        || parts[2].len() != 4
+        || parts[3].len() != 4
+        || parts[4].len() != 12
+        || !parts
+            .iter()
+            .all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return None;
+    }
+
+    let mut out = String::with_capacity(32);
+    // First 3 groups are reversed completely.
+    for group in &parts[..3] {
+        for ch in group.chars().rev() {
+            out.push(ch.to_ascii_uppercase());
+        }
+    }
+    // Last 2 groups swap nibbles within each hex byte pair.
+    for group in &parts[3..] {
+        let chars: Vec<char> = group.chars().collect();
+        for pair in chars.as_chunks::<2>().0 {
+            out.push(pair[1].to_ascii_uppercase());
+            out.push(pair[0].to_ascii_uppercase());
+        }
+    }
+    Some(out)
+}
+
+/// Normalizes `MsiExec.exe /I{GUID}` (Modify/Repair mode, which aggressively demands the original
+/// `.msi` source file) into `MsiExec.exe /X{GUID}` (direct Uninstall mode).
+/// Returns `(exe, args, rewritten_i_to_x)`.
+pub fn normalize_msi_uninstall_command(exe: &str, args: &str) -> (String, String, bool) {
+    let exe_leaf = exe
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(exe)
+        .to_ascii_lowercase();
+    let is_msiexec = exe_leaf == "msiexec" || exe_leaf == "msiexec.exe";
+    if !is_msiexec {
+        return (exe.to_string(), args.to_string(), false);
+    }
+
+    let chars: Vec<char> = args.chars().collect();
+    let mut i = 0usize;
+    while i + 2 <= chars.len() {
+        let at_token_start = i == 0 || chars[i - 1].is_whitespace();
+        let is_switch =
+            (chars[i] == '/' || chars[i] == '-') && (chars[i + 1] == 'I' || chars[i + 1] == 'i');
+        let next_is_guid_or_space = chars
+            .get(i + 2)
+            .is_some_and(|&c| c == '{' || c.is_whitespace());
+        if at_token_start && is_switch && next_is_guid_or_space {
+            let mut updated: String = chars[..i].iter().collect();
+            updated.push(chars[i]);
+            updated.push('X');
+            updated.extend(&chars[i + 2..]);
+            return (exe.to_string(), updated, true);
+        }
+        i += 1;
+    }
+
+    (exe.to_string(), args.to_string(), false)
+}
+
+/// Returns `true` when an MSI uninstaller exit code indicates a broken/missing `.msi` source
+/// (`1612` = `ERROR_INSTALL_SOURCE_ABSENT`, `1602` = user cancelled missing-source dialog,
+/// `1603` = fatal MSI failure, `1605` = product registration corrupt/unknown).
+#[cfg(any(target_os = "windows", test))]
+pub const fn is_broken_msi_exit_code(is_msi: bool, exit_code: Option<i32>) -> bool {
+    is_msi && matches!(exit_code, Some(1612 | 1602 | 1603 | 1605))
+}
+
+/// Cleans Windows Installer `LastUsedSource` strings such as `n;1;C:\Users\...\Temp\WinGet\...`
+/// into a plain local directory path.
+#[cfg(any(target_os = "windows", test))]
+pub fn clean_msi_source_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path_part = if let Some((_prefix, rest)) = trimmed.split_once(";1;") {
+        rest.trim()
+    } else if trimmed.len() >= 4 && trimmed.as_bytes()[1] == b';' {
+        trimmed.split(';').nth(2).unwrap_or(trimmed).trim()
+    } else {
+        trimmed
+    };
+    if path_part.is_empty() {
+        None
+    } else {
+        Some(path_part.to_string())
+    }
 }
 
 /// Parses a Windows `UninstallString` into `(executable, arguments)` without invoking `cmd.exe`.
@@ -963,12 +1159,13 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        ELEVATED_CLEANUP_FLAG, encode_rgba_to_png_data_url, extract_search_tokens,
-        extract_search_tokens_with_location, is_blocked_appx_package, is_blocked_fs_path,
-        is_blocked_registry_key, is_blocked_registry_value, is_generic_or_too_short_token,
-        item_requires_elevation, matches_candidate_name, parse_display_icon_location,
-        parse_elevated_cleanup_args, parse_uninstall_command, path_requires_elevation,
-        request_requires_elevation,
+        ELEVATED_CLEANUP_FLAG, clean_msi_source_path, encode_rgba_to_png_data_url,
+        extract_msi_product_guid, extract_search_tokens, extract_search_tokens_with_location,
+        is_blocked_appx_package, is_blocked_fs_path, is_blocked_registry_key,
+        is_blocked_registry_value, is_broken_msi_exit_code, is_generic_or_too_short_token,
+        item_requires_elevation, matches_candidate_name, normalize_msi_uninstall_command,
+        pack_msi_product_guid, parse_display_icon_location, parse_elevated_cleanup_args,
+        parse_uninstall_command, path_requires_elevation, request_requires_elevation,
     };
     use crate::uninstaller::types::{
         CleanupRequest, LeftoverConfidence, LeftoverItem, LeftoverKind,
@@ -1056,6 +1253,75 @@ mod tests {
         assert!(!is_blocked_registry_key(r"HKCU\Software\Discord"));
         assert!(!is_blocked_registry_key(r"HKLM\SOFTWARE\VideoLAN\VLC"));
         assert!(!is_blocked_registry_key(r"HKLM\SOFTWARE\WOW6432Node\7-Zip"));
+
+        // Safe leaf carve-outs for broken third-party Uninstall & MSI Product keys
+        assert!(!is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{12345678-1234-1234-1234-123456789ABC}"
+        ));
+        assert!(!is_blocked_registry_key(
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\cloudflared"
+        ));
+        assert!(!is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Classes\Installer\Products\8765432143214321214321436587A9CB"
+        ));
+        // Parent containers and Microsoft/Windows uninstall leaves MUST remain hard-blocked!
+        assert!(is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+        ));
+        assert!(is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft Edge"
+        ));
+        assert!(is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\KB5034441"
+        ));
+        assert!(is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Classes\Installer\Products"
+        ));
+        assert!(is_blocked_registry_key(
+            r"HKLM\SOFTWARE\Classes\Installer\Products\NotA32CharHexGuid"
+        ));
+    }
+
+    #[test]
+    fn extracts_packs_and_normalizes_msi_uninstaller_commands() {
+        let guid = extract_msi_product_guid(
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+            Some(r"MsiExec.exe /I{26A24AE4-039D-4CA4-87B4-2F32180111F0}"),
+        );
+        assert_eq!(
+            guid.as_deref(),
+            Some("{26A24AE4-039D-4CA4-87B4-2F32180111F0}")
+        );
+        // Official Windows Installer GUID packing vector:
+        assert_eq!(
+            pack_msi_product_guid("{26A24AE4-039D-4CA4-87B4-2F32180111F0}").as_deref(),
+            Some("4EA42A62D9304AC4784BF2238110110F")
+        );
+
+        let (exe, args, fixed) = normalize_msi_uninstall_command(
+            "MsiExec.exe",
+            "/I{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+        );
+        assert_eq!(exe, "MsiExec.exe");
+        assert_eq!(args, "/X{26A24AE4-039D-4CA4-87B4-2F32180111F0}");
+        assert!(fixed);
+
+        let (_, unchanged, fixed2) = normalize_msi_uninstall_command(
+            "MsiExec.exe",
+            "/X{26A24AE4-039D-4CA4-87B4-2F32180111F0}",
+        );
+        assert_eq!(unchanged, "/X{26A24AE4-039D-4CA4-87B4-2F32180111F0}");
+        assert!(!fixed2);
+
+        assert!(is_broken_msi_exit_code(true, Some(1612)));
+        assert!(is_broken_msi_exit_code(true, Some(1602)));
+        assert!(!is_broken_msi_exit_code(true, Some(0)));
+        assert!(!is_broken_msi_exit_code(false, Some(1612)));
+
+        assert_eq!(
+            clean_msi_source_path(r"n;1;C:\Users\duongnvq\AppData\Local\Temp\WinGet\"),
+            Some(r"C:\Users\duongnvq\AppData\Local\Temp\WinGet\".to_string())
+        );
     }
 
     #[test]

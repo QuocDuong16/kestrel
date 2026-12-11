@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Shield } from "lucide-react";
+import { AlertCircle, AlertTriangle, Loader2, Shield, Wrench } from "lucide-react";
 
 import { formatBytes } from "../../lib/format";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
@@ -16,6 +16,7 @@ interface WizardConfirmStepProps {
   onToggleRestorePoint: (checked: boolean) => void;
   onCancel: () => void;
   onContinue: () => void;
+  onForceUninstall: () => void;
 }
 
 export function WizardConfirmStep({
@@ -24,6 +25,7 @@ export function WizardConfirmStep({
   onToggleRestorePoint,
   onCancel,
   onContinue,
+  onForceUninstall,
 }: WizardConfirmStepProps) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
@@ -70,7 +72,12 @@ export function WizardConfirmStep({
                       Uninstaller
                     </dt>
                     <dd className="min-w-0 break-all font-mono text-ink-secondary">
-                      {stage.app.uninstallString}
+                      <span>{stage.app.uninstallString}</span>
+                      {stage.msiHealth?.rewriteIToX && (
+                        <span className="ml-2 inline-flex rounded bg-sky-soft px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-sky-text">
+                          Auto-fix: /I → /X
+                        </span>
+                      )}
                     </dd>
                   </div>
                 )}
@@ -121,6 +128,37 @@ export function WizardConfirmStep({
           )
         )}
 
+        {stage.msiHealth?.missingSourceDetected && (
+          <div
+            data-testid="broken-msi-autodetect-banner"
+            className="rounded-lg border border-sunset-accent/60 bg-sunset-soft p-3.5 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-ink">
+                  Broken MSI installer source auto-detected
+                </div>
+                <p className="mt-1 text-ink-secondary">
+                  {stage.msiHealth.reason ??
+                    "The original .msi package source is missing. Standard MsiExec may fail with error 1612."}
+                </p>
+                {stage.msiHealth.missingPath && (
+                  <p className="mt-1 break-all font-mono text-[11px] text-ink-muted">
+                    Missing source: {stage.msiHealth.missingPath}
+                  </p>
+                )}
+                <p className="mt-1.5 text-[11px] text-ink-secondary">
+                  Use <strong>Force Uninstall &amp; Scan</strong> below to skip
+                  the broken Windows MSI dialog and safely review its files,
+                  Uninstall entry, and MSI registration with .reg backup +
+                  Recycle Bin.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-2 rounded-lg border border-border-subtle bg-panel-alt p-3.5">
           <label className="flex cursor-pointer items-start gap-2.5 text-xs text-ink">
             <input
@@ -160,6 +198,22 @@ export function WizardConfirmStep({
         >
           Cancel
         </button>
+        {stage.msiHealth?.missingSourceDetected && (
+          <button
+            type="button"
+            data-testid="force-uninstall-msi-btn"
+            disabled={stage.busy || stage.checkingProcesses}
+            onClick={onForceUninstall}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent bg-sunset-soft px-3.5 text-xs font-semibold text-sunset-text transition-colors hover:bg-sunset-accent/25 disabled:opacity-55"
+          >
+            {stage.busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>Force Uninstall &amp; Scan</span>
+          </button>
+        )}
         <button
           type="button"
           disabled={stage.busy || stage.checkingProcesses}
