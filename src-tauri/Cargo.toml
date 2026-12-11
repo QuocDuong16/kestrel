@@ -17,6 +17,7 @@ tauri-build = { workspace = true }
 [dependencies]
 axum = { workspace = true }
 dirs = { workspace = true }
+miniz_oxide = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

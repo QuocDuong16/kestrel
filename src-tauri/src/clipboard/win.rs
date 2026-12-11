@@ -19,13 +19,15 @@ use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::DROPFILES;
 use windows_core::{BOOL, w};
 
+use super::png_codec::{
+    decode_png_to_rgba, downscale_rgba_for_thumbnail, encode_rgba_to_png_bytes,
+};
 use super::store::{CLIPBOARD_UPDATED_EVENT, ClipboardStore, MAX_TEXT_BYTES};
 use super::types::{CapturedClipboard, ClipboardEntry, ClipboardEntryKind};
 use crate::uninstaller::safety::encode_base64;
 
 const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_IMAGE_DIM: u32 = 3840;
-const THUMB_MAX_WIDTH: u32 = 160;
 
 struct ClipboardGuard;
 
@@ -36,173 +38,6 @@ impl Drop for ClipboardGuard {
             let _ = CloseClipboard();
         }
     }
-}
-
-fn crc32(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in chunk_type.iter().chain(data.iter()) {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            if (crc & 1) != 0 {
-                crc = (crc >> 1) ^ 0xEDB8_8320;
-            } else {
-                crc >>= 1;
-            }
-        }
-    }
-    !crc
-}
-
-fn adler32(data: &[u8]) -> u32 {
-    const MOD_ADLER: u32 = 65_521;
-    let mut a = 1u32;
-    let mut b = 0u32;
-    for &byte in data {
-        a = (a + u32::from(byte)) % MOD_ADLER;
-        b = (b + a) % MOD_ADLER;
-    }
-    (b << 16) | a
-}
-
-fn push_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    out.extend_from_slice(chunk_type);
-    out.extend_from_slice(data);
-    out.extend_from_slice(&crc32(chunk_type, data).to_be_bytes());
-}
-
-/// Encodes RGBA8 pixels into valid PNG bytes (uncompressed stored DEFLATE blocks, zero external crates).
-fn encode_rgba_to_png_bytes(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
-    let w_usize = usize::try_from(width).ok()?;
-    let h_usize = usize::try_from(height).ok()?;
-    let row_bytes = w_usize.checked_mul(4)?;
-    let expected = row_bytes.checked_mul(h_usize)?;
-    if width == 0 || height == 0 || rgba.len() != expected {
-        return None;
-    }
-
-    let mut scanlines = Vec::with_capacity(h_usize.checked_mul(row_bytes + 1)?);
-    for y in 0..h_usize {
-        scanlines.push(0u8);
-        let start = y * row_bytes;
-        scanlines.extend_from_slice(&rgba[start..start + row_bytes]);
-    }
-
-    let mut zlib = Vec::with_capacity(scanlines.len() + 64);
-    zlib.push(0x78);
-    zlib.push(0x01);
-    let mut offset = 0usize;
-    while offset < scanlines.len() {
-        let remaining = scanlines.len() - offset;
-        let block_len = remaining.min(65_535);
-        let is_final = offset + block_len >= scanlines.len();
-        zlib.push(u8::from(is_final));
-        let len_u16 = block_len as u16;
-        zlib.extend_from_slice(&len_u16.to_le_bytes());
-        zlib.extend_from_slice(&(!len_u16).to_le_bytes());
-        zlib.extend_from_slice(&scanlines[offset..offset + block_len]);
-        offset += block_len;
-    }
-    zlib.extend_from_slice(&adler32(&scanlines).to_be_bytes());
-
-    let mut png = Vec::with_capacity(zlib.len() + 64);
-    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-    let mut ihdr = [0u8; 13];
-    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
-    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
-    ihdr[8] = 8; // bit depth
-    ihdr[9] = 6; // RGBA
-    push_png_chunk(&mut png, b"IHDR", &ihdr);
-    push_png_chunk(&mut png, b"IDAT", &zlib);
-    push_png_chunk(&mut png, b"IEND", &[]);
-    Some(png)
-}
-
-fn downscale_rgba_for_thumbnail(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
-    if width <= THUMB_MAX_WIDTH {
-        return (width, height, rgba.to_vec());
-    }
-    let thumb_w = THUMB_MAX_WIDTH;
-    let thumb_h = ((u64::from(height) * u64::from(thumb_w)) / u64::from(width)).max(1) as u32;
-    let mut out = vec![0u8; (thumb_w as usize) * (thumb_h as usize) * 4];
-    for ty in 0..thumb_h {
-        let sy = ((u64::from(ty) * u64::from(height)) / u64::from(thumb_h)) as usize;
-        for tx in 0..thumb_w {
-            let sx = ((u64::from(tx) * u64::from(width)) / u64::from(thumb_w)) as usize;
-            let src_idx = (sy * (width as usize) + sx) * 4;
-            let dst_idx = ((ty as usize) * (thumb_w as usize) + (tx as usize)) * 4;
-            if src_idx + 4 <= rgba.len() && dst_idx + 4 <= out.len() {
-                out[dst_idx..dst_idx + 4].copy_from_slice(&rgba[src_idx..src_idx + 4]);
-            }
-        }
-    }
-    (thumb_w, thumb_h, out)
-}
-
-/// Decodes our stored-block RGBA PNG back to `(width, height, rgba)` so `Ctrl+V` can place a native
-/// `CF_DIB` bitmap onto the Windows clipboard alongside `CF_HDROP`.
-fn decode_stored_png_to_rgba(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return None;
-    }
-    let mut pos = 8usize;
-    let mut width = 0u32;
-    let mut height = 0u32;
-    let mut zlib = Vec::new();
-    while pos + 12 <= png.len() {
-        let len = u32::from_be_bytes([png[pos], png[pos + 1], png[pos + 2], png[pos + 3]]) as usize;
-        let ctype = &png[pos + 4..pos + 8];
-        let data_start = pos + 8;
-        let data_end = data_start.checked_add(len)?;
-        if data_end + 4 > png.len() {
-            return None;
-        }
-        let data = &png[data_start..data_end];
-        if ctype == b"IHDR" && data.len() == 13 && data[8] == 8 && data[9] == 6 {
-            width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
-            height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
-        } else if ctype == b"IDAT" {
-            zlib.extend_from_slice(data);
-        } else if ctype == b"IEND" {
-            break;
-        }
-        pos = data_end + 4;
-    }
-    if width == 0 || height == 0 || zlib.len() < 7 {
-        return None;
-    }
-    let mut zpos = 2usize; // Skip zlib header
-    let mut raw = Vec::new();
-    while zpos + 5 <= zlib.len() {
-        let bheader = zlib[zpos];
-        let is_final = (bheader & 0x01) != 0;
-        let btype = (bheader >> 1) & 0x03;
-        if btype != 0 {
-            return None;
-        }
-        let blen = u16::from_le_bytes([zlib[zpos + 1], zlib[zpos + 2]]) as usize;
-        let start = zpos + 5;
-        let end = start.checked_add(blen)?;
-        if end > zlib.len() {
-            return None;
-        }
-        raw.extend_from_slice(&zlib[start..end]);
-        zpos = end;
-        if is_final {
-            break;
-        }
-    }
-    let row_bytes = (width as usize).checked_mul(4)?;
-    let stride = row_bytes + 1;
-    if raw.len() != (height as usize).checked_mul(stride)? {
-        return None;
-    }
-    let mut rgba = Vec::with_capacity((height as usize) * row_bytes);
-    for y in 0..(height as usize) {
-        let start = y * stride + 1;
-        rgba.extend_from_slice(&raw[start..start + row_bytes]);
-    }
-    Some((width, height, rgba))
 }
 
 fn should_exclude_clipboard_content() -> bool {
@@ -538,7 +373,7 @@ pub fn write_entry_to_clipboard(
             let hdrop = build_single_file_hdrop(path)?;
             let dib_opt = std::fs::read(path)
                 .ok()
-                .and_then(|bytes| decode_stored_png_to_rgba(&bytes))
+                .and_then(|bytes| decode_png_to_rgba(&bytes))
                 .and_then(|(w, h, rgba)| build_dib_hglobal(w, h, &rgba).ok());
 
             // SAFETY: Opens clipboard, clears, sets both `CF_DIB` and `CF_HDROP`, then closes via guard.

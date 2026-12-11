@@ -1,0 +1,209 @@
+import type {
+  CleanupReport,
+  InstalledApp,
+  LeftoverItem,
+  LeftoverScanResult,
+  RunningProcessInfo,
+  ScanMode,
+  UninstallRunResult,
+} from "../../lib/tauri";
+
+export type UninstallerSubTab = "desktop" | "store" | "shortcuts";
+export type SizeFilter = "all" | "50mb" | "200mb" | "500mb";
+export type SortOrder = "name" | "size-desc" | "date-desc";
+
+export interface AppMenuState {
+  app: InstalledApp;
+  x: number;
+  y: number;
+}
+
+export type WorkflowStage =
+  | { kind: "list" }
+  | {
+      kind: "confirm-uninstall";
+      app: InstalledApp;
+      processes: RunningProcessInfo[];
+      checkingProcesses: boolean;
+      createRestorePoint: boolean;
+      closeProcessesFirst: boolean;
+      busy: boolean;
+      busyLabel: string;
+    }
+  | {
+      kind: "uninstall-and-scan";
+      sessionId: string;
+      app: InstalledApp;
+      resumedAfterReboot: boolean;
+      restorePointCreated: boolean;
+      restorePointNote: string;
+      nativeResult: UninstallRunResult | null;
+      scanMode: ScanMode;
+      scanning: boolean;
+    }
+  | {
+      kind: "review-registry";
+      sessionId: string;
+      app: InstalledApp;
+      restorePointCreated: boolean;
+      restorePointNote: string;
+      scan: LeftoverScanResult;
+      registryItems: LeftoverItem[];
+      fileItems: LeftoverItem[];
+      cleaning: boolean;
+    }
+  | {
+      kind: "review-files";
+      sessionId: string;
+      app: InstalledApp;
+      restorePointCreated: boolean;
+      restorePointNote: string;
+      scan: LeftoverScanResult;
+      fileItems: LeftoverItem[];
+      registryReport: CleanupReport | null;
+      cleaning: boolean;
+    }
+  | {
+      kind: "done";
+      app: InstalledApp;
+      report: CleanupReport;
+    };
+
+export const SCAN_MODE_OPTIONS: {
+  id: ScanMode;
+  title: string;
+  description: string;
+}[] = [
+  {
+    id: "safe",
+    title: "Safe",
+    description:
+      "Exact install folder, AppData, ~/.config, and core Software keys.",
+  },
+  {
+    id: "moderate",
+    title: "Moderate",
+    description:
+      "Recommended. Adds URL protocols, MuiCache, Run entries, Program Files & shortcuts.",
+  },
+  {
+    id: "advanced",
+    title: "Advanced",
+    description:
+      "Deepest sweep across LocalLow, Temp, Compatibility Store & publisher remnants.",
+  },
+];
+
+export const SELECT_CLASS =
+  "h-9 w-full rounded-lg border border-border-subtle bg-recessed px-2.5 text-xs text-ink transition-colors focus:border-sky-accent focus:outline-none";
+
+export const SUBTLE_BTN_CLASS =
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50";
+
+export const MENU_ITEM_CLASS =
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle-hover disabled:cursor-not-allowed disabled:opacity-45";
+
+export function minKbForSizeFilter(filter: SizeFilter): number {
+  switch (filter) {
+    case "50mb":
+      return 50 * 1024;
+    case "200mb":
+      return 200 * 1024;
+    case "500mb":
+      return 500 * 1024;
+    default:
+      return 0;
+  }
+}
+
+export function formatInstallDate(raw: string | null): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 8) {
+    return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+  }
+  return raw;
+}
+
+export function formatShortDate(ms: number | null | undefined): string {
+  if (!ms || !Number.isFinite(ms)) return "";
+  try {
+    return new Date(ms).toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+export function leftoverNeedsElevation(item: LeftoverItem): boolean {
+  if (item.kind === "registryKey" || item.kind === "registryValue") {
+    return item.path.toUpperCase().startsWith("HKLM\\");
+  }
+  const normalized = item.path.replace(/\//g, "\\").toLowerCase();
+  return (
+    normalized.includes("\\program files\\") ||
+    normalized.includes("\\program files (x86)\\") ||
+    normalized.includes("\\programdata\\") ||
+    normalized.includes("\\users\\public\\")
+  );
+}
+
+export function mergeCleanupReports(
+  restorePointCreated: boolean,
+  restorePointNote: string,
+  first: CleanupReport | null,
+  second: CleanupReport | null,
+): CleanupReport {
+  const uniqueBackups = Array.from(
+    new Set([
+      ...(first?.backupRegFiles ?? []),
+      ...(second?.backupRegFiles ?? []),
+    ]),
+  );
+  return {
+    backupRegFiles: uniqueBackups,
+    restorePointCreated:
+      restorePointCreated ||
+      Boolean(first?.restorePointCreated) ||
+      Boolean(second?.restorePointCreated),
+    restorePointNote:
+      restorePointNote ||
+      first?.restorePointNote ||
+      second?.restorePointNote ||
+      "Cleanup complete.",
+    trashedFiles: [
+      ...(first?.trashedFiles ?? []),
+      ...(second?.trashedFiles ?? []),
+    ],
+    deletedRegistryKeys: [
+      ...(first?.deletedRegistryKeys ?? []),
+      ...(second?.deletedRegistryKeys ?? []),
+    ],
+    blockedItems: [
+      ...(first?.blockedItems ?? []),
+      ...(second?.blockedItems ?? []),
+    ],
+    failedItems: [
+      ...(first?.failedItems ?? []),
+      ...(second?.failedItems ?? []),
+    ],
+  };
+}
+
+export function computeClampedMenuPosition(clientX: number, clientY: number) {
+  const menuWidth = 228;
+  const menuHeight = 200;
+  return {
+    x: Math.max(
+      12,
+      Math.min(clientX, Math.max(12, window.innerWidth - menuWidth - 12)),
+    ),
+    y: Math.max(
+      12,
+      Math.min(clientY, Math.max(12, window.innerHeight - menuHeight - 12)),
+    ),
+  };
+}

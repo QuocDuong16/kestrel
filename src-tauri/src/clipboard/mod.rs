@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "windows", test))]
+pub mod png_codec;
 pub mod store;
 pub mod types;
 

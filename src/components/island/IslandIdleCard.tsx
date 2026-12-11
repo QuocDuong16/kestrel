@@ -1,0 +1,170 @@
+import {
+  ClipboardList,
+  Download,
+  PackageX,
+  Paperclip,
+  Pin,
+  PinOff,
+} from "lucide-react";
+
+import type { DashboardTab, SystemGlance, SystemStatus } from "../../lib/tauri";
+import { KestrelMark } from "../KestrelMark";
+import { SystemGlanceStrip } from "../SystemGlanceStrip";
+
+interface IslandIdleCardProps {
+  timeFull: string;
+  dateLabel: string;
+  status: SystemStatus | null;
+  glance: SystemGlance | null;
+  pinned: boolean;
+  shelfCount: number;
+  onOpenShelf: () => void;
+  onOpenClipboard: () => void;
+  onTogglePin: () => void;
+  onOpenDashboard: (tab: DashboardTab) => void;
+}
+
+export function IslandIdleCard({
+  timeFull,
+  dateLabel,
+  status,
+  glance,
+  pinned,
+  shelfCount,
+  onOpenShelf,
+  onOpenClipboard,
+  onTogglePin,
+  onOpenDashboard,
+}: IslandIdleCardProps) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full border border-[#8DB9F0]/25 bg-[#8DB9F0]/15">
+            <KestrelMark className="h-3.5 w-3.5 text-[#8DB9F0]" />
+          </div>
+          <div className="leading-tight">
+            <div
+              data-testid="island-clock-full"
+              className="tabular-nums text-[14px] font-semibold tracking-tight text-[#E9E8F8]"
+            >
+              {timeFull}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-[#A8AACB]">
+              <span>{dateLabel}</span>
+              <span aria-hidden="true" className="text-[#686B8F]">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#8DB9F0]">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Drop files / URL
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {status?.platform === "linux-mock" && (
+            <span className="rounded-full border border-[#F5B69E]/30 bg-[#F5B69E]/15 px-2 py-0.5 text-[11px] font-medium text-[#F5B69E]">
+              Mock
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenShelf();
+            }}
+            aria-label="Open File Shelf"
+            title="Open File Shelf & Quick Convert"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2.5 text-[11px] font-medium text-[#C9CBE6] transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/15 hover:text-[#E9E8F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+          >
+            <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
+            <span>Shelf</span>
+            {shelfCount > 0 && (
+              <span className="rounded-full bg-[#8DB9F0]/22 px-1 text-[10px] font-semibold tabular-nums text-[#8DB9F0]">
+                {shelfCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenClipboard();
+            }}
+            aria-label="Open Clipboard History"
+            title="Clipboard History (Alt+V)"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/15 hover:text-[#F5B69E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onTogglePin();
+            }}
+            aria-label={
+              pinned ? "Unpin and collapse Island" : "Pin Island open"
+            }
+            title={pinned ? "Unpin and collapse" : "Pin open"}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+          >
+            {pinned ? (
+              <PinOff className="h-3.5 w-3.5" />
+            ) : (
+              <Pin className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenDashboard("downloads");
+          }}
+          className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#8DB9F0]/18 text-[#8DB9F0] transition-colors group-hover:bg-[#8DB9F0]/28">
+            <Download className="h-3.5 w-3.5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">
+              Downloads
+            </span>
+            <span className="block truncate text-[11px] text-[#A8AACB]">
+              Queue &amp; links
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenDashboard("uninstaller");
+          }}
+          className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5B69E]"
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5B69E]/18 text-[#F5B69E] transition-colors group-hover:bg-[#F5B69E]/28">
+            <PackageX className="h-3.5 w-3.5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">
+              Uninstaller
+            </span>
+            <span className="block truncate text-[11px] text-[#A8AACB]">
+              Deep clean
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <SystemGlanceStrip glance={glance} />
+    </>
+  );
+}
