@@ -15,6 +15,7 @@ import {
   executeDeepCleanup,
   getSystemDriveInfo,
   getSystemGlance,
+  onDeepCleanProgress,
   pickWorkspaceFolder,
   revealCleanerPath,
   runPcBoost,
@@ -23,6 +24,7 @@ import {
   scanLargeFiles,
   trashCleanerPaths,
   type BoostResult,
+  type DeepCleanProgressEvent,
   type DeepCleanReport,
   type DeepCleanScanResult,
   type DevProjectArtifact,
@@ -72,6 +74,8 @@ export function CleanerView() {
   const [deepScan, setDeepScan] = useState<DeepCleanScanResult | null>(null);
   const [deepScanning, setDeepScanning] = useState(true);
   const [deepCleaning, setDeepCleaning] = useState(false);
+  const [deepProgress, setDeepProgress] =
+    useState<DeepCleanProgressEvent | null>(null);
   const [deepSelectedIds, setDeepSelectedIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -167,8 +171,18 @@ export function CleanerView() {
         if (active) setDeepScanning(false);
       });
 
+    let unlistenProgress: (() => void) | null = null;
+    void onDeepCleanProgress((evt) => {
+      if (active) {
+        setDeepProgress(evt);
+      }
+    }).then((fn) => {
+      unlistenProgress = fn;
+    });
+
     return () => {
       active = false;
+      if (unlistenProgress) unlistenProgress();
     };
   }, []);
 
@@ -190,6 +204,8 @@ export function CleanerView() {
     const ids = Array.from(deepSelectedIds);
     if (ids.length === 0) return;
     setDeepCleaning(true);
+    setDeepProgress(null);
+    setDeepReport(null);
     setErrorMsg(null);
     try {
       const report = await executeDeepCleanup(ids);
@@ -200,6 +216,7 @@ export function CleanerView() {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setDeepCleaning(false);
+      setDeepProgress(null);
     }
   }, [deepSelectedIds, refreshHealth, runDeepScan]);
 
@@ -520,6 +537,7 @@ export function CleanerView() {
           scanResult={deepScan}
           scanning={deepScanning}
           cleaning={deepCleaning}
+          progress={deepProgress}
           selectedIds={deepSelectedIds}
           report={deepReport}
           onRescan={() => void runDeepScan()}

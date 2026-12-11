@@ -23,7 +23,9 @@ export function AudioVisualizer({
       data-testid="island-audio-visualizer"
       data-playing={playing ? "true" : "false"}
       aria-hidden="true"
-      className={`flex shrink-0 items-end gap-[2.5px] ${heightClass}`}
+      className={`flex shrink-0 items-center gap-[2.5px] ${heightClass} ${
+        playing ? "kestrel-eq-glow" : ""
+      }`}
     >
       {BARS.map((bar) => (
         <span

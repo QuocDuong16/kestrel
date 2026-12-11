@@ -20,9 +20,9 @@ pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
 pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
 pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
-/// Expanded transparent window footprint giving the ~388x164px spring card room for overshoot + shadow.
+/// Expanded transparent window footprint giving the ~388x196px spring card room for overshoot + shadow.
 pub const EXPANDED_WINDOW_WIDTH: f64 = 428.0;
-pub const EXPANDED_WINDOW_HEIGHT: f64 = 200.0;
+pub const EXPANDED_WINDOW_HEIGHT: f64 = 220.0;
 
 /// Taller expanded footprint when the File Shelf & Quick Convert drawer is active.
 pub const SHELF_WINDOW_WIDTH: f64 = 436.0;
@@ -51,7 +51,7 @@ pub const fn pill_hit_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
     match mode {
         IslandMode::Idle => (176.0, 48.0),
         IslandMode::Active => (276.0, 52.0),
-        IslandMode::Expanded => (408.0, 180.0),
+        IslandMode::Expanded => (408.0, 200.0),
         IslandMode::Shelf => (416.0, 248.0),
     }
 }

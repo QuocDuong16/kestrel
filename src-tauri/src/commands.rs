@@ -1,5 +1,5 @@
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State, Theme};
+use tauri::{AppHandle, Emitter, Manager, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -790,10 +790,17 @@ pub async fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
 }
 
 #[tauri::command]
-pub async fn execute_deep_cleanup(target_ids: Vec<String>) -> Result<DeepCleanReport, String> {
-    tokio::task::spawn_blocking(move || cleaner::execute_deep_cleanup(&target_ids))
-        .await
-        .map_err(|err| format!("Deep cleanup execution task failed: {err}"))?
+pub async fn execute_deep_cleanup(
+    app: AppHandle,
+    target_ids: Vec<String>,
+) -> Result<DeepCleanReport, String> {
+    tokio::task::spawn_blocking(move || {
+        cleaner::execute_deep_cleanup_with_progress(&target_ids, |evt| {
+            let _ = app.emit(cleaner::CLEANER_PROGRESS_EVENT, evt);
+        })
+    })
+    .await
+    .map_err(|err| format!("Deep cleanup execution task failed: {err}"))?
 }
 
 #[tauri::command]

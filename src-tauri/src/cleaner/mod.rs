@@ -12,15 +12,17 @@ use std::path::Path;
 
 use types::ElevatedCleanerOutput;
 
+pub const CLEANER_PROGRESS_EVENT: &str = "cleaner:progress";
+
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    execute_deep_cleanup, execute_deep_cleanup_direct, get_system_drive_info, run_pc_boost,
-    scan_deep_cleanup,
+    execute_deep_cleanup_direct, execute_deep_cleanup_with_progress, get_system_drive_info,
+    run_pc_boost, scan_deep_cleanup,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    execute_deep_cleanup, execute_deep_cleanup_direct, get_system_drive_info, run_pc_boost,
-    scan_deep_cleanup,
+    execute_deep_cleanup_direct, execute_deep_cleanup_with_progress, get_system_drive_info,
+    run_pc_boost, scan_deep_cleanup,
 };
 
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
@@ -66,8 +68,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        execute_deep_cleanup, get_system_drive_info, run_elevated_cleaner_job, run_pc_boost,
-        scan_deep_cleanup,
+        execute_deep_cleanup_with_progress, get_system_drive_info, run_elevated_cleaner_job,
+        run_pc_boost, scan_deep_cleanup,
     };
     use crate::cleaner::types::ElevatedCleanerOutput;
 
@@ -84,10 +86,19 @@ mod tests {
         assert!(!scan.targets.is_empty());
         assert!(scan.total_reclaimable_bytes > 0);
 
-        let report = execute_deep_cleanup(&["user-temp".to_string(), "chrome-cache".to_string()])
-            .expect("execute cleanup");
+        let mut progress_events = Vec::new();
+        let report = execute_deep_cleanup_with_progress(
+            &["user-temp".to_string(), "chrome-cache".to_string()],
+            |evt| progress_events.push(evt),
+        )
+        .expect("execute cleanup");
         assert_eq!(report.cleared_targets.len(), 2);
         assert!(report.freed_bytes > 0);
+        assert!(progress_events.len() >= 3);
+        assert_eq!(
+            progress_events.last().map(|e| e.phase.as_str()),
+            Some("done")
+        );
     }
 
     #[test]

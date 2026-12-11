@@ -13,6 +13,7 @@ import { formatBytes } from "../../lib/format";
 import type {
   CleanupCategory,
   CleanupTargetEntry,
+  DeepCleanProgressEvent,
   DeepCleanReport,
   DeepCleanScanResult,
 } from "../../lib/tauri";
@@ -21,6 +22,7 @@ interface DeepCleanupTabProps {
   scanResult: DeepCleanScanResult | null;
   scanning: boolean;
   cleaning: boolean;
+  progress: DeepCleanProgressEvent | null;
   selectedIds: Set<string>;
   report: DeepCleanReport | null;
   onRescan: () => void;
@@ -66,6 +68,7 @@ export function DeepCleanupTab({
   scanResult,
   scanning,
   cleaning,
+  progress,
   selectedIds,
   report,
   onRescan,
@@ -167,6 +170,54 @@ export function DeepCleanupTab({
         </div>
       </div>
 
+      {/* Live Cleanup Progress Card */}
+      {cleaning && (
+        <div
+          data-testid="deep-clean-progress"
+          className="rounded-xl border border-sky-accent/60 bg-sky-soft px-4 py-3 text-xs text-ink"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-semibold text-ink">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-text" />
+              <span>
+                {progress
+                  ? progress.phase === "elevating"
+                    ? `Elevating: ${progress.targetTitle}`
+                    : `Cleaning ${progress.targetTitle} (${progress.currentIndex}/${progress.totalTargets})...`
+                  : `Preparing cleanup (${selectedIds.size} targets)...`}
+              </span>
+            </span>
+            <span className="font-mono text-[11px] font-medium tabular-nums text-sky-text">
+              {progress
+                ? `${formatBytes(progress.freedBytesSoFar)} freed · ${progress.deletedFilesSoFar.toLocaleString()} files`
+                : "Starting..."}
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
+            <div
+              className="h-full rounded-full bg-sky-accent transition-[width] duration-300"
+              style={{
+                width: `${
+                  progress && progress.totalTargets > 0
+                    ? Math.max(
+                        8,
+                        Math.min(
+                          100,
+                          Math.round(
+                            (progress.completedTargetIds.length /
+                              progress.totalTargets) *
+                              100,
+                          ),
+                        ),
+                      )
+                    : 10
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Post-clean report */}
       {report && (
         <div
@@ -242,6 +293,15 @@ export function DeepCleanupTab({
               <ul className="divide-y divide-border-subtle">
                 {group.items.map((item: CleanupTargetEntry) => {
                   const checked = selectedIds.has(item.id);
+                  const isCleaningNow =
+                    cleaning &&
+                    progress?.targetId === item.id &&
+                    progress.phase !== "done";
+                  const isCleanedNow =
+                    cleaning &&
+                    Boolean(progress?.completedTargetIds.includes(item.id));
+                  const isQueuedNow =
+                    cleaning && checked && !isCleaningNow && !isCleanedNow;
                   return (
                     <li key={item.id}>
                       <label className="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover">
@@ -261,6 +321,23 @@ export function DeepCleanupTab({
                               {item.requiresElevation && (
                                 <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
                                   Admin UAC
+                                </span>
+                              )}
+                              {isCleaningNow && (
+                                <span className="inline-flex items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[10px] font-semibold text-sky-text">
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  <span>Cleaning...</span>
+                                </span>
+                              )}
+                              {isCleanedNow && (
+                                <span className="inline-flex items-center gap-1 rounded bg-status-ready-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-ready">
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  <span>Cleaned</span>
+                                </span>
+                              )}
+                              {isQueuedNow && (
+                                <span className="rounded bg-recessed px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                                  Queued
                                 </span>
                               )}
                             </div>

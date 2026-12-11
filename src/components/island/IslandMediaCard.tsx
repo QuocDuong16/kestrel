@@ -12,8 +12,13 @@ import {
   SkipForward,
 } from "lucide-react";
 
-import type { DashboardTab, MediaSessionInfo } from "../../lib/tauri";
+import type {
+  DashboardTab,
+  MediaSessionInfo,
+  SystemGlance,
+} from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
+import { SystemGlanceStrip } from "../SystemGlanceStrip";
 
 function formatMediaClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -31,6 +36,9 @@ interface IslandMediaCardProps {
   livePositionSec: number | null;
   pinned: boolean;
   shelfCount: number;
+  glance: SystemGlance | null;
+  boosting: boolean;
+  onBoost: () => void;
   onOpenShelf: () => void;
   onTogglePin: () => void;
   onStep: (direction: "next" | "previous") => void;
@@ -44,6 +52,9 @@ export function IslandMediaCard({
   livePositionSec,
   pinned,
   shelfCount,
+  glance,
+  boosting,
+  onBoost,
   onOpenShelf,
   onTogglePin,
   onStep,
@@ -177,20 +188,29 @@ export function IslandMediaCard({
           </span>
         </div>
       ) : (
-        <div className="relative z-10 flex items-center justify-between text-[11px] text-[#A8AACB]">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="relative z-10 flex items-center gap-2.5 text-[11px] text-[#A8AACB]">
+          <span className="inline-flex shrink-0 items-center gap-1.5">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 media.playbackState === "playing"
-                  ? "bg-[#8DB9F0]"
+                  ? "kestrel-live-pulse bg-[#8DB9F0]"
                   : "bg-[#F5B69E]"
               }`}
             />
-            <span>
+            <span className="font-medium text-[#C9CBE6]">
               {media.playbackState === "playing" ? "Playing" : "Paused"}
             </span>
           </span>
-          <span className="text-[#8284A6]">{media.sourceApp}</span>
+
+          <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-[#E9E8F8]/[0.12]">
+            {media.playbackState === "playing" ? (
+              <div className="kestrel-live-wave h-full w-3/5 rounded-full bg-gradient-to-r from-[#8DB9F0]/20 via-[#8DB9F0] to-[#F5B69E]" />
+            ) : (
+              <div className="h-full w-1/3 rounded-full bg-[#F5B69E]/45" />
+            )}
+          </div>
+
+          <span className="shrink-0 text-[#8284A6]">{media.sourceApp}</span>
         </div>
       )}
 
@@ -287,6 +307,14 @@ export function IslandMediaCard({
             <PackageX className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
+
+      <div className="relative z-10">
+        <SystemGlanceStrip
+          glance={glance}
+          boosting={boosting}
+          onBoost={onBoost}
+        />
       </div>
     </>
   );

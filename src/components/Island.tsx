@@ -88,7 +88,7 @@ const COLLAPSED_HEIGHT = 34;
 const ACTIVE_PILL_WIDTH = 264;
 const ACTIVE_PILL_HEIGHT = 38;
 const EXPANDED_WIDTH = 388;
-const EXPANDED_HEIGHT = 176;
+const EXPANDED_HEIGHT = 196;
 const SHELF_EXPANDED_WIDTH = 404;
 const SHELF_EXPANDED_HEIGHT = 236;
 const HOVER_CLOSE_DELAY_MS = 220;
@@ -1207,6 +1207,11 @@ export function Island() {
                   item={primaryItem}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
+                  glance={glance}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onTogglePin={handleTogglePin}
                   onPauseResume={() => {
@@ -1225,6 +1230,11 @@ export function Island() {
                   livePositionSec={livePositionSec}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
+                  glance={glance}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onTogglePin={handleTogglePin}
                   onStep={(dir) => {

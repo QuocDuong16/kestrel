@@ -72,6 +72,19 @@ pub struct DeepCleanReport {
     pub failed_targets: Vec<CleanupTargetFailure>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeepCleanProgressEvent {
+    pub target_id: String,
+    pub target_title: String,
+    pub current_index: usize,
+    pub total_targets: usize,
+    pub phase: String,
+    pub freed_bytes_so_far: u64,
+    pub deleted_files_so_far: usize,
+    pub completed_target_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ElevatedCleanerOutput {

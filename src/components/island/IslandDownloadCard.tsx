@@ -10,13 +10,21 @@ import {
 } from "lucide-react";
 
 import { formatEta, formatSpeed } from "../../lib/format";
-import type { DashboardTab, DownloadItem } from "../../lib/tauri";
+import type {
+  DashboardTab,
+  DownloadItem,
+  SystemGlance,
+} from "../../lib/tauri";
 import { ProgressRing } from "../ProgressRing";
+import { SystemGlanceStrip } from "../SystemGlanceStrip";
 
 interface IslandDownloadCardProps {
   item: DownloadItem;
   pinned: boolean;
   shelfCount: number;
+  glance: SystemGlance | null;
+  boosting: boolean;
+  onBoost: () => void;
   onOpenShelf: () => void;
   onTogglePin: () => void;
   onPauseResume: () => void;
@@ -28,6 +36,9 @@ export function IslandDownloadCard({
   item,
   pinned,
   shelfCount,
+  glance,
+  boosting,
+  onBoost,
   onOpenShelf,
   onTogglePin,
   onPauseResume,
@@ -180,6 +191,12 @@ export function IslandDownloadCard({
           <PackageX className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      <SystemGlanceStrip
+        glance={glance}
+        boosting={boosting}
+        onBoost={onBoost}
+      />
     </>
   );
 }

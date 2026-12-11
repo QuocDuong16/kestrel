@@ -1453,6 +1453,17 @@ export interface DeepCleanReport {
   failedTargets: CleanupTargetFailure[];
 }
 
+export interface DeepCleanProgressEvent {
+  targetId: string;
+  targetTitle: string;
+  currentIndex: number;
+  totalTargets: number;
+  phase: "cleaning" | "elevating" | "done";
+  freedBytesSoFar: number;
+  deletedFilesSoFar: number;
+  completedTargetIds: string[];
+}
+
 export interface DevProjectArtifact {
   id: string;
   projectName: string;
@@ -1596,6 +1607,17 @@ export async function onSmartBoostTriggered(
     return () => {};
   }
   return listen<SmartBoostEvent>("cleaner:smart-boost", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onDeepCleanProgress(
+  handler: (event: DeepCleanProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DeepCleanProgressEvent>("cleaner:progress", (event) => {
     handler(event.payload);
   });
 }

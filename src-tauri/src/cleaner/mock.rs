@@ -1,7 +1,7 @@
 use super::rules::is_allowed_elevated_target;
 use super::types::{
-    BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanReport,
-    DeepCleanScanResult, DriveSpaceInfo,
+    BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanProgressEvent,
+    DeepCleanReport, DeepCleanScanResult, DriveSpaceInfo,
 };
 
 pub fn get_system_drive_info() -> Option<DriveSpaceInfo> {
@@ -194,6 +194,62 @@ pub fn execute_deep_cleanup_direct(
     Ok(report)
 }
 
-pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, String> {
-    execute_deep_cleanup_direct(target_ids, false)
+pub fn execute_deep_cleanup_with_progress<F>(
+    target_ids: &[String],
+    mut on_progress: F,
+) -> Result<DeepCleanReport, String>
+where
+    F: FnMut(DeepCleanProgressEvent),
+{
+    let scan = scan_deep_cleanup()?;
+    let mut report = DeepCleanReport::default();
+    let mut completed_target_ids: Vec<String> = Vec::new();
+    let total_targets = target_ids.len();
+
+    for (idx, raw_id) in target_ids.iter().enumerate() {
+        let id = raw_id.trim();
+        let entry = scan.targets.iter().find(|t| t.id == id);
+        let title = entry.map_or_else(|| id.to_string(), |t| t.title.clone());
+        let phase = if entry.is_some_and(|t| t.requires_elevation) {
+            "elevating"
+        } else {
+            "cleaning"
+        };
+
+        on_progress(DeepCleanProgressEvent {
+            target_id: id.to_string(),
+            target_title: title.clone(),
+            current_index: idx + 1,
+            total_targets,
+            phase: phase.to_string(),
+            freed_bytes_so_far: report.freed_bytes,
+            deleted_files_so_far: report.deleted_files,
+            completed_target_ids: completed_target_ids.clone(),
+        });
+
+        if let Some(found) = entry {
+            report.freed_bytes = report.freed_bytes.saturating_add(found.size_bytes);
+            report.deleted_files += found.file_count;
+            report.cleared_targets.push(id.to_string());
+            completed_target_ids.push(id.to_string());
+        } else {
+            report.failed_targets.push(CleanupTargetFailure {
+                target_id: id.to_string(),
+                error: "Unknown cleanup target.".to_string(),
+            });
+        }
+    }
+
+    on_progress(DeepCleanProgressEvent {
+        target_id: String::new(),
+        target_title: "Cleanup complete".to_string(),
+        current_index: total_targets,
+        total_targets,
+        phase: "done".to_string(),
+        freed_bytes_so_far: report.freed_bytes,
+        deleted_files_so_far: report.deleted_files,
+        completed_target_ids,
+    });
+
+    Ok(report)
 }

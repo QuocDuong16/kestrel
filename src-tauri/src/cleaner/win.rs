@@ -30,8 +30,8 @@ use windows::core::{PCWSTR, w};
 use super::rules::{ELEVATED_CLEANER_FLAG, is_allowed_elevated_target, should_trim_process};
 use super::scanner::{clean_directory_contents, measure_directory};
 use super::types::{
-    BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanReport,
-    DeepCleanScanResult, DriveSpaceInfo, ElevatedCleanerOutput,
+    BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanProgressEvent,
+    DeepCleanReport, DeepCleanScanResult, DriveSpaceInfo, ElevatedCleanerOutput,
 };
 
 struct OwnedHandle(HANDLE);
@@ -832,9 +832,16 @@ pub fn execute_deep_cleanup_direct(
     Ok(report)
 }
 
-/// Executes user-confirmed Deep Cleanup targets, automatically delegating only allowlisted
-/// Windows System Junk targets to the one-shot `--elevated-cleaner` UAC helper when needed.
-pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, String> {
+/// Executes user-confirmed Deep Cleanup targets, emitting live per-target progress events and
+/// delegating only allowlisted Windows System Junk targets to the one-shot `--elevated-cleaner`
+/// UAC helper when needed.
+pub fn execute_deep_cleanup_with_progress<F>(
+    target_ids: &[String],
+    mut on_progress: F,
+) -> Result<DeepCleanReport, String>
+where
+    F: FnMut(DeepCleanProgressEvent),
+{
     if target_ids.is_empty() {
         return Ok(DeepCleanReport::default());
     }
@@ -844,6 +851,9 @@ pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, St
 
     for raw_id in target_ids {
         let id = raw_id.trim();
+        if id.is_empty() {
+            continue;
+        }
         let needs_uac = specs
             .iter()
             .find(|s| s.id == id)
@@ -855,13 +865,68 @@ pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, St
         }
     }
 
-    let mut combined = if standard_ids.is_empty() {
-        DeepCleanReport::default()
-    } else {
-        execute_deep_cleanup_direct(&standard_ids, false)?
-    };
+    let total_targets = standard_ids.len() + elevated_ids.len();
+    let mut combined = DeepCleanReport::default();
+    let mut completed_target_ids: Vec<String> = Vec::new();
+    let mut current_index = 0usize;
+
+    for id in &standard_ids {
+        current_index += 1;
+        let title = specs
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.title.to_string())
+            .unwrap_or_else(|| id.clone());
+
+        on_progress(DeepCleanProgressEvent {
+            target_id: id.clone(),
+            target_title: title.clone(),
+            current_index,
+            total_targets,
+            phase: "cleaning".to_string(),
+            freed_bytes_so_far: combined.freed_bytes,
+            deleted_files_so_far: combined.deleted_files,
+            completed_target_ids: completed_target_ids.clone(),
+        });
+
+        let single = execute_deep_cleanup_direct(std::slice::from_ref(id), false)?;
+        combined.freed_bytes = combined.freed_bytes.saturating_add(single.freed_bytes);
+        combined.deleted_files += single.deleted_files;
+        combined.skipped_files += single.skipped_files;
+        combined.cleared_targets.extend(single.cleared_targets);
+        combined.failed_targets.extend(single.failed_targets);
+        completed_target_ids.push(id.clone());
+
+        on_progress(DeepCleanProgressEvent {
+            target_id: id.clone(),
+            target_title: title,
+            current_index,
+            total_targets,
+            phase: "cleaning".to_string(),
+            freed_bytes_so_far: combined.freed_bytes,
+            deleted_files_so_far: combined.deleted_files,
+            completed_target_ids: completed_target_ids.clone(),
+        });
+    }
 
     if !elevated_ids.is_empty() {
+        let elev_start = current_index + 1;
+        let elev_title = if is_process_elevated() {
+            "Windows System Junk".to_string()
+        } else {
+            "Windows System Junk (approve UAC prompt)".to_string()
+        };
+        on_progress(DeepCleanProgressEvent {
+            target_id: elevated_ids[0].clone(),
+            target_title: elev_title.clone(),
+            current_index: elev_start,
+            total_targets,
+            phase: "elevating".to_string(),
+            freed_bytes_so_far: combined.freed_bytes,
+            deleted_files_so_far: combined.deleted_files,
+            completed_target_ids: completed_target_ids.clone(),
+        });
+
         let elevated_result = if is_process_elevated() {
             execute_deep_cleanup_direct(&elevated_ids, true)
         } else {
@@ -877,6 +942,7 @@ pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, St
                 combined.freed_bytes = combined.freed_bytes.saturating_add(el_report.freed_bytes);
                 combined.deleted_files += el_report.deleted_files;
                 combined.skipped_files += el_report.skipped_files;
+                completed_target_ids.extend(el_report.cleared_targets.iter().cloned());
                 combined.cleared_targets.extend(el_report.cleared_targets);
                 combined.failed_targets.extend(el_report.failed_targets);
             }
@@ -893,6 +959,17 @@ pub fn execute_deep_cleanup(target_ids: &[String]) -> Result<DeepCleanReport, St
             }
         }
     }
+
+    on_progress(DeepCleanProgressEvent {
+        target_id: String::new(),
+        target_title: "Cleanup complete".to_string(),
+        current_index: total_targets,
+        total_targets,
+        phase: "done".to_string(),
+        freed_bytes_so_far: combined.freed_bytes,
+        deleted_files_so_far: combined.deleted_files,
+        completed_target_ids,
+    });
 
     Ok(combined)
 }
