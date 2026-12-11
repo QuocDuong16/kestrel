@@ -113,6 +113,8 @@ mod tests {
             status,
             error_message: None,
             created_at_ms,
+            completed_at_ms: None,
+            duration_secs: None,
         }
     }
 

@@ -157,6 +157,24 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to open Explorer: {err}"))
 }
 
+/// Launches a downloaded file with its associated default Windows application via `ShellExecuteW`.
+pub fn open_file_default(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("file does not exist on disk: {}", path.display()));
+    }
+    let win_path = normalize_windows_explorer_path(&path.to_string_lossy());
+    let wide_path = HSTRING::from(win_path);
+    // SAFETY: `ShellExecuteW` receives valid NUL-terminated UTF-16 strings for verb and target file.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &wide_path, None, None, SW_SHOWNORMAL) };
+    if (result.0 as usize) <= 32 {
+        return Err(format!(
+            "Windows could not open file (ShellExecuteW code {})",
+            result.0 as usize
+        ));
+    }
+    Ok(())
+}
+
 /// Opens an HTTPS URL in the user's default Windows browser via `ShellExecuteW` without spawning a console.
 pub fn open_external_url(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") {

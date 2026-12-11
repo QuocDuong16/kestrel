@@ -100,6 +100,8 @@ export interface DownloadItem {
   status: DownloadStatus;
   errorMessage: string | null;
   createdAtMs: number;
+  completedAtMs?: number | null;
+  durationSecs?: number | null;
 }
 
 export interface DownloadsSnapshot {
@@ -775,6 +777,20 @@ export async function openDownloadFolder(id?: string): Promise<void> {
     return;
   }
   await invoke("open_download_folder", { id: id ?? null });
+}
+
+export async function openDownloadedFile(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_downloaded_file", { id });
+}
+
+export async function deleteDownloadedFile(id: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  return invoke<boolean>("delete_downloaded_file", { id });
 }
 
 export async function openChromeExtensionDownload(): Promise<string> {

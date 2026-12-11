@@ -36,6 +36,7 @@ struct TrackedMeta {
     url: String,
     filename: String,
     created_at_ms: u64,
+    completed_at_ms: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -330,26 +331,44 @@ impl DownloadManager {
         if aria2_ready {
             match self.inner.aria2.list_all().await {
                 Ok(records) => {
-                    let meta_guard = self.inner.aria2_meta.read().ok();
+                    let mut meta_guard = self.inner.aria2_meta.write().ok();
                     for rec in &records {
-                        let (fallback_url, fallback_name, created_at_ms) = meta_guard
-                            .as_ref()
-                            .and_then(|map| map.get(&rec.gid))
-                            .map(|meta| {
-                                (
-                                    meta.url.as_str(),
-                                    meta.filename.as_str(),
-                                    meta.created_at_ms,
-                                )
-                            })
-                            .unwrap_or(("", "download", 0));
+                        let (fallback_url, fallback_name, created_at_ms, mut completed_at_ms) =
+                            meta_guard
+                                .as_ref()
+                                .and_then(|map| map.get(&rec.gid))
+                                .map(|meta| {
+                                    (
+                                        meta.url.as_str(),
+                                        meta.filename.as_str(),
+                                        meta.created_at_ms,
+                                        meta.completed_at_ms,
+                                    )
+                                })
+                                .unwrap_or(("", "download", 0, None));
 
-                        let item = record_to_download_item(
+                        let mut item = record_to_download_item(
                             rec,
                             fallback_url,
                             fallback_name,
                             created_at_ms,
                         );
+                        if item.status == DownloadStatus::Complete {
+                            let done_ms = completed_at_ms.unwrap_or_else(now_ms);
+                            if completed_at_ms.is_none() {
+                                completed_at_ms = Some(done_ms);
+                                if let Some(map) = meta_guard.as_mut()
+                                    && let Some(meta) = map.get_mut(&rec.gid)
+                                {
+                                    meta.completed_at_ms = Some(done_ms);
+                                }
+                            }
+                            item.completed_at_ms = completed_at_ms;
+                            if created_at_ms > 0 {
+                                item.duration_secs =
+                                    Some((done_ms.saturating_sub(created_at_ms) / 1000).max(1));
+                            }
+                        }
                         if item.status != DownloadStatus::Removed {
                             combined_items.push(item);
                         }
@@ -508,6 +527,7 @@ impl DownloadManager {
                     url: url.to_string(),
                     filename: fallback_filename.to_string(),
                     created_at_ms,
+                    completed_at_ms: None,
                 },
             );
         }
@@ -531,6 +551,8 @@ impl DownloadManager {
             status: DownloadStatus::Queued,
             error_message: None,
             created_at_ms,
+            completed_at_ms: None,
+            duration_secs: None,
         })
     }
 
@@ -574,6 +596,8 @@ impl DownloadManager {
             status: DownloadStatus::Active,
             error_message: None,
             created_at_ms,
+            completed_at_ms: None,
+            duration_secs: None,
         };
 
         if let Ok(mut map) = self.inner.ytdlp_items.write() {
@@ -639,12 +663,19 @@ impl DownloadManager {
                     item.eta_seconds = None;
                     match outcome {
                         Ok(()) => {
+                            let done_ms = now_ms();
                             item.status = DownloadStatus::Complete;
                             item.progress = 100.0;
                             if item.total_bytes > 0 {
                                 item.completed_bytes = item.total_bytes;
                             }
                             item.error_message = None;
+                            item.completed_at_ms = Some(done_ms);
+                            if item.created_at_ms > 0 {
+                                item.duration_secs = Some(
+                                    (done_ms.saturating_sub(item.created_at_ms) / 1000).max(1),
+                                );
+                            }
                         }
                         Err(err) => {
                             if item.status != DownloadStatus::Removed {
@@ -771,6 +802,46 @@ impl DownloadManager {
         };
 
         platform::open_in_file_manager(&target_path)
+    }
+
+    pub fn open_downloaded_file(&self, id: &str) -> Result<(), String> {
+        let snapshot = self.snapshot();
+        let item = snapshot
+            .items
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| "Download item not found.".to_string())?;
+        let file_path = PathBuf::from(&item.file_path);
+        platform::open_file_default(&file_path)
+    }
+
+    /// Soft-deletes a downloaded file into the OS Recycle Bin and removes the record from Kestrel's queue/history.
+    pub async fn delete_downloaded_file(&self, id: &str) -> Result<bool, String> {
+        let maybe_path = self
+            .snapshot()
+            .items
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| PathBuf::from(entry.file_path));
+
+        let mut moved_to_trash = false;
+        if let Some(path) = maybe_path
+            && path.is_file()
+        {
+            if crate::uninstaller::safety::is_blocked_fs_path(&path.to_string_lossy()) {
+                return Err(format!(
+                    "Refused to delete protected system path: {}",
+                    path.display()
+                ));
+            }
+            trash::delete(&path).map_err(|err| {
+                format!("Failed to move {} to Recycle Bin: {err}", path.display())
+            })?;
+            moved_to_trash = true;
+        }
+
+        self.cancel_download(id).await?;
+        Ok(moved_to_trash)
     }
 
     /// Validates an incoming download intercept (from Chrome Extension or Island drop/paste),
@@ -987,6 +1058,8 @@ mod tests {
             status,
             error_message: None,
             created_at_ms: 1,
+            completed_at_ms: None,
+            duration_secs: None,
         }
     }
 

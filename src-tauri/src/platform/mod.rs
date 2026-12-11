@@ -6,12 +6,12 @@ mod win;
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
     bring_window_to_front, configure_island_window, cursor_position, is_foreground_fullscreen,
-    open_external_url, open_in_file_manager, platform_name,
+    open_external_url, open_file_default, open_in_file_manager, platform_name,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
     bring_window_to_front, configure_island_window, cursor_position, is_foreground_fullscreen,
-    open_external_url, open_in_file_manager, platform_name,
+    open_external_url, open_file_default, open_in_file_manager, platform_name,
 };
 
 /// Axis-aligned rectangle in physical screen coordinates.

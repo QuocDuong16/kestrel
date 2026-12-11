@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,47 +10,127 @@
     <main class="shell">
       <header class="header">
         <div class="brand">
-          <img src="icons/32.png" alt="Kestrel" class="logo" />
+          <div class="logo-wrap">
+            <img src="icons/32.png" alt="Kestrel" class="logo" />
+          </div>
           <div>
             <h1>Kestrel</h1>
             <p class="subtitle">Download Bridge</p>
           </div>
         </div>
-        <span id="status-badge" class="badge badge-offline">Checking...</span>
+
+        <div class="header-actions">
+          <span id="status-badge" class="badge badge-offline">
+            <span class="badge-dot" aria-hidden="true"></span>
+            <span id="status-badge-text">Checking...</span>
+          </span>
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            class="icon-btn"
+            aria-label="Switch theme"
+            title="Switch Twilight Light / Midnight Dark"
+          >
+            <svg
+              id="theme-icon-moon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <svg
+              id="theme-icon-sun"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              hidden
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <section class="card">
-        <label class="toggle-row" for="enabled-toggle">
-          <div>
+      <section class="panel" aria-label="Interception rules">
+        <label class="row row-clickable" for="enabled-toggle">
+          <div class="row-copy">
             <div class="label-title">Intercept Chrome downloads</div>
-            <div class="label-hint">Auto-fallback to Chrome if app is closed</div>
+            <div class="label-hint">Opens Quick Download Card on Dynamic Island</div>
           </div>
-          <input id="enabled-toggle" type="checkbox" />
+          <span class="switch">
+            <input id="enabled-toggle" type="checkbox" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-thumb" aria-hidden="true"></span>
+          </span>
         </label>
 
-        <div class="divider"></div>
+        <label class="row row-clickable" for="known-types-toggle">
+          <div class="row-copy">
+            <div class="label-title">Always catch archives &amp; media</div>
+            <div class="label-hint">.zip, .rar, .7z, .exe, .msi, .mp4, .pdf…</div>
+          </div>
+          <span class="switch">
+            <input id="known-types-toggle" type="checkbox" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-thumb" aria-hidden="true"></span>
+          </span>
+        </label>
 
-        <div class="field-row">
-          <label for="min-size-input" class="label-title">Min file size (MB)</label>
-          <input
-            id="min-size-input"
-            type="number"
-            min="0"
-            max="10000"
-            step="1"
-            class="number-input"
-          />
+        <label class="row row-clickable" for="unknown-size-toggle">
+          <div class="row-copy">
+            <div class="label-title">Catch unknown-size redirects</div>
+            <div class="label-hint">GitHub Releases, Google Drive, CDN links</div>
+          </div>
+          <span class="switch">
+            <input id="unknown-size-toggle" type="checkbox" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-thumb" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <div class="row">
+          <div class="row-copy">
+            <label for="min-size-input" class="label-title">Other files min size</label>
+            <div class="label-hint">Skip tiny web assets below threshold</div>
+          </div>
+          <div class="unit-input">
+            <input
+              id="min-size-input"
+              type="number"
+              min="0"
+              max="10000"
+              step="1"
+              class="number-input"
+            />
+            <span class="unit-suffix">MB</span>
+          </div>
         </div>
-
-        <label class="checkbox-row" for="unknown-size-toggle">
-          <input id="unknown-size-toggle" type="checkbox" />
-          <span>Also intercept files with unknown size</span>
-        </label>
       </section>
 
-      <section class="card">
+      <section class="panel panel-padded" aria-label="App bridge connection">
         <div class="section-header">
-          <label for="token-input" class="label-title">App Connection Token</label>
+          <label for="token-input" class="label-title">Bridge Connection</label>
           <button id="paste-connect-btn" type="button" class="link-btn">
             Paste &amp; Connect
           </button>
@@ -59,7 +139,7 @@
         <input
           id="server-url-input"
           type="url"
-          class="text-input"
+          class="text-input mono"
           placeholder="http://127.0.0.1:47921"
           aria-label="Kestrel local server URL"
         />
@@ -67,7 +147,7 @@
         <input
           id="token-input"
           type="password"
-          class="text-input"
+          class="text-input mono"
           placeholder="Paste token or Connect JSON from Kestrel"
           aria-label="Kestrel bridge token"
         />
@@ -80,6 +160,7 @@
             Send Current Tab
           </button>
         </div>
+
         <p id="feedback" class="feedback" role="status"></p>
       </section>
     </main>

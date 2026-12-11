@@ -1,19 +1,37 @@
 import {
   AlertCircle,
   Check,
+  Clock,
   Copy,
   Download,
+  ExternalLink,
   Film,
   FolderOpen,
+  Link2,
   Loader2,
+  MoreVertical,
   Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 
-import { extractHost, formatBytes, formatEta, formatSpeed } from "../lib/format";
+import {
+  extractHost,
+  formatBytes,
+  formatDuration,
+  formatEta,
+  formatSpeed,
+} from "../lib/format";
 import type {
   BridgeInfo,
   DownloadItem,
@@ -21,8 +39,23 @@ import type {
   FfmpegStatus,
 } from "../lib/tauri";
 import { DownloadErrorModal } from "./DownloadErrorModal";
+import { FileTypeBadge } from "./FileTypeBadge";
 
 type DownloadFilter = "all" | "active" | "completed";
+
+export type DownloadRowAction =
+  | "pause"
+  | "resume"
+  | "cancel"
+  | "folder"
+  | "open-file"
+  | "delete-file";
+
+interface ContextMenuState {
+  item: DownloadItem;
+  x: number;
+  y: number;
+}
 
 interface DownloadsViewProps {
   bridge: BridgeInfo | null;
@@ -39,10 +72,7 @@ interface DownloadsViewProps {
   onPickDownloadFolder: () => Promise<void>;
   onOpenDownloadFolder: (id?: string) => Promise<void>;
   onClearCompleted: () => Promise<void>;
-  onItemAction: (
-    action: "pause" | "resume" | "cancel" | "folder",
-    item: DownloadItem,
-  ) => Promise<void>;
+  onItemAction: (action: DownloadRowAction, item: DownloadItem) => Promise<void>;
 }
 
 const SUBTLE_BTN_CLASS =
@@ -50,6 +80,20 @@ const SUBTLE_BTN_CLASS =
 
 const COMPACT_BTN_CLASS =
   "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50";
+
+const MENU_ITEM_CLASS =
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle-hover disabled:cursor-not-allowed disabled:opacity-45";
+
+function computeClampedMenuPosition(clientX: number, clientY: number) {
+  const menuWidth = 228;
+  const menuHeight = 290;
+  const maxX = Math.max(12, window.innerWidth - menuWidth - 12);
+  const maxY = Math.max(12, window.innerHeight - menuHeight - 12);
+  return {
+    x: Math.max(12, Math.min(clientX, maxX)),
+    y: Math.max(12, Math.min(clientY, maxY)),
+  };
+}
 
 export function DownloadsView({
   bridge,
@@ -74,6 +118,8 @@ export function DownloadsView({
   const [submitting, setSubmitting] = useState(false);
   const [inspectedErrorItem, setInspectedErrorItem] =
     useState<DownloadItem | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
   const filteredItems = useMemo(() => {
     if (filter === "active") {
@@ -89,6 +135,50 @@ export function DownloadsView({
     }
     return downloads.items;
   }, [downloads.items, filter]);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setContextMenu(null);
+      }
+    };
+    const onPointerDown = () => setContextMenu(null);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("click", onPointerDown);
+    window.addEventListener("scroll", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("click", onPointerDown);
+      window.removeEventListener("scroll", onPointerDown, true);
+    };
+  }, [contextMenu]);
+
+  const handleOpenContextMenu = useCallback(
+    (event: MouseEvent, item: DownloadItem) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const pos = computeClampedMenuPosition(event.clientX, event.clientY);
+      setContextMenu({ item, x: pos.x, y: pos.y });
+    },
+    [],
+  );
+
+  const handleCopyText = useCallback(async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setClipboardNotice(label);
+      window.setTimeout(() => {
+        setClipboardNotice((current) => (current === label ? null : current));
+      }, 2200);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts.
+    }
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -249,6 +339,12 @@ export function DownloadsView({
           </div>
 
           <div className="flex items-center gap-3 text-xs">
+            {clipboardNotice && (
+              <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-status-ready">
+                <Check className="h-3 w-3" />
+                <span>{clipboardNotice}</span>
+              </span>
+            )}
             {downloads.items.some(
               (item) => item.status === "complete" || item.status === "error",
             ) && (
@@ -289,145 +385,209 @@ export function DownloadsView({
                 item.status === "active" || item.status === "queued";
               const isComplete = item.status === "complete";
               const isError = item.status === "error";
+              const durationLabel = formatDuration(item.durationSecs);
+              const avgSpeedBytes =
+                isComplete &&
+                item.durationSecs &&
+                item.durationSecs > 0 &&
+                item.totalBytes > 0
+                  ? Math.round(item.totalBytes / item.durationSecs)
+                  : 0;
 
               return (
                 <li
                   key={item.id}
+                  onContextMenu={(event) => handleOpenContextMenu(event, item)}
+                  onDoubleClick={() => {
+                    if (isComplete) {
+                      void onItemAction("open-file", item);
+                    }
+                  }}
+                  title={
+                    isComplete
+                      ? "Double-click to open file · Right-click for more actions"
+                      : "Right-click for more actions"
+                  }
                   className="px-4 py-3 transition-colors hover:bg-row-hover"
                 >
-                  <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <FileTypeBadge
+                      filename={item.filename}
+                      engine={item.engine}
+                    />
+
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2.5">
-                        <span className="truncate text-[13px] font-medium text-ink">
-                          {item.filename}
-                        </span>
-                        <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-                          {item.engine === "aria2"
-                            ? `aria2c ×${item.connections || 16}`
-                            : "yt-dlp"}
-                        </span>
-                        {isError ? (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="truncate text-[13px] font-medium text-ink">
+                            {item.filename}
+                          </span>
+                          <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                            {item.engine === "aria2"
+                              ? `aria2c ×${item.connections || 16}`
+                              : "yt-dlp"}
+                          </span>
+                          {isError ? (
+                            <button
+                              type="button"
+                              onClick={() => setInspectedErrorItem(item)}
+                              className="shrink-0 cursor-pointer text-[11px] font-medium text-status-error underline-offset-2 transition-colors hover:underline"
+                            >
+                              Error
+                            </button>
+                          ) : (
+                            <span
+                              className={`shrink-0 text-[11px] font-medium capitalize ${
+                                isComplete
+                                  ? "text-status-ready"
+                                  : isPaused
+                                    ? "text-sunset-text"
+                                    : "text-sky-text"
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          {(isActive || isPaused) && item.engine === "aria2" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onItemAction(
+                                  isPaused ? "resume" : "pause",
+                                  item,
+                                )
+                              }
+                              aria-label={
+                                isPaused
+                                  ? `Resume ${item.filename}`
+                                  : `Pause ${item.filename}`
+                              }
+                              title={isPaused ? "Resume" : "Pause"}
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
+                            >
+                              {isPaused ? (
+                                <Play className="h-3.5 w-3.5" />
+                              ) : (
+                                <Pause className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+
+                          {isComplete && (
+                            <button
+                              type="button"
+                              onClick={() => void onItemAction("open-file", item)}
+                              aria-label={`Open ${item.filename}`}
+                              title="Open file"
+                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => setInspectedErrorItem(item)}
-                            className="shrink-0 cursor-pointer text-[11px] font-medium text-status-error underline-offset-2 transition-colors hover:underline"
+                            onClick={() => void onItemAction("folder", item)}
+                            aria-label={`Open folder for ${item.filename}`}
+                            title="Open containing folder"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                           >
-                            Error
+                            <FolderOpen className="h-3.5 w-3.5" />
                           </button>
-                        ) : (
-                          <span
-                            className={`shrink-0 text-[11px] font-medium capitalize ${
-                              isComplete
-                                ? "text-status-ready"
-                                : isPaused
-                                  ? "text-sunset-text"
-                                  : "text-sky-text"
-                            }`}
+
+                          <button
+                            type="button"
+                            onClick={() => void onItemAction("cancel", item)}
+                            aria-label={`Cancel or remove ${item.filename}`}
+                            title={isComplete ? "Remove from list" : "Cancel"}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-status-error-soft hover:text-status-error"
                           >
-                            {item.status}
-                          </span>
-                        )}
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(event) => handleOpenContextMenu(event, item)}
+                            aria-label={`More actions for ${item.filename}`}
+                            title="More actions (or right-click row)"
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      {(isActive || isPaused) && item.engine === "aria2" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void onItemAction(
-                              isPaused ? "resume" : "pause",
-                              item,
-                            )
-                          }
-                          aria-label={
-                            isPaused
-                              ? `Resume ${item.filename}`
-                              : `Pause ${item.filename}`
-                          }
-                          title={isPaused ? "Resume" : "Pause"}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
-                        >
-                          {isPaused ? (
-                            <Play className="h-3.5 w-3.5" />
-                          ) : (
-                            <Pause className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      )}
+                      <div className="mt-2 h-[3.5px] w-full overflow-hidden rounded-full bg-track">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-200 ${
+                            isComplete
+                              ? "bg-status-ready-dot"
+                              : isError
+                                ? "bg-status-error"
+                                : isPaused
+                                  ? "bg-sunset-accent"
+                                  : "bg-sky-accent"
+                          }`}
+                          style={{
+                            width: `${Math.max(0, Math.min(100, item.progress))}%`,
+                          }}
+                        />
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void onItemAction("folder", item)}
-                        aria-label={`Open folder for ${item.filename}`}
-                        title="Open folder"
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void onItemAction("cancel", item)}
-                        aria-label={`Cancel or remove ${item.filename}`}
-                        title={isComplete ? "Remove from list" : "Cancel"}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-status-error-soft hover:text-status-error"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-2 h-[3.5px] w-full overflow-hidden rounded-full bg-track">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-200 ${
-                        isComplete
-                          ? "bg-status-ready-dot"
-                          : isError
-                            ? "bg-status-error"
-                            : isPaused
-                              ? "bg-sunset-accent"
-                              : "bg-sky-accent"
-                      }`}
-                      style={{
-                        width: `${Math.max(0, Math.min(100, item.progress))}%`,
-                      }}
-                    />
-                  </div>
-
-                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted tabular-nums">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate">{extractHost(item.url)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {formatBytes(item.completedBytes)}
-                        {item.totalBytes > 0
-                          ? ` / ${formatBytes(item.totalBytes)}`
-                          : ""}{" "}
-                        ({item.progress.toFixed(1)}%)
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      {isActive && (
-                        <>
-                          <span className="font-medium text-ink">
-                            {formatSpeed(item.speedBytesPerSec)}
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted tabular-nums">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate">
+                            {extractHost(item.url)}
                           </span>
-                          <span>ETA {formatEta(item.etaSeconds)}</span>
-                        </>
-                      )}
-                      {isError && (
-                        <button
-                          type="button"
-                          onClick={() => setInspectedErrorItem(item)}
-                          aria-label={`View error details for ${item.filename}`}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
-                        >
-                          <AlertCircle className="h-3 w-3 shrink-0" />
-                          <span>View error details</span>
-                        </button>
-                      )}
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {formatBytes(item.completedBytes)}
+                            {item.totalBytes > 0
+                              ? ` / ${formatBytes(item.totalBytes)}`
+                              : ""}{" "}
+                            ({item.progress.toFixed(1)}%)
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          {isActive && (
+                            <>
+                              <span className="font-medium text-ink">
+                                {formatSpeed(item.speedBytesPerSec)}
+                              </span>
+                              <span>ETA {formatEta(item.etaSeconds)}</span>
+                            </>
+                          )}
+                          {isComplete && durationLabel && (
+                            <span
+                              data-testid="download-duration"
+                              className="inline-flex items-center gap-1 text-ink-secondary"
+                            >
+                              <Clock className="h-3 w-3 text-ink-muted" />
+                              <span>{durationLabel}</span>
+                              {avgSpeedBytes > 0 && (
+                                <span className="text-ink-muted">
+                                  · {formatSpeed(avgSpeedBytes)} avg
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {isError && (
+                            <button
+                              type="button"
+                              onClick={() => setInspectedErrorItem(item)}
+                              aria-label={`View error details for ${item.filename}`}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
+                            >
+                              <AlertCircle className="h-3 w-3 shrink-0" />
+                              <span>View error details</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </li>
@@ -508,6 +668,185 @@ export function DownloadsView({
           </button>
         </div>
       </footer>
+
+      {/* IDM-style floating right-click context menu */}
+      {contextMenu && (
+        <div
+          role="menu"
+          aria-label={`Actions for ${contextMenu.item.filename}`}
+          onClick={(event) => event.stopPropagation()}
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          className="fixed z-50 w-56 overflow-hidden rounded-xl border border-border-strong bg-panel p-1.5 text-ink"
+        >
+          <div className="truncate border-b border-border-subtle px-2.5 py-1.5 text-[11px] font-medium text-ink-muted">
+            {contextMenu.item.filename}
+          </div>
+
+          <div className="py-1">
+            {contextMenu.item.status === "complete" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  closeContextMenu();
+                  void onItemAction("open-file", target);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-sky-text" />
+                <span>Open File</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.item;
+                closeContextMenu();
+                void onItemAction("folder", target);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>Open Containing Folder</span>
+            </button>
+
+            {(contextMenu.item.status === "active" ||
+              contextMenu.item.status === "queued" ||
+              contextMenu.item.status === "paused") &&
+              contextMenu.item.engine === "aria2" && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = contextMenu.item;
+                    closeContextMenu();
+                    void onItemAction(
+                      target.status === "paused" ? "resume" : "pause",
+                      target,
+                    );
+                  }}
+                  className={MENU_ITEM_CLASS}
+                >
+                  {contextMenu.item.status === "paused" ? (
+                    <>
+                      <Play className="h-3.5 w-3.5 text-sky-text" />
+                      <span>Resume Download</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-3.5 w-3.5 text-sunset-text" />
+                      <span>Pause Download</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.item;
+                closeContextMenu();
+                void onAddDownload(target.url, target.filename);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>
+                {contextMenu.item.status === "error"
+                  ? "Retry Download"
+                  : "Redownload"}
+              </span>
+            </button>
+
+            {contextMenu.item.status === "error" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  closeContextMenu();
+                  setInspectedErrorItem(target);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <AlertCircle className="h-3.5 w-3.5 text-status-error" />
+                <span>View Error Details</span>
+              </button>
+            )}
+          </div>
+
+          <div className="border-t border-border-subtle py-1">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.item;
+                closeContextMenu();
+                void handleCopyText(target.url, "Copied URL");
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Link2 className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>Copy Download URL</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.item;
+                closeContextMenu();
+                void handleCopyText(target.filePath, "Copied file path");
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Copy className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>Copy File Path</span>
+            </button>
+          </div>
+
+          <div className="border-t border-border-subtle pt-1">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.item;
+                closeContextMenu();
+                void onItemAction("cancel", target);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Trash2 className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>
+                {contextMenu.item.status === "complete" ||
+                contextMenu.item.status === "error"
+                  ? "Remove from List"
+                  : "Cancel Download"}
+              </span>
+            </button>
+
+            {contextMenu.item.status === "complete" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  closeContextMenu();
+                  void onItemAction("delete-file", target);
+                }}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-status-error transition-colors hover:bg-status-error-soft"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete File (Recycle Bin)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {inspectedErrorItem && (
         <DownloadErrorModal

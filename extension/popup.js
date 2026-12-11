@@ -1,13 +1,12 @@
-const DEFAULT_SETTINGS = {
-  enabled: true,
-  minSizeMb: 5,
-  interceptUnknownSize: true,
-  serverUrl: "http://127.0.0.1:47921",
-  token: "",
-};
+import { DEFAULT_SETTINGS } from "./intercept-rules.js";
 
 const statusBadge = document.getElementById("status-badge");
+const statusBadgeText = document.getElementById("status-badge-text");
+const themeToggleBtn = document.getElementById("theme-toggle-btn");
+const themeIconMoon = document.getElementById("theme-icon-moon");
+const themeIconSun = document.getElementById("theme-icon-sun");
 const enabledToggle = document.getElementById("enabled-toggle");
+const knownTypesToggle = document.getElementById("known-types-toggle");
 const minSizeInput = document.getElementById("min-size-input");
 const unknownSizeToggle = document.getElementById("unknown-size-toggle");
 const serverUrlInput = document.getElementById("server-url-input");
@@ -17,13 +16,26 @@ const saveConnectBtn = document.getElementById("save-connect-btn");
 const sendTabBtn = document.getElementById("send-tab-btn");
 const feedback = document.getElementById("feedback");
 
+let currentTheme = "light";
+
+function applyPopupTheme(theme) {
+  currentTheme = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = currentTheme;
+  const isDark = currentTheme === "dark";
+  themeIconMoon.hidden = isDark;
+  themeIconSun.hidden = !isDark;
+  themeToggleBtn.title = isDark
+    ? "Switch to Twilight Light"
+    : "Switch to Midnight Dark";
+}
+
 function setFeedback(text, kind = "") {
   feedback.textContent = text;
   feedback.className = `feedback ${kind ? `feedback-${kind}` : ""}`.trim();
 }
 
 function setBadge(text, style) {
-  statusBadge.textContent = text;
+  statusBadgeText.textContent = text;
   statusBadge.className = `badge badge-${style}`;
 }
 
@@ -89,6 +101,7 @@ async function saveSettings(override = {}) {
 
   const next = {
     enabled: enabledToggle.checked,
+    alwaysInterceptKnownTypes: knownTypesToggle.checked,
     minSizeMb: Math.max(0, Number(minSizeInput.value) || 0),
     interceptUnknownSize: unknownSizeToggle.checked,
     serverUrl: parsed.serverUrl,
@@ -99,17 +112,40 @@ async function saveSettings(override = {}) {
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
+  const stored = await chrome.storage.local.get({
+    ...DEFAULT_SETTINGS,
+    lastInterceptStatus: "",
+    popupTheme: "",
+  });
   const settings = { ...DEFAULT_SETTINGS, ...stored };
 
+  const initialTheme =
+    stored.popupTheme === "dark" || stored.popupTheme === "light"
+      ? stored.popupTheme
+      : window.matchMedia?.("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+  applyPopupTheme(initialTheme);
+
   enabledToggle.checked = Boolean(settings.enabled);
+  knownTypesToggle.checked = Boolean(settings.alwaysInterceptKnownTypes);
   minSizeInput.value = String(settings.minSizeMb);
   unknownSizeToggle.checked = Boolean(settings.interceptUnknownSize);
   serverUrlInput.value = settings.serverUrl;
   tokenInput.value = settings.token;
 
+  if (stored.lastInterceptStatus) {
+    setFeedback(stored.lastInterceptStatus);
+  }
+
   await checkConnection(settings.serverUrl, settings.token);
 }
+
+themeToggleBtn.addEventListener("click", () => {
+  const next = currentTheme === "dark" ? "light" : "dark";
+  applyPopupTheme(next);
+  void chrome.storage.local.set({ popupTheme: next });
+});
 
 enabledToggle.addEventListener("change", () => {
   void saveSettings().then(() =>
@@ -117,6 +153,17 @@ enabledToggle.addEventListener("change", () => {
       enabledToggle.checked
         ? "Auto-interception enabled."
         : "Auto-interception paused.",
+      "ok",
+    ),
+  );
+});
+
+knownTypesToggle.addEventListener("change", () => {
+  void saveSettings().then(() =>
+    setFeedback(
+      knownTypesToggle.checked
+        ? "Archives, installers & media will always open on Dynamic Island."
+        : "Now using min file size threshold for all file types.",
       "ok",
     ),
   );
@@ -173,7 +220,7 @@ sendTabBtn.addEventListener("click", async () => {
     { type: "kestrel:send-url", url: tab.url },
     (response) => {
       if (response?.ok) {
-        setFeedback("Sent active tab URL to Kestrel.", "ok");
+        setFeedback("Sent active tab URL to Kestrel Island.", "ok");
       } else {
         setFeedback(response?.error || "Failed to send URL to Kestrel.", "err");
       }

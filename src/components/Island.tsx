@@ -639,7 +639,14 @@ export function Island() {
         ? ACTIVE_PILL_HEIGHT
         : COLLAPSED_HEIGHT;
 
-  const targetRadius = visualMode === "expanded" ? 28 : 9999;
+  // Use exact half-height pill radii (17px / 19px) instead of 9999px so Framer Motion's
+  // spring never overshoots negative (which CSS clamps to 0px square corners mid-transition).
+  const targetRadius =
+    visualMode === "expanded"
+      ? 28
+      : visualMode === "active"
+        ? Math.round(ACTIVE_PILL_HEIGHT / 2)
+        : Math.round(COLLAPSED_HEIGHT / 2);
 
   return (
     <main className="flex h-full w-full items-start justify-center bg-transparent pt-1.5">
@@ -678,11 +685,12 @@ export function Island() {
             setPinned(true);
           }
         }}
-        className={`relative overflow-hidden border bg-[#131422]/96 text-[#E9E8F8] shadow-[0_16px_38px_-12px_rgba(10,11,24,0.88),inset_0_1px_0_rgba(233,232,248,0.14)] backdrop-blur-xl transition-colors ${
+        className={`relative overflow-hidden border bg-[#131422]/96 text-[#E9E8F8] shadow-[0_16px_38px_-12px_rgba(10,11,24,0.88),inset_0_1px_0_rgba(233,232,248,0.14)] backdrop-blur-xl will-change-[width,height,border-radius] transition-colors ${
           dragActive || activeIntercept !== null
             ? "border-[#8DB9F0]/80 ring-2 ring-[#8DB9F0]/35"
             : "border-[#2E314A]"
         }`}
+        style={{ transform: "translateZ(0)" }}
       >
         <div
           aria-hidden="true"

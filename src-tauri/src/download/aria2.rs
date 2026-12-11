@@ -447,6 +447,8 @@ pub fn record_to_download_item(
             .clone()
             .filter(|msg| !msg.trim().is_empty()),
         created_at_ms,
+        completed_at_ms: None,
+        duration_secs: None,
     }
 }
 

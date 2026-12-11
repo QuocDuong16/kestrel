@@ -1,37 +1,26 @@
-const DEFAULT_SETTINGS = {
-  enabled: true,
-  minSizeMb: 5,
-  interceptUnknownSize: true,
-  serverUrl: "http://127.0.0.1:47921",
-  token: "",
-};
+import {
+  DEFAULT_SETTINGS,
+  evaluateDownloadIntercept,
+  extractBaseFilename,
+  isHttpUrl,
+} from "./intercept-rules.js";
 
-const IGNORED_UNKNOWN_SIZE_EXTENSIONS = new Set([
-  ".html",
-  ".htm",
-  ".txt",
-  ".json",
-  ".xml",
-  ".svg",
-  ".ico",
-  ".crx",
-]);
-
+const HANDOFF_TIMEOUT_MS = 3500;
 const HEALTH_TIMEOUT_MS = 800;
-const HANDOFF_TIMEOUT_MS = 4000;
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
   return { ...DEFAULT_SETTINGS, ...stored };
 }
 
-function isHttpUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return false;
+async function recordLastStatus(text) {
   try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    await chrome.storage.local.set({
+      lastInterceptStatus: text,
+      lastInterceptAt: Date.now(),
+    });
   } catch {
-    return false;
+    // Ignore storage quota / transient errors.
   }
 }
 
@@ -90,93 +79,97 @@ async function handoffToKestrel(settings, payload, endpoint = "/api/v1/intercept
   }
 }
 
-function extractBaseFilename(rawPath) {
-  if (!rawPath || typeof rawPath !== "string") return undefined;
-  const parts = rawPath.split(/[/\\]/);
-  const last = parts[parts.length - 1]?.trim();
-  return last || undefined;
-}
-
-function extractExtension(nameOrPath) {
-  if (!nameOrPath || typeof nameOrPath !== "string") return "";
-  const base = nameOrPath.split(/[/\\]/).pop() || "";
-  const dotIdx = base.lastIndexOf(".");
-  if (dotIdx <= 0 || dotIdx === base.length - 1) return "";
-  return base.slice(dotIdx).toLowerCase();
-}
-
-function hasIgnoredUnknownSizeExtension(downloadUrl, rawFilename) {
-  const filenameExt = extractExtension(rawFilename);
-  if (filenameExt && IGNORED_UNKNOWN_SIZE_EXTENSIONS.has(filenameExt)) {
-    return true;
-  }
-  try {
-    const pathnameExt = extractExtension(new URL(downloadUrl).pathname);
-    if (pathnameExt && IGNORED_UNKNOWN_SIZE_EXTENSIONS.has(pathnameExt)) {
-      return true;
+/**
+ * Intercept downloads at `onDeterminingFilename` rather than `onCreated`:
+ * - Redirects (`finalUrl`), `Content-Disposition` filename (`.zip`, `.exe`, etc.),
+ *   and `fileSize` are already resolved.
+ * - Returning `true` holds Chrome from finalizing the file while we hand it off to
+ *   Kestrel's Dynamic Island, eliminating race conditions on fast ZIP downloads.
+ */
+chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  let suggested = false;
+  const finishSuggest = () => {
+    if (!suggested) {
+      suggested = true;
+      try {
+        suggest();
+      } catch {
+        // Download was already cancelled or cleared.
+      }
     }
-  } catch {
-    // Ignore malformed URL edge cases.
-  }
-  return false;
-}
+  };
 
-chrome.downloads.onCreated.addListener(async (item) => {
-  const settings = await getSettings();
-  if (!settings.enabled || !settings.token) {
-    return;
-  }
+  (async () => {
+    const settings = await getSettings();
+    const decision = evaluateDownloadIntercept(item, settings);
 
-  const downloadUrl = item.finalUrl || item.url;
-  if (!isHttpUrl(downloadUrl)) {
-    return;
-  }
-
-  const minBytes = Math.max(0, Number(settings.minSizeMb) || 0) * 1024 * 1024;
-  const fileSize = typeof item.fileSize === "number" ? item.fileSize : -1;
-
-  if (fileSize >= 0 && fileSize < minBytes) {
-    return;
-  }
-  if (fileSize < 0) {
-    if (!settings.interceptUnknownSize && minBytes > 0) {
+    if (!decision.intercept) {
+      if (decision.reason === "blob-url") {
+        await recordLastStatus(
+          `Chrome kept browser-generated file (${extractBaseFilename(item.filename) || "blob"})`,
+        );
+      }
+      finishSuggest();
       return;
     }
-    if (hasIgnoredUnknownSizeExtension(downloadUrl, item.filename)) {
-      return;
-    }
-  }
 
-  // Fast check: if Kestrel desktop app is not running, let Chrome download normally.
-  const alive = await isKestrelRunning(settings.serverUrl);
-  if (!alive) {
-    return;
-  }
+    const downloadUrl = item.finalUrl || item.url;
+    const filename = extractBaseFilename(item.filename);
 
-  const cookies = await buildCookieHeader(downloadUrl);
-  const result = await handoffToKestrel(
-    settings,
-    {
-      url: downloadUrl,
-      filename: extractBaseFilename(item.filename),
-      fileSizeBytes: fileSize > 0 ? fileSize : undefined,
-      cookies,
-      referer: item.referrer || undefined,
-      userAgent: navigator.userAgent,
-      source: "Chrome",
-    },
-    "/api/v1/intercept",
-  );
-
-  // Only cancel Chrome's download after Kestrel confirms handoff.
-  if (result.ok) {
+    // Pause Chrome's download immediately so fast small files (like .zip archives)
+    // do not finish saving to disk while we hand off to Kestrel.
+    let paused = false;
     try {
-      await chrome.downloads.cancel(item.id);
-      await chrome.downloads.erase({ id: item.id });
+      await chrome.downloads.pause(item.id);
+      paused = true;
     } catch {
-      // Download may have already completed or been cleared.
+      // Some downloads cannot be paused before first byte; continue handoff.
     }
-  }
+
+    const cookies = await buildCookieHeader(downloadUrl);
+    const result = await handoffToKestrel(
+      settings,
+      {
+        url: downloadUrl,
+        filename,
+        fileSizeBytes: decision.fileSizeBytes,
+        cookies,
+        referer: item.referrer || undefined,
+        userAgent: navigator.userAgent,
+        source: "Chrome",
+      },
+      "/api/v1/intercept",
+    );
+
+    if (result.ok) {
+      try {
+        await chrome.downloads.cancel(item.id);
+        await chrome.downloads.erase({ id: item.id });
+      } catch {
+        // Download may have already been cancelled.
+      }
+      await recordLastStatus(`Sent to Island: ${filename || downloadUrl}`);
+      finishSuggest();
+      return;
+    }
+
+    // Kestrel is offline or rejected the token — seamlessly fall back to Chrome.
+    if (paused) {
+      try {
+        await chrome.downloads.resume(item.id);
+      } catch {
+        // Ignore if Chrome already resumed or completed.
+      }
+    }
+    await recordLastStatus(
+      `Fallback to Chrome (${result.error || "Kestrel offline"})`,
+    );
+    finishSuggest();
+  })().catch(() => {
+    finishSuggest();
+  });
+
+  return true;
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

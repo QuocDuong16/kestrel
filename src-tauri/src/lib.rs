@@ -105,6 +105,8 @@ pub fn run() {
             commands::cancel_download,
             commands::clear_completed_downloads,
             commands::open_download_folder,
+            commands::open_downloaded_file,
+            commands::delete_downloaded_file,
             commands::open_chrome_extension_download,
             commands::pick_download_folder,
             commands::get_ffmpeg_status,

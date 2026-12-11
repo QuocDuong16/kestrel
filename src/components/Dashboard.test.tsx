@@ -395,4 +395,67 @@ describe("Dashboard", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(themeSpy).toHaveBeenCalledWith("light");
   });
+
+  it("renders file-type badges, download duration, and IDM right-click context menu actions", async () => {
+    const openFileSpy = vi
+      .spyOn(tauriBridge, "openDownloadedFile")
+      .mockResolvedValue();
+    const deleteFileSpy = vi
+      .spyOn(tauriBridge, "deleteDownloadedFile")
+      .mockResolvedValue(true);
+
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [
+        {
+          id: "gid-done-zip",
+          gid: "gid-done-zip",
+          engine: "aria2",
+          url: "https://example.com/archive.zip",
+          filename: "archive.zip",
+          saveDir: "C:/Users/niand/Downloads",
+          filePath: "C:/Users/niand/Downloads/archive.zip",
+          totalBytes: 28 * 1024 * 1024,
+          completedBytes: 28 * 1024 * 1024,
+          speedBytesPerSec: 0,
+          progress: 100,
+          etaSeconds: null,
+          connections: 16,
+          status: "complete",
+          errorMessage: null,
+          createdAtMs: 1_000,
+          completedAtMs: 15_000,
+          durationSecs: 14,
+        },
+      ],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const fileRow = await screen.findByText("archive.zip");
+    expect(screen.getByTestId("file-type-badge")).toHaveAttribute(
+      "data-category",
+      "archive",
+    );
+    expect(screen.getByTestId("download-duration")).toHaveTextContent("14s");
+
+    fireEvent.contextMenu(fileRow);
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveTextContent("Open File");
+    expect(menu).toHaveTextContent("Copy Download URL");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open File" }));
+    expect(openFileSpy).toHaveBeenCalledWith("gid-done-zip");
+
+    fireEvent.contextMenu(fileRow);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Delete File \(Recycle Bin\)/i }),
+    );
+    expect(deleteFileSpy).toHaveBeenCalledWith("gid-done-zip");
+  });
 });

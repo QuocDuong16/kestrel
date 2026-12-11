@@ -37,6 +37,10 @@ pub struct DownloadItem {
     pub status: DownloadStatus,
     pub error_message: Option<String>,
     pub created_at_ms: u64,
+    #[serde(default)]
+    pub completed_at_ms: Option<u64>,
+    #[serde(default)]
+    pub duration_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

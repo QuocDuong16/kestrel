@@ -310,6 +310,19 @@ pub fn open_download_folder(
     manager.open_download_folder(id.as_deref())
 }
 
+#[tauri::command]
+pub fn open_downloaded_file(manager: State<'_, DownloadManager>, id: String) -> Result<(), String> {
+    manager.open_downloaded_file(&id)
+}
+
+#[tauri::command]
+pub async fn delete_downloaded_file(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<bool, String> {
+    manager.delete_downloaded_file(&id).await
+}
+
 pub fn chrome_extension_download_url(version: &str) -> String {
     let clean = version.trim().trim_start_matches('v');
     format!(

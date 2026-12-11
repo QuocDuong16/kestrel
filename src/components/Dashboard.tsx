@@ -7,6 +7,7 @@ import {
   cancelDownload,
   checkForUpdates,
   clearCompletedDownloads,
+  deleteDownloadedFile,
   dismissWhatsNewNotice,
   getBridgeInfo,
   getCachedUpdateInfo,
@@ -24,6 +25,7 @@ import {
   onUpdaterProgress,
   openChromeExtensionDownload,
   openDownloadFolder,
+  openDownloadedFile,
   pauseDownload,
   pickDownloadFolder,
   regenerateBridgeToken,
@@ -379,7 +381,13 @@ export function Dashboard({ initialTab }: DashboardProps) {
 
   const handleItemAction = useCallback(
     async (
-      action: "pause" | "resume" | "cancel" | "folder",
+      action:
+        | "pause"
+        | "resume"
+        | "cancel"
+        | "folder"
+        | "open-file"
+        | "delete-file",
       item: DownloadItem,
     ) => {
       setActionError(null);
@@ -390,6 +398,10 @@ export function Dashboard({ initialTab }: DashboardProps) {
           await resumeDownload(item.id);
         } else if (action === "cancel") {
           await cancelDownload(item.id);
+        } else if (action === "open-file") {
+          await openDownloadedFile(item.id);
+        } else if (action === "delete-file") {
+          await deleteDownloadedFile(item.id);
         } else {
           await openDownloadFolder(item.id);
         }

@@ -48,6 +48,18 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to launch xdg-open: {err}"))
 }
 
+/// Opens a downloaded file with the host default application via `xdg-open` on non-Windows hosts.
+pub fn open_file_default(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("file does not exist on disk: {}", path.display()));
+    }
+    Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("failed to launch xdg-open: {err}"))
+}
+
 /// Opens an HTTPS URL using `xdg-open` on non-Windows hosts.
 pub fn open_external_url(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") {
