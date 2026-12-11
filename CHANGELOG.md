@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-11
+
+### Added
+- **Multi-Profile Chromium & Service Worker / Shader Cache Sweep**: Upgraded Chrome, Edge, and Brave cleanup to automatically discover every browser profile (`Default`, `Profile *`, `Guest Profile`, `System Profile`) and clean `Cache\Cache_Data`, `Code Cache`, `GPUCache`, `DawnCache`, `Service Worker\CacheStorage`, `Service Worker\ScriptCache`, `GrShaderCache`, `GraphiteDawnCache`, and `Crashpad\reports` while strictly preserving Cookies, Login Data, History, and Bookmarks.
+- **In-Use Apps `"Close & Clean"` Workflow**: Detects when target apps (`chrome.exe`, `msedge.exe`, `brave.exe`, `discord.exe`, `code.exe`, `spotify.exe`, `zalo.exe`) are currently running and locking cache files, surfacing a dedicated **In-Use Apps** card with reclaimable size and a 1-click **`Close & Clean`** button per app (only closes an app when explicitly clicked).
+- **GPU Shader, Explorer Thumbnail, Cryptnet & Extra Electron Caches**: Added NVIDIA / AMD / Intel GPU Driver Shader Caches, Windows Explorer Thumbnail Cache (`thumbcache_*.db` / `iconcache_*.db` only), Windows Network Certificate Cache (`LocalLow\Microsoft\CryptnetUrlCache`), plus extra VS Code (`CachedExtensionVSIXs`, `logs`, `Service Worker\CacheStorage`, `Crashpad`) and Discord (`DawnCache`, `DawnWebGPUCache`, `Crashpad`) cache paths.
+
 ## [0.3.1] - 2026-12-11
 
 ### Added

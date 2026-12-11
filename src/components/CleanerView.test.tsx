@@ -195,4 +195,60 @@ describe("CleanerView", () => {
     });
     expect(await screen.findByText("ubuntu-24.04.iso")).toBeInTheDocument();
   });
+
+  it("shows In-Use Apps banner for running apps and executes Close & Clean", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 18,
+      memoryPercent: 64,
+      memoryUsedBytes: 10_000_000_000,
+      memoryTotalBytes: 16_000_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+    vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue({
+      ...SAMPLE_SCAN,
+      targets: [
+        ...SAMPLE_SCAN.targets,
+        {
+          id: "chrome-cache",
+          category: "appCache",
+          title: "Google Chrome Cache (All Profiles)",
+          description: "Web, Service Worker & GPU caches across all profiles.",
+          path: "C:\\Users\\dev\\AppData\\Local\\Google\\Chrome\\User Data",
+          sizeBytes: 1_240_000_000,
+          fileCount: 3820,
+          requiresElevation: false,
+          recommendedChecked: true,
+          isRunning: true,
+          runningProcessName: "chrome.exe",
+        },
+      ],
+    });
+    const closeAndCleanSpy = vi
+      .spyOn(tauriBridge, "closeAndCleanTarget")
+      .mockResolvedValue({
+        freedBytes: 1_240_000_000,
+        deletedFiles: 3820,
+        skippedFiles: 0,
+        clearedTargets: ["chrome-cache"],
+        failedTargets: [],
+      });
+
+    render(<CleanerView />);
+
+    const card = await screen.findByTestId("in-use-apps-card");
+    expect(card).toHaveTextContent(/1 app is in use/i);
+    expect(card).toHaveTextContent("chrome.exe");
+
+    fireEvent.click(screen.getByTestId("close-and-clean-chrome-cache"));
+    await waitFor(() => {
+      expect(closeAndCleanSpy).toHaveBeenCalledWith("chrome-cache");
+    });
+    expect(await screen.findByTestId("deep-clean-report")).toHaveTextContent(
+      /3820 files deleted/i,
+    );
+  });
 });

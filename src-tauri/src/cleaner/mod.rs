@@ -16,13 +16,13 @@ pub const CLEANER_PROGRESS_EVENT: &str = "cleaner:progress";
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    execute_deep_cleanup_direct, execute_deep_cleanup_with_progress, get_system_drive_info,
-    run_pc_boost, scan_deep_cleanup,
+    close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
+    get_system_drive_info, run_pc_boost, scan_deep_cleanup,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    execute_deep_cleanup_direct, execute_deep_cleanup_with_progress, get_system_drive_info,
-    run_pc_boost, scan_deep_cleanup,
+    close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
+    get_system_drive_info, run_pc_boost, scan_deep_cleanup,
 };
 
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};

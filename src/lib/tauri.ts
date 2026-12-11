@@ -1432,6 +1432,8 @@ export interface CleanupTargetEntry {
   fileCount: number;
   requiresElevation: boolean;
   recommendedChecked: boolean;
+  isRunning?: boolean;
+  runningProcessName?: string | null;
 }
 
 export interface DeepCleanScanResult {
@@ -1547,6 +1549,21 @@ export async function executeDeepCleanup(
     };
   }
   return invoke<DeepCleanReport>("execute_deep_cleanup", { targetIds });
+}
+
+export async function closeAndCleanTarget(
+  targetId: string,
+): Promise<DeepCleanReport> {
+  if (!isTauriRuntime()) {
+    return {
+      freedBytes: 0,
+      deletedFiles: 0,
+      skippedFiles: 0,
+      clearedTargets: [targetId],
+      failedTargets: [],
+    };
+  }
+  return invoke<DeepCleanReport>("close_and_clean_target", { targetId });
 }
 
 export async function scanDevProjects(

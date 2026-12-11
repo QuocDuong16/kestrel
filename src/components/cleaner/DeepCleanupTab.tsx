@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   FolderSearch,
   Loader2,
+  Power,
   RefreshCw,
   ShieldAlert,
   Sparkles,
@@ -22,6 +24,7 @@ interface DeepCleanupTabProps {
   scanResult: DeepCleanScanResult | null;
   scanning: boolean;
   cleaning: boolean;
+  closingTargetId: string | null;
   progress: DeepCleanProgressEvent | null;
   selectedIds: Set<string>;
   report: DeepCleanReport | null;
@@ -30,6 +33,7 @@ interface DeepCleanupTabProps {
   onSelectRecommended: () => void;
   onClearSelection: () => void;
   onExecuteClean: () => void;
+  onCloseAndClean: (targetId: string) => void;
 }
 
 const CATEGORY_META: {
@@ -68,6 +72,7 @@ export function DeepCleanupTab({
   scanResult,
   scanning,
   cleaning,
+  closingTargetId,
   progress,
   selectedIds,
   report,
@@ -76,6 +81,7 @@ export function DeepCleanupTab({
   onSelectRecommended,
   onClearSelection,
   onExecuteClean,
+  onCloseAndClean,
 }: DeepCleanupTabProps) {
   const grouped = useMemo(() => {
     const targets = scanResult?.targets ?? [];
@@ -100,6 +106,21 @@ export function DeepCleanupTab({
     () => selectedTargets.some((t) => t.requiresElevation),
     [selectedTargets],
   );
+
+  const runningAppsWithCache = useMemo(
+    () =>
+      (scanResult?.targets ?? []).filter(
+        (t) => t.isRunning && t.sizeBytes > 0,
+      ),
+    [scanResult],
+  );
+
+  const runningAppsTotalBytes = useMemo(
+    () => runningAppsWithCache.reduce((sum, t) => sum + t.sizeBytes, 0),
+    [runningAppsWithCache],
+  );
+
+  const busy = cleaning || closingTargetId !== null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -249,6 +270,77 @@ export function DeepCleanupTab({
         </div>
       )}
 
+      {/* In-Use Apps Callout Card (PC-Manager-style Close & Clean) */}
+      {runningAppsWithCache.length > 0 && !cleaning && (
+        <div
+          data-testid="in-use-apps-card"
+          className="overflow-hidden rounded-xl border border-sunset-accent/55 bg-panel"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-sunset-soft px-4 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-2 font-semibold text-ink">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-sunset-text" />
+              <span>
+                {runningAppsWithCache.length}{" "}
+                {runningAppsWithCache.length === 1 ? "app is" : "apps are"} in
+                use — close &amp; clear to unlock{" "}
+                <span className="font-mono tabular-nums text-sunset-text">
+                  {formatBytes(runningAppsTotalBytes)}
+                </span>
+              </span>
+            </span>
+            <span className="text-[11px] text-ink-secondary">
+              Only closes the app when you click its button
+            </span>
+          </div>
+          <ul className="divide-y divide-border-subtle">
+            {runningAppsWithCache.map((app) => {
+              const isClosingThis = closingTargetId === app.id;
+              return (
+                <li
+                  key={app.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 font-medium text-ink">
+                      <span>{app.title}</span>
+                      {app.runningProcessName && (
+                        <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                          {app.runningProcessName}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                      Active file locks prevent full cleanup while running.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-ink">
+                      {formatBytes(app.sizeBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`close-and-clean-${app.id}`}
+                      disabled={busy || scanning}
+                      onClick={() => onCloseAndClean(app.id)}
+                      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent bg-sunset-soft px-2.5 text-[11.5px] font-semibold text-sunset-text transition-colors hover:bg-sunset-accent/25 disabled:opacity-50"
+                    >
+                      {isClosingThis ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Power className="h-3 w-3" />
+                      )}
+                      <span>
+                        {isClosingThis ? "Closing & Cleaning..." : "Close & Clean"}
+                      </span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {/* UAC notice when Windows System Junk is selected */}
       {selectedRequiresUac && (
         <div className="flex items-center gap-2 rounded-xl border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2.5 text-xs text-ink">
@@ -318,6 +410,11 @@ export function DeepCleanupTab({
                               <span className="text-[12.5px] font-medium text-ink">
                                 {item.title}
                               </span>
+                              {item.isRunning && (
+                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
+                                  In Use
+                                </span>
+                              )}
                               {item.requiresElevation && (
                                 <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
                                   Admin UAC

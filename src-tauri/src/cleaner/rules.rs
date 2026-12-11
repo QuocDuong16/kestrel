@@ -109,6 +109,76 @@ pub fn should_trim_process(
     true
 }
 
+/// Returns `true` if a filename inside `%LocalAppData%\Microsoft\Windows\Explorer` is a safe
+/// Explorer thumbnail/icon cache file (`thumbcache_*.db` or `iconcache_*.db`).
+#[cfg(any(target_os = "windows", test))]
+pub fn is_safe_thumbnail_cache_file(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.ends_with(".db") && (lower.starts_with("thumbcache_") || lower.starts_with("iconcache_"))
+}
+
+/// Discovers strictly safe cache subdirectories across ALL Chromium profiles (`Default`,
+/// `Profile *`, `Guest Profile`, `System Profile`) and top-level GPU shader caches inside
+/// `user_data_dir`. NEVER touches Cookies, Login Data, History, Bookmarks, or Extensions.
+#[cfg(any(target_os = "windows", test))]
+pub fn collect_chromium_profile_cache_dirs(user_data_dir: &Path) -> Vec<PathBuf> {
+    if !user_data_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut dirs_out = Vec::new();
+
+    // Top-level GPU shader & crash report caches shared across profiles
+    for top in [
+        "GrShaderCache",
+        "ShaderCache",
+        "GraphiteDawnCache",
+        r"Crashpad\reports",
+    ] {
+        let p = user_data_dir.join(top.replace('\\', std::path::MAIN_SEPARATOR_STR));
+        if p.is_dir() {
+            dirs_out.push(p);
+        }
+    }
+
+    // Per-profile safe cache subdirectories
+    const PROFILE_CACHE_SUBDIRS: &[&str] = &[
+        r"Cache\Cache_Data",
+        "Code Cache",
+        "GPUCache",
+        "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "GrShaderCache",
+        r"Service Worker\CacheStorage",
+        r"Service Worker\ScriptCache",
+    ];
+
+    if let Ok(entries) = std::fs::read_dir(user_data_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let is_profile = name == "Default"
+                || name.starts_with("Profile ")
+                || name == "Guest Profile"
+                || name == "System Profile";
+            if !is_profile {
+                continue;
+            }
+            for sub in PROFILE_CACHE_SUBDIRS {
+                let candidate = path.join(sub.replace('\\', std::path::MAIN_SEPARATOR_STR));
+                if candidate.is_dir() {
+                    dirs_out.push(candidate);
+                }
+            }
+        }
+    }
+
+    dirs_out
+}
+
 /// Verifies whether `dir_path` is a genuine project build/dependency artifact directory by
 /// requiring its matching project manifest (`Cargo.toml` or `package.json`) in the parent folder.
 pub fn classify_dev_artifact_dir(dir_path: &Path) -> Option<&'static str> {
@@ -130,8 +200,9 @@ mod tests {
 
     use super::{
         ELEVATED_CLEANER_FLAG, MIN_TEMP_FILE_AGE_SECS, MIN_TRIM_WORKING_SET_BYTES,
-        classify_dev_artifact_dir, is_allowed_elevated_target, is_temp_file_old_enough,
-        parse_elevated_cleaner_args, should_trim_process,
+        classify_dev_artifact_dir, collect_chromium_profile_cache_dirs, is_allowed_elevated_target,
+        is_safe_thumbnail_cache_file, is_temp_file_old_enough, parse_elevated_cleaner_args,
+        should_trim_process,
     };
 
     #[test]
@@ -232,6 +303,49 @@ mod tests {
         );
         // Folder named `target` without Cargo.toml must NEVER be flagged!
         assert_eq!(classify_dev_artifact_dir(&random_dir.join("target")), None);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn collects_multi_profile_chromium_caches_without_touching_cookies_or_logins() {
+        let root = std::env::temp_dir().join(format!("kestrel-chrome-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("Default").join("Cache").join("Cache_Data")).expect("def");
+        fs::create_dir_all(root.join("Default").join("Network")).expect("net");
+        fs::write(root.join("Default").join("Network").join("Cookies"), b"c").expect("cookies");
+        fs::write(root.join("Default").join("Login Data"), b"l").expect("login");
+        fs::create_dir_all(
+            root.join("Profile 1")
+                .join("Service Worker")
+                .join("CacheStorage"),
+        )
+        .expect("p1 sw");
+        fs::create_dir_all(root.join("Profile 2").join("Code Cache")).expect("p2 cc");
+        fs::create_dir_all(root.join("GrShaderCache")).expect("shader");
+
+        let found = collect_chromium_profile_cache_dirs(&root);
+        let strs: Vec<String> = found.iter().map(|p| p.display().to_string()).collect();
+
+        assert!(strs.iter().any(|s| s.contains("Cache_Data")));
+        assert!(
+            strs.iter()
+                .any(|s| s.contains("Profile 1") && s.contains("CacheStorage"))
+        );
+        assert!(
+            strs.iter()
+                .any(|s| s.contains("Profile 2") && s.contains("Code Cache"))
+        );
+        assert!(strs.iter().any(|s| s.contains("GrShaderCache")));
+        assert!(
+            !strs
+                .iter()
+                .any(|s| s.contains("Cookies") || s.contains("Login") || s.contains("Network"))
+        );
+
+        assert!(is_safe_thumbnail_cache_file("thumbcache_256.db"));
+        assert!(is_safe_thumbnail_cache_file("iconcache_96.db"));
+        assert!(!is_safe_thumbnail_cache_file("desktop.ini"));
+        assert!(!is_safe_thumbnail_cache_file("important.db"));
 
         let _ = fs::remove_dir_all(&root);
     }

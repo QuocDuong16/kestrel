@@ -45,6 +45,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 312,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "crash-dumps".to_string(),
@@ -56,41 +58,76 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 4,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
+        },
+        CleanupTargetEntry {
+            id: "gpu-shader-cache".to_string(),
+            category: CleanupCategory::SafeTemp,
+            title: "GPU Driver Shader Cache (NVIDIA / AMD / Intel)".to_string(),
+            description: "Compiled graphics driver shaders (safely rebuilt on next launch)."
+                .to_string(),
+            path: r"C:\Users\dev\AppData\Local\NVIDIA\DXCache".to_string(),
+            size_bytes: 612_000_000,
+            file_count: 148,
+            requires_elevation: false,
+            recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
+        },
+        CleanupTargetEntry {
+            id: "win-thumb-cache".to_string(),
+            category: CleanupCategory::SafeTemp,
+            title: "Windows Explorer Thumbnail Cache".to_string(),
+            description: "Cached image/video preview databases (thumbcache_*.db).".to_string(),
+            path: r"C:\Users\dev\AppData\Local\Microsoft\Windows\Explorer".to_string(),
+            size_bytes: 94_500_000,
+            file_count: 14,
+            requires_elevation: false,
+            recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "chrome-cache".to_string(),
             category: CleanupCategory::AppCache,
-            title: "Google Chrome Cache".to_string(),
-            description: "Web & GPU cache only — Cookies, logins, and history are never touched."
+            title: "Google Chrome Cache (All Profiles)".to_string(),
+            description: "Web, Service Worker & GPU shader caches across all Chrome profiles — never touches Cookies, logins, or history."
                 .to_string(),
-            path: r"C:\Users\dev\AppData\Local\Google\Chrome\User Data\Default\Cache".to_string(),
-            size_bytes: 892_400_000,
-            file_count: 2410,
+            path: r"C:\Users\dev\AppData\Local\Google\Chrome\User Data".to_string(),
+            size_bytes: 1_240_000_000,
+            file_count: 3820,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: true,
+            running_process_name: Some("chrome.exe".to_string()),
         },
         CleanupTargetEntry {
             id: "discord-cache".to_string(),
             category: CleanupCategory::AppCache,
             title: "Discord Cache".to_string(),
-            description: "Cached images, avatars, and GPU cache (keeps your session).".to_string(),
+            description: "Cached images, avatars, Dawn/GPU shaders, and crash dumps (keeps your session).".to_string(),
             path: r"C:\Users\dev\AppData\Roaming\discord\Cache".to_string(),
             size_bytes: 512_800_000,
             file_count: 1180,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "vscode-cache".to_string(),
             category: CleanupCategory::AppCache,
             title: "VS Code Cache".to_string(),
-            description: "Cached V8 bytecode and GPU cache (keeps extensions & settings)."
+            description: "Cached V8 bytecode, GPU shaders, old extension VSIXs, and logs (keeps extensions & settings)."
                 .to_string(),
             path: r"C:\Users\dev\AppData\Roaming\Code\CachedData".to_string(),
             size_bytes: 286_000_000,
             file_count: 420,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "win-update-cache".to_string(),
@@ -103,6 +140,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 580,
             requires_elevation: true,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "win-temp".to_string(),
@@ -114,6 +153,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 92,
             requires_elevation: true,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "dev-pnpm".to_string(),
@@ -125,6 +166,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 9420,
             requires_elevation: false,
             recommended_checked: false,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "dev-cargo".to_string(),
@@ -136,6 +179,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 1450,
             requires_elevation: false,
             recommended_checked: false,
+            is_running: false,
+            running_process_name: None,
         },
         CleanupTargetEntry {
             id: "recycle-bin".to_string(),
@@ -148,6 +193,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count: 19,
             requires_elevation: false,
             recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
         },
     ];
 
@@ -252,4 +299,8 @@ where
     });
 
     Ok(report)
+}
+
+pub fn close_and_clean_target(target_id: &str) -> Result<DeepCleanReport, String> {
+    execute_deep_cleanup_direct(&[target_id.trim().to_string()], false)
 }

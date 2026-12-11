@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../lib/format";
 import {
+  closeAndCleanTarget,
   executeDeepCleanup,
   getSystemDriveInfo,
   getSystemGlance,
@@ -74,6 +75,7 @@ export function CleanerView() {
   const [deepScan, setDeepScan] = useState<DeepCleanScanResult | null>(null);
   const [deepScanning, setDeepScanning] = useState(true);
   const [deepCleaning, setDeepCleaning] = useState(false);
+  const [closingTargetId, setClosingTargetId] = useState<string | null>(null);
   const [deepProgress, setDeepProgress] =
     useState<DeepCleanProgressEvent | null>(null);
   const [deepSelectedIds, setDeepSelectedIds] = useState<Set<string>>(
@@ -219,6 +221,24 @@ export function CleanerView() {
       setDeepProgress(null);
     }
   }, [deepSelectedIds, refreshHealth, runDeepScan]);
+
+  const handleCloseAndClean = useCallback(
+    async (targetId: string) => {
+      setClosingTargetId(targetId);
+      setErrorMsg(null);
+      try {
+        const report = await closeAndCleanTarget(targetId);
+        setDeepReport(report);
+        await runDeepScan();
+        await refreshHealth();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setClosingTargetId(null);
+      }
+    },
+    [refreshHealth, runDeepScan],
+  );
 
   const runDevScan = useCallback(
     async (rootsOverride?: string[], ageOverride?: number) => {
@@ -537,6 +557,7 @@ export function CleanerView() {
           scanResult={deepScan}
           scanning={deepScanning}
           cleaning={deepCleaning}
+          closingTargetId={closingTargetId}
           progress={deepProgress}
           selectedIds={deepSelectedIds}
           report={deepReport}
@@ -561,6 +582,7 @@ export function CleanerView() {
           }}
           onClearSelection={() => setDeepSelectedIds(new Set())}
           onExecuteClean={() => void handleExecuteDeepClean()}
+          onCloseAndClean={(id) => void handleCloseAndClean(id)}
         />
       ) : subTab === "dev" ? (
         <DevProjectsTab

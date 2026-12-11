@@ -191,6 +191,7 @@ pub fn run() {
             commands::get_system_drive_info,
             commands::scan_deep_cleanup,
             commands::execute_deep_cleanup,
+            commands::close_and_clean_target,
             commands::scan_dev_projects,
             commands::scan_large_files,
             commands::trash_cleaner_paths,

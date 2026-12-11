@@ -45,6 +45,10 @@ pub struct CleanupTargetEntry {
     pub file_count: usize,
     pub requires_elevation: bool,
     pub recommended_checked: bool,
+    #[serde(default)]
+    pub is_running: bool,
+    #[serde(default)]
+    pub running_process_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

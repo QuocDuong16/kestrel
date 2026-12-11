@@ -804,6 +804,13 @@ pub async fn execute_deep_cleanup(
 }
 
 #[tauri::command]
+pub async fn close_and_clean_target(target_id: String) -> Result<DeepCleanReport, String> {
+    tokio::task::spawn_blocking(move || cleaner::close_and_clean_target(&target_id))
+        .await
+        .map_err(|err| format!("Close & Clean task failed: {err}"))?
+}
+
+#[tauri::command]
 pub async fn scan_dev_projects(
     roots: Vec<String>,
     min_age_days: u64,

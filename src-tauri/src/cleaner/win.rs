@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -15,7 +17,7 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
     INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-    WaitForSingleObject,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
     IsUserAnAdmin, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, SHERB_NOCONFIRMATION,
@@ -27,7 +29,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::rules::{ELEVATED_CLEANER_FLAG, is_allowed_elevated_target, should_trim_process};
+use super::rules::{
+    ELEVATED_CLEANER_FLAG, collect_chromium_profile_cache_dirs, is_allowed_elevated_target,
+    is_safe_thumbnail_cache_file, should_trim_process,
+};
 use super::scanner::{clean_directory_contents, measure_directory};
 use super::types::{
     BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanProgressEvent,
@@ -251,6 +256,139 @@ struct TargetSpec {
     requires_elevation: bool,
     recommended_checked: bool,
     is_recycle_bin: bool,
+    is_thumbnail_cache: bool,
+    process_names: &'static [&'static str],
+}
+
+fn collect_running_exe_names() -> HashSet<String> {
+    let mut running = HashSet::new();
+    // SAFETY: Toolhelp process snapshot closed by `OwnedHandle`.
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return running;
+    };
+    let snap_guard = OwnedHandle(snap);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `entry.dwSize` initialized; iterates snapshot entries.
+    if unsafe { Process32FirstW(snap_guard.0, &mut entry).is_ok() } {
+        loop {
+            let name = wide_buf_to_string(&entry.szExeFile).to_ascii_lowercase();
+            if !name.is_empty() {
+                running.insert(name);
+            }
+            if unsafe { Process32NextW(snap_guard.0, &mut entry).is_err() } {
+                break;
+            }
+        }
+    }
+    running
+}
+
+fn terminate_processes_by_exe(exe_names: &[&str]) -> usize {
+    if exe_names.is_empty() {
+        return 0;
+    }
+    let targets: HashSet<String> = exe_names
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    let current_pid = std::process::id();
+    let mut pids = Vec::new();
+
+    // SAFETY: Captures a process snapshot; closed by `OwnedHandle`.
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return 0;
+    };
+    let snap_guard = OwnedHandle(snap);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    if unsafe { Process32FirstW(snap_guard.0, &mut entry).is_ok() } {
+        loop {
+            let pid = entry.th32ProcessID;
+            let name = wide_buf_to_string(&entry.szExeFile).to_ascii_lowercase();
+            if pid > 4 && pid != current_pid && targets.contains(&name) {
+                pids.push(pid);
+            }
+            if unsafe { Process32NextW(snap_guard.0, &mut entry).is_err() } {
+                break;
+            }
+        }
+    }
+
+    let mut closed = 0usize;
+    for pid in pids {
+        // SAFETY: Opens user-requested target app process for termination + wait.
+        if let Ok(proc_handle) =
+            unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }
+        {
+            let guard = OwnedHandle(proc_handle);
+            if unsafe { TerminateProcess(guard.0, 0).is_ok() } {
+                unsafe {
+                    let _ = WaitForSingleObject(guard.0, 3_000);
+                }
+                closed += 1;
+            }
+        }
+    }
+    if closed > 0 {
+        std::thread::sleep(Duration::from_millis(350));
+    }
+    closed
+}
+
+fn measure_thumbnail_cache_dir(dir: &Path) -> (u64, usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut total = 0u64;
+    let mut count = 0usize;
+    for entry in entries.flatten() {
+        let fname = entry.file_name().to_string_lossy().to_string();
+        if !is_safe_thumbnail_cache_file(&fname) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            total = total.saturating_add(meta.len());
+            count += 1;
+        }
+    }
+    (total, count)
+}
+
+fn clean_thumbnail_cache_dir(dir: &Path) -> (u64, usize, usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0, 0);
+    };
+    let mut freed = 0u64;
+    let mut deleted = 0usize;
+    let mut skipped = 0usize;
+    for entry in entries.flatten() {
+        let fname = entry.file_name().to_string_lossy().to_string();
+        if !is_safe_thumbnail_cache_file(&fname) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let len = meta.len();
+        if fs::remove_file(&path).is_ok() {
+            freed = freed.saturating_add(len);
+            deleted += 1;
+        } else {
+            skipped += 1;
+        }
+    }
+    (freed, deleted, skipped)
 }
 
 fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
@@ -266,7 +404,7 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
 
-    // --- 1. Safe Temp ---
+    // --- 1. Safe Temp & GPU / Windows User Caches ---
     specs.push(TargetSpec {
         id: "user-temp",
         category: CleanupCategory::SafeTemp,
@@ -278,6 +416,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: false,
         recommended_checked: true,
         is_recycle_bin: false,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     if let Some(local) = &local_app_data {
@@ -293,6 +433,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
         let d3d = local.join("D3DSCache");
@@ -307,62 +449,113 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
-        // --- 2. App & Browser Caches (strictly cache subdirs — NEVER Cookies/Login/History) ---
-        let chrome_base = local.join(r"Google\Chrome\User Data\Default");
-        specs.push(TargetSpec {
-            id: "chrome-cache",
-            category: CleanupCategory::AppCache,
-            title: "Google Chrome Cache",
-            description: "Web & GPU cache only — Cookies, logins, and history are never touched.",
-            display_path: chrome_base.join("Cache").display().to_string(),
-            paths: vec![
-                chrome_base.join(r"Cache\Cache_Data"),
-                chrome_base.join("Code Cache"),
-                chrome_base.join("GPUCache"),
-            ],
-            respect_min_age: false,
-            requires_elevation: false,
-            recommended_checked: true,
-            is_recycle_bin: false,
-        });
+        let gpu_paths: Vec<PathBuf> = [
+            local.join(r"NVIDIA\DXCache"),
+            local.join(r"NVIDIA\GLCache"),
+            local.join(r"NVIDIA Corporation\NV_Cache"),
+            local.join(r"AMD\DxCache"),
+            local.join(r"AMD\GLCache"),
+            local.join(r"Intel\ShaderCache"),
+        ]
+        .into_iter()
+        .filter(|p| p.exists())
+        .collect();
+        if !gpu_paths.is_empty() {
+            specs.push(TargetSpec {
+                id: "gpu-shader-cache",
+                category: CleanupCategory::SafeTemp,
+                title: "GPU Driver Shader Cache (NVIDIA / AMD / Intel)",
+                description: "Compiled graphics driver shaders (safely rebuilt on next game/app launch).",
+                display_path: gpu_paths[0].display().to_string(),
+                paths: gpu_paths,
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: false,
+                process_names: &[],
+            });
+        }
 
-        let edge_base = local.join(r"Microsoft\Edge\User Data\Default");
-        specs.push(TargetSpec {
-            id: "edge-cache",
-            category: CleanupCategory::AppCache,
-            title: "Microsoft Edge Cache",
-            description: "Web & GPU cache only — Cookies, logins, and history are never touched.",
-            display_path: edge_base.join("Cache").display().to_string(),
-            paths: vec![
-                edge_base.join(r"Cache\Cache_Data"),
-                edge_base.join("Code Cache"),
-                edge_base.join("GPUCache"),
-            ],
-            respect_min_age: false,
-            requires_elevation: false,
-            recommended_checked: true,
-            is_recycle_bin: false,
-        });
+        let explorer_dir = local.join(r"Microsoft\Windows\Explorer");
+        if explorer_dir.is_dir() {
+            specs.push(TargetSpec {
+                id: "win-thumb-cache",
+                category: CleanupCategory::SafeTemp,
+                title: "Windows Explorer Thumbnail Cache",
+                description: "Cached image/video preview databases (thumbcache_*.db / iconcache_*.db).",
+                display_path: explorer_dir.display().to_string(),
+                paths: vec![explorer_dir],
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: true,
+                process_names: &[],
+            });
+        }
 
-        let brave_base = local.join(r"BraveSoftware\Brave-Browser\User Data\Default");
-        specs.push(TargetSpec {
-            id: "brave-cache",
-            category: CleanupCategory::AppCache,
-            title: "Brave Browser Cache",
-            description: "Web & GPU cache only — Cookies, logins, and history are never touched.",
-            display_path: brave_base.join("Cache").display().to_string(),
-            paths: vec![
-                brave_base.join(r"Cache\Cache_Data"),
-                brave_base.join("Code Cache"),
-                brave_base.join("GPUCache"),
-            ],
-            respect_min_age: false,
-            requires_elevation: false,
-            recommended_checked: true,
-            is_recycle_bin: false,
-        });
+        // --- 2. App & Browser Caches (All Profiles + Service Worker / GPU Shaders — NEVER Cookies/Login/History) ---
+        let chrome_ud = local.join(r"Google\Chrome\User Data");
+        let chrome_paths = collect_chromium_profile_cache_dirs(&chrome_ud);
+        if !chrome_paths.is_empty() {
+            specs.push(TargetSpec {
+                id: "chrome-cache",
+                category: CleanupCategory::AppCache,
+                title: "Google Chrome Cache (All Profiles)",
+                description: "Web, Service Worker & GPU shader caches across all Chrome profiles — never touches Cookies, logins, or history.",
+                display_path: chrome_ud.display().to_string(),
+                paths: chrome_paths,
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: false,
+                process_names: &["chrome.exe"],
+            });
+        }
+
+        let edge_ud = local.join(r"Microsoft\Edge\User Data");
+        let edge_paths = collect_chromium_profile_cache_dirs(&edge_ud);
+        if !edge_paths.is_empty() {
+            specs.push(TargetSpec {
+                id: "edge-cache",
+                category: CleanupCategory::AppCache,
+                title: "Microsoft Edge Cache (All Profiles)",
+                description: "Web, Service Worker & GPU shader caches across all Edge profiles — never touches Cookies, logins, or history.",
+                display_path: edge_ud.display().to_string(),
+                paths: edge_paths,
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: false,
+                process_names: &["msedge.exe"],
+            });
+        }
+
+        let brave_ud = local.join(r"BraveSoftware\Brave-Browser\User Data");
+        let brave_paths = collect_chromium_profile_cache_dirs(&brave_ud);
+        if !brave_paths.is_empty() {
+            specs.push(TargetSpec {
+                id: "brave-cache",
+                category: CleanupCategory::AppCache,
+                title: "Brave Browser Cache (All Profiles)",
+                description: "Web, Service Worker & GPU shader caches across all Brave profiles — never touches Cookies, logins, or history.",
+                display_path: brave_ud.display().to_string(),
+                paths: brave_paths,
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: false,
+                process_names: &["brave.exe"],
+            });
+        }
 
         let spotify_base = local.join("Spotify");
         specs.push(TargetSpec {
@@ -376,6 +569,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &["spotify.exe"],
         });
 
         let zalo_local = local.join(r"ZaloPC\Cache");
@@ -394,7 +589,32 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &["zalo.exe"],
         });
+    }
+
+    if let Some(profile) = &user_profile {
+        let cryptnet_base = profile.join(r"AppData\LocalLow\Microsoft\CryptnetUrlCache");
+        if cryptnet_base.is_dir() {
+            specs.push(TargetSpec {
+                id: "win-cryptnet-cache",
+                category: CleanupCategory::SafeTemp,
+                title: "Windows Network Certificate Cache",
+                description: "Cached CRL/OCSP network certificate verification responses.",
+                display_path: cryptnet_base.display().to_string(),
+                paths: vec![
+                    cryptnet_base.join("Content"),
+                    cryptnet_base.join("MetaData"),
+                ],
+                respect_min_age: false,
+                requires_elevation: false,
+                recommended_checked: true,
+                is_recycle_bin: false,
+                is_thumbnail_cache: false,
+                process_names: &[],
+            });
+        }
     }
 
     if let Some(roaming) = &roaming_app_data {
@@ -403,17 +623,22 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             id: "discord-cache",
             category: CleanupCategory::AppCache,
             title: "Discord Cache",
-            description: "Cached images, avatars, and GPU cache (keeps your session).",
+            description: "Cached images, avatars, Dawn/GPU shaders, and crash dumps (keeps your session).",
             display_path: discord_base.join("Cache").display().to_string(),
             paths: vec![
                 discord_base.join(r"Cache\Cache_Data"),
                 discord_base.join("Code Cache"),
                 discord_base.join("GPUCache"),
+                discord_base.join("DawnCache"),
+                discord_base.join("DawnWebGPUCache"),
+                discord_base.join(r"Crashpad\reports"),
             ],
             respect_min_age: false,
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &["discord.exe"],
         });
 
         let vscode_base = roaming.join("Code");
@@ -421,18 +646,24 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             id: "vscode-cache",
             category: CleanupCategory::AppCache,
             title: "VS Code Cache",
-            description: "Cached V8 bytecode and GPU cache (keeps extensions & settings).",
+            description: "Cached V8 bytecode, GPU shaders, old extension VSIXs, and logs (keeps extensions & settings).",
             display_path: vscode_base.join("CachedData").display().to_string(),
             paths: vec![
                 vscode_base.join(r"Cache\Cache_Data"),
                 vscode_base.join("CachedData"),
+                vscode_base.join("CachedExtensionVSIXs"),
                 vscode_base.join("Code Cache"),
                 vscode_base.join("GPUCache"),
+                vscode_base.join("logs"),
+                vscode_base.join(r"Service Worker\CacheStorage"),
+                vscode_base.join(r"Crashpad\reports"),
             ],
             respect_min_age: false,
             requires_elevation: false,
             recommended_checked: true,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &["code.exe"],
         });
     }
 
@@ -449,6 +680,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: true,
         recommended_checked: true,
         is_recycle_bin: false,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     let wu_cache = system_root.join(r"SoftwareDistribution\Download");
@@ -463,6 +696,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: true,
         recommended_checked: true,
         is_recycle_bin: false,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     let delivery_opt = system_root.join(r"SoftwareDistribution\DeliveryOptimization\Cache");
@@ -477,6 +712,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: true,
         recommended_checked: true,
         is_recycle_bin: false,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     let wer_archive = program_data.join(r"Microsoft\Windows\WER\ReportArchive");
@@ -491,6 +728,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: true,
         recommended_checked: true,
         is_recycle_bin: false,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     // --- 4. Global Dev Caches (Unchecked by default so developers opt in consciously) ---
@@ -507,6 +746,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
         let npm = local.join("npm-cache");
@@ -521,6 +762,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
         let pip = local.join(r"pip\cache");
@@ -535,6 +778,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
     }
 
@@ -551,6 +796,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
         let nuget = profile.join(r".nuget\packages");
@@ -565,6 +812,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
 
         let gradle = profile.join(r".gradle\caches");
@@ -579,6 +828,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
             requires_elevation: false,
             recommended_checked: false,
             is_recycle_bin: false,
+            is_thumbnail_cache: false,
+            process_names: &[],
         });
     }
 
@@ -594,6 +845,8 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
         requires_elevation: false,
         recommended_checked: true,
         is_recycle_bin: true,
+        is_thumbnail_cache: false,
+        process_names: &[],
     });
 
     specs
@@ -635,12 +888,22 @@ fn empty_recycle_bin() -> Result<(u64, usize), String> {
 /// and Recycle Bin. Deletes nothing.
 pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
     let specs = build_deep_cleanup_specs();
+    let running_exes = collect_running_exe_names();
     let mut targets = Vec::new();
     let mut total_reclaimable_bytes = 0u64;
 
     for spec in specs {
         let (size_bytes, file_count) = if spec.is_recycle_bin {
             query_recycle_bin()
+        } else if spec.is_thumbnail_cache {
+            let mut sum_bytes = 0u64;
+            let mut sum_files = 0usize;
+            for p in &spec.paths {
+                let (b, c) = measure_thumbnail_cache_dir(p);
+                sum_bytes = sum_bytes.saturating_add(b);
+                sum_files += c;
+            }
+            (sum_bytes, sum_files)
         } else {
             let mut sum_bytes = 0u64;
             let mut sum_files = 0usize;
@@ -663,6 +926,13 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             continue;
         }
 
+        let matched_proc = spec
+            .process_names
+            .iter()
+            .find(|exe| running_exes.contains(&exe.to_ascii_lowercase()))
+            .map(|exe| (*exe).to_string());
+        let is_running = matched_proc.is_some();
+
         total_reclaimable_bytes = total_reclaimable_bytes.saturating_add(size_bytes);
         targets.push(CleanupTargetEntry {
             id: spec.id.to_string(),
@@ -674,6 +944,8 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             file_count,
             requires_elevation: spec.requires_elevation,
             recommended_checked: spec.recommended_checked && size_bytes > 0,
+            is_running,
+            running_process_name: matched_proc,
         });
     }
 
@@ -817,7 +1089,11 @@ pub fn execute_deep_cleanup_direct(
         let mut target_deleted = 0usize;
         let mut target_skipped = 0usize;
         for dir in &spec.paths {
-            let (f, d, s) = clean_directory_contents(dir, spec.respect_min_age);
+            let (f, d, s) = if spec.is_thumbnail_cache {
+                clean_thumbnail_cache_dir(dir)
+            } else {
+                clean_directory_contents(dir, spec.respect_min_age)
+            };
             target_freed = target_freed.saturating_add(f);
             target_deleted += d;
             target_skipped += s;
@@ -830,6 +1106,24 @@ pub fn execute_deep_cleanup_direct(
     }
 
     Ok(report)
+}
+
+/// Explicitly closes the user-selected running application (e.g. Chrome/Discord/VS Code) to
+/// release cache file locks, then immediately cleans its safe cache directories.
+pub fn close_and_clean_target(target_id: &str) -> Result<DeepCleanReport, String> {
+    let specs = build_deep_cleanup_specs();
+    let id = target_id.trim();
+    let Some(spec) = specs.iter().find(|s| s.id == id) else {
+        return Err(format!("Unknown cleanup target: {id}"));
+    };
+    if !spec.process_names.is_empty() {
+        let closed = terminate_processes_by_exe(spec.process_names);
+        info!(
+            target_id = id,
+            closed, "closed running app processes before cache cleanup"
+        );
+    }
+    execute_deep_cleanup_direct(&[id.to_string()], false)
 }
 
 /// Executes user-confirmed Deep Cleanup targets, emitting live per-target progress events and
