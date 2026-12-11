@@ -2,11 +2,13 @@ use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 use uuid::Uuid;
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, HANDLE, HWND};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_CANCELLED, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
+};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -25,9 +27,10 @@ use windows::Win32::UI::Shell::{
     ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE,
+    EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SW_HIDE, WM_CLOSE,
 };
 use windows::core::{PCWSTR, w};
+use windows_core::BOOL;
 
 use super::rules::{
     ELEVATED_CLEANER_FLAG, collect_chromium_profile_cache_dirs, is_allowed_elevated_target,
@@ -286,6 +289,53 @@ fn collect_running_exe_names() -> HashSet<String> {
     running
 }
 
+fn find_matching_pids(targets: &HashSet<String>, current_pid: u32) -> HashSet<u32> {
+    let mut pids = HashSet::new();
+    // SAFETY: Captures a process snapshot; closed automatically by `OwnedHandle`.
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return pids;
+    };
+    let snap_guard = OwnedHandle(snap);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `entry.dwSize` initialized; iterates snapshot entries.
+    if unsafe { Process32FirstW(snap_guard.0, &mut entry).is_ok() } {
+        loop {
+            let pid = entry.th32ProcessID;
+            let name = wide_buf_to_string(&entry.szExeFile).to_ascii_lowercase();
+            if pid > 4 && pid != current_pid && targets.contains(&name) {
+                pids.insert(pid);
+            }
+            if unsafe { Process32NextW(snap_guard.0, &mut entry).is_err() } {
+                break;
+            }
+        }
+    }
+    pids
+}
+
+unsafe extern "system" fn post_wm_close_for_matching_pids(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    if lparam.0 == 0 {
+        return BOOL(0);
+    }
+    // SAFETY: `lparam.0` is a valid `&HashSet<u32>` alive for the entire synchronous `EnumWindows` call.
+    let target_pids = unsafe { &*(lparam.0 as *const HashSet<u32>) };
+    let mut win_pid: u32 = 0;
+    // SAFETY: `win_pid` is a valid stack out-pointer.
+    let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut win_pid)) };
+    if win_pid > 0 && target_pids.contains(&win_pid) {
+        // SAFETY: Non-blocking `PostMessageW(WM_CLOSE)` asks the app to flush sessions & exit cleanly.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+    BOOL(1)
+}
+
+/// Gracefully closes target applications first via `PostMessageW(WM_CLOSE)` and waits up to 2s
+/// so browsers (Chrome/Edge/Brave) persist tabs/sessions cleanly and editors (VS Code) flush
+/// hot-exit drafts. Any straggler background/child processes still holding file locks after 2s
+/// are terminated via `TerminateProcess`.
 fn terminate_processes_by_exe(exe_names: &[&str]) -> usize {
     if exe_names.is_empty() {
         return 0;
@@ -295,49 +345,56 @@ fn terminate_processes_by_exe(exe_names: &[&str]) -> usize {
         .map(|name| name.to_ascii_lowercase())
         .collect();
     let current_pid = std::process::id();
-    let mut pids = Vec::new();
-
-    // SAFETY: Captures a process snapshot; closed by `OwnedHandle`.
-    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+    let initial_pids = find_matching_pids(&targets, current_pid);
+    if initial_pids.is_empty() {
         return 0;
-    };
-    let snap_guard = OwnedHandle(snap);
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
-        ..Default::default()
-    };
-    if unsafe { Process32FirstW(snap_guard.0, &mut entry).is_ok() } {
-        loop {
-            let pid = entry.th32ProcessID;
-            let name = wide_buf_to_string(&entry.szExeFile).to_ascii_lowercase();
-            if pid > 4 && pid != current_pid && targets.contains(&name) {
-                pids.push(pid);
-            }
-            if unsafe { Process32NextW(snap_guard.0, &mut entry).is_err() } {
-                break;
-            }
+    }
+
+    // Phase 1: Graceful WM_CLOSE to all top-level windows owned by matching PIDs.
+    let lparam = LPARAM(std::ptr::from_ref(&initial_pids) as isize);
+    // SAFETY: `initial_pids` stays alive on this stack frame for the entire synchronous `EnumWindows` call.
+    unsafe {
+        let _ = EnumWindows(Some(post_wm_close_for_matching_pids), lparam);
+    }
+
+    // Wait up to 2 seconds, polling every 100 ms so fast exits proceed immediately.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+        if find_matching_pids(&targets, current_pid).is_empty() {
+            break;
         }
     }
 
-    let mut closed = 0usize;
-    for pid in pids {
-        // SAFETY: Opens user-requested target app process for termination + wait.
+    // Phase 2: Terminate any remaining background/helper stragglers still holding cache locks.
+    let remaining_pids = find_matching_pids(&targets, current_pid);
+    let graceful_closed = initial_pids.len().saturating_sub(remaining_pids.len());
+    let mut force_closed = 0usize;
+
+    for pid in remaining_pids {
+        // SAFETY: Opens remaining user-requested target app process for termination + wait.
         if let Ok(proc_handle) =
             unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) }
         {
             let guard = OwnedHandle(proc_handle);
             if unsafe { TerminateProcess(guard.0, 0).is_ok() } {
                 unsafe {
-                    let _ = WaitForSingleObject(guard.0, 3_000);
+                    let _ = WaitForSingleObject(guard.0, 2_000);
                 }
-                closed += 1;
+                force_closed += 1;
             }
         }
     }
-    if closed > 0 {
-        std::thread::sleep(Duration::from_millis(350));
+
+    info!(
+        graceful_closed,
+        force_closed, "finished two-phase graceful+fallback close before cache cleanup"
+    );
+
+    if graceful_closed > 0 || force_closed > 0 {
+        std::thread::sleep(Duration::from_millis(300));
     }
-    closed
+    graceful_closed + force_closed
 }
 
 fn measure_thumbnail_cache_dir(dir: &Path) -> (u64, usize) {

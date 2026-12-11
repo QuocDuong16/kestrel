@@ -4,6 +4,11 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-11
+
+### Changed
+- **Graceful Two-Phase `"Close & Clean"` Shutdown (`WM_CLOSE` → Fallback `TerminateProcess`)**: Upgraded `close_and_clean_target` in `src-tauri/src/cleaner/win.rs` to first post `WM_CLOSE` to all top-level windows of the target app and wait up to 2 seconds so browsers (Chrome / Edge / Brave) save sessions cleanly (preventing *"Chrome didn't shut down correctly"* restore prompts) and editors (VS Code) flush hot-exit drafts, falling back to `TerminateProcess` only for straggler background/helper processes still holding cache locks.
+
 ## [0.3.2] - 2026-12-11
 
 ### Added
