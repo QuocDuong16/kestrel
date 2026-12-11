@@ -67,27 +67,29 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{
-        execute_deep_cleanup_with_progress, get_system_drive_info, run_elevated_cleaner_job,
-        run_pc_boost, scan_deep_cleanup,
-    };
+    use super::{get_system_drive_info, run_elevated_cleaner_job};
     use crate::cleaner::types::ElevatedCleanerOutput;
 
     #[test]
-    fn mock_boost_and_deep_cleanup_work_on_linux() {
+    fn get_system_drive_info_returns_valid_capacity() {
         let drive = get_system_drive_info().expect("drive info");
         assert!(drive.total_bytes > 0);
+        assert!((0.0..=100.0).contains(&drive.used_percent));
+    }
 
-        let boost = run_pc_boost(Some("Spotify")).expect("pc boost");
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn mock_boost_and_deep_cleanup_work_on_linux() {
+        let boost = super::run_pc_boost(Some("Spotify")).expect("pc boost");
         assert!(boost.freed_ram_bytes > 0);
         assert!(boost.trimmed_processes > 0);
 
-        let scan = scan_deep_cleanup().expect("scan");
+        let scan = super::scan_deep_cleanup().expect("scan");
         assert!(!scan.targets.is_empty());
         assert!(scan.total_reclaimable_bytes > 0);
 
         let mut progress_events = Vec::new();
-        let report = execute_deep_cleanup_with_progress(
+        let report = super::execute_deep_cleanup_with_progress(
             &["user-temp".to_string(), "chrome-cache".to_string()],
             |evt| progress_events.push(evt),
         )
@@ -108,18 +110,23 @@ mod tests {
         let req = dir.join("req.json");
         let out = dir.join("out.json");
 
-        fs::write(
-            &req,
-            r#"["win-temp", "chrome-cache", "C:\\Windows\\System32"]"#,
-        )
-        .expect("write req");
+        // On Windows CI, test only rejected targets so `cargo test` never modifies `C:\Windows\Temp`.
+        #[cfg(not(target_os = "windows"))]
+        let payload = r#"["win-temp", "chrome-cache", "C:\\Windows\\System32"]"#;
+        #[cfg(target_os = "windows")]
+        let payload = r#"["chrome-cache", "C:\\Windows\\System32"]"#;
+
+        fs::write(&req, payload).expect("write req");
         let code = run_elevated_cleaner_job(&req, &out);
         assert_eq!(code, 0);
 
         let raw = fs::read_to_string(&out).expect("read out");
         let parsed: ElevatedCleanerOutput = serde_json::from_str(&raw).expect("parse out");
         let report = parsed.report.expect("report");
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(report.cleared_targets, vec!["win-temp".to_string()]);
+        #[cfg(target_os = "windows")]
+        assert!(report.cleared_targets.is_empty());
         assert_eq!(report.failed_targets.len(), 2);
 
         let _ = fs::remove_dir_all(&dir);
