@@ -207,102 +207,102 @@ export function DownloadsView({
       aria-labelledby="downloads-heading"
       className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5"
     >
-      {/* Top workbench action strip — underline URL input + secondary controls + primary CTA */}
+      {/* Top workbench action strip — unified header + underline URL input + actions */}
       <form
         onSubmit={(event) => void handleSubmit(event)}
-        className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-4"
+        className="flex flex-col gap-3 border-b border-border-subtle pb-4"
       >
-        <div className="min-w-[260px] flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="downloads-heading"
-            className="mb-1 text-[11px] font-semibold tracking-wide text-ink-muted uppercase"
+            className="text-base font-semibold tracking-tight text-ink"
           >
             Downloads
           </h2>
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="url"
-              value={urlDraft}
-              onChange={(event) => setUrlDraft(event.target.value)}
-              placeholder="Paste direct file URL or YouTube / TikTok link..."
-              aria-label="Download URL"
-              required
-              className="min-w-[240px] flex-1 border-b border-border-strong bg-transparent pb-1.5 text-[14px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
-            />
-            <input
-              type="text"
-              value={filenameDraft}
-              onChange={(event) => setFilenameDraft(event.target.value)}
-              placeholder="Filename (optional)"
-              aria-label="Optional filename"
-              className="w-44 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
-            />
+
+          <div className="flex flex-wrap items-center gap-2">
+            {ffmpeg?.installed ? (
+              <span
+                title={ffmpeg.path ?? "FFmpeg ready"}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs text-ink-secondary"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
+                <span>FFmpeg ready (1080p/4K)</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void onInstallFfmpeg()}
+                disabled={
+                  ffmpeg?.state === "downloading" ||
+                  ffmpeg?.state === "extracting"
+                }
+                title="Download FFmpeg into %LocalAppData%\kestrel\bin for 1080p/4K yt-dlp merging"
+                className={SUBTLE_BTN_CLASS}
+              >
+                {ffmpeg?.state === "downloading" ||
+                ffmpeg?.state === "extracting" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span className="tabular-nums">
+                      {ffmpeg.state === "extracting"
+                        ? "Extracting FFmpeg..."
+                        : ffmpeg.progress !== null
+                          ? `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`
+                          : "Downloading FFmpeg..."}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-3.5 w-3.5 text-sunset-text" />
+                    <span>Download FFmpeg (for 1080p/4K)</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void onPickDownloadFolder()}
+              title={
+                bridge?.defaultDownloadDir
+                  ? `Save folder: ${bridge.defaultDownloadDir}`
+                  : "Change default download folder"
+              }
+              className={SUBTLE_BTN_CLASS}
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>Change Folder</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onOpenDownloadFolder()}
+              className={SUBTLE_BTN_CLASS}
+            >
+              <span>Open Folder</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {ffmpeg?.installed ? (
-            <span
-              title={ffmpeg.path ?? "FFmpeg ready"}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs text-ink-secondary"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
-              <span>FFmpeg ready (1080p/4K)</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void onInstallFfmpeg()}
-              disabled={
-                ffmpeg?.state === "downloading" ||
-                ffmpeg?.state === "extracting"
-              }
-              title="Download FFmpeg into %LocalAppData%\kestrel\bin for 1080p/4K yt-dlp merging"
-              className={SUBTLE_BTN_CLASS}
-            >
-              {ffmpeg?.state === "downloading" ||
-              ffmpeg?.state === "extracting" ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span className="tabular-nums">
-                    {ffmpeg.state === "extracting"
-                      ? "Extracting FFmpeg..."
-                      : ffmpeg.progress !== null
-                        ? `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`
-                        : "Downloading FFmpeg..."}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Film className="h-3.5 w-3.5 text-sunset-text" />
-                  <span>Download FFmpeg (for 1080p/4K)</span>
-                </>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void onPickDownloadFolder()}
-            title={
-              bridge?.defaultDownloadDir
-                ? `Save folder: ${bridge.defaultDownloadDir}`
-                : "Change default download folder"
-            }
-            className={SUBTLE_BTN_CLASS}
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Change Folder</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onOpenDownloadFolder()}
-            className={SUBTLE_BTN_CLASS}
-          >
-            <span>Open Folder</span>
-          </button>
-
+        <div className="flex flex-wrap items-end gap-3">
+          <input
+            type="url"
+            value={urlDraft}
+            onChange={(event) => setUrlDraft(event.target.value)}
+            placeholder="Paste direct file URL or YouTube / TikTok link..."
+            aria-label="Download URL"
+            required
+            className="min-w-[240px] flex-1 border-b border-border-strong bg-transparent pb-1.5 text-[13.5px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
+          />
+          <input
+            type="text"
+            value={filenameDraft}
+            onChange={(event) => setFilenameDraft(event.target.value)}
+            placeholder="Filename (optional)"
+            aria-label="Optional filename"
+            className="w-48 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
+          />
           <button
             type="submit"
             disabled={submitting || !urlDraft.trim()}

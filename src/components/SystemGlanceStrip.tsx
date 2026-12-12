@@ -28,7 +28,7 @@ export function SystemGlanceStrip({
   return (
     <div
       data-testid="system-glance-strip"
-      className="flex items-center justify-between gap-2 border-t border-[#E9E8F8]/10 pt-1.5 text-[10.5px] font-medium tabular-nums text-[#A8AACB]"
+      className="flex items-center justify-between gap-2 border-t border-[#E9E8F8]/10 pt-1.5 text-[11px] font-medium tabular-nums text-[#A8AACB]"
     >
       <div className="flex items-center gap-2">
         <span
@@ -60,7 +60,7 @@ export function SystemGlanceStrip({
               onBoost();
             }}
             title="PC Boost: trim background RAM & clean safe temp files"
-            className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold transition-colors disabled:opacity-60 ${
+            className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
               ramHigh
                 ? "border-[#F5B69E]/55 bg-[#F5B69E]/20 text-[#F5B69E] hover:bg-[#F5B69E]/30"
                 : "border-[#8DB9F0]/30 bg-[#8DB9F0]/12 text-[#8DB9F0] hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/22"

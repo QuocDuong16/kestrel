@@ -131,7 +131,7 @@ export function IslandMediaCard({
             }}
             aria-label="Open File Shelf"
             title="Open File Shelf"
-            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2 text-[10.5px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
           >
             <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
             {shelfCount > 0 && (

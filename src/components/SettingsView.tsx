@@ -100,18 +100,10 @@ export function SettingsView({
 
       {/* Appearance / Dual Theme */}
       <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[13px] font-medium text-ink">Appearance</div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              Switch between Twilight Light and Midnight Dark built around Sky
-              Blue, Lavender, and Sunset Peach.
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
-            <span className="h-3.5 w-3.5 rounded-full bg-[#8DB9F0] ring-1 ring-black/10" />
-            <span className="h-3.5 w-3.5 rounded-full bg-[#E9E8F8] ring-1 ring-black/10" />
-            <span className="h-3.5 w-3.5 rounded-full bg-[#F5B69E] ring-1 ring-black/10" />
+        <div className="mb-3">
+          <div className="text-[13px] font-medium text-ink">Appearance</div>
+          <div className="mt-0.5 text-xs text-ink-muted">
+            Switch between Twilight Light and Midnight Dark.
           </div>
         </div>
 

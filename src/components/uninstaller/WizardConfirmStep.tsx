@@ -74,7 +74,7 @@ export function WizardConfirmStep({
                     <dd className="min-w-0 break-all font-mono text-ink-secondary">
                       <span>{stage.app.uninstallString}</span>
                       {stage.msiHealth?.rewriteIToX && (
-                        <span className="ml-2 inline-flex rounded bg-sky-soft px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-sky-text">
+                        <span className="ml-2 inline-flex rounded bg-sky-soft px-1.5 py-0.5 font-sans text-[11px] font-medium text-sky-text">
                           Auto-fix: /I → /X
                         </span>
                       )}

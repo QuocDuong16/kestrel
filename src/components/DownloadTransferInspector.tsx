@@ -106,20 +106,20 @@ export function DownloadTransferInspector({
     <div
       data-testid="download-transfer-inspector"
       onClick={(event) => event.stopPropagation()}
-      className="mt-3 rounded-xl border border-border-subtle bg-recessed p-3 text-xs"
+      className="mt-3 border-t border-border-subtle pt-3 text-xs"
     >
-      {/* Top summary strip */}
+      {/* Top summary strip — flat inline telemetry, no nested pill cards */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11px] font-medium text-ink">
-            <Activity className="h-3 w-3 text-sky-text" />
+        <div className="flex flex-wrap items-center gap-3 text-[11.5px]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Activity className="h-3.5 w-3.5 text-sky-text" />
             <span>{phaseLabel}</span>
           </span>
 
           {item.engine === "aria2" && (
             <span
               data-testid="inspector-connection-count"
-              className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-panel px-2 py-0.5 font-mono text-[11px] text-ink-secondary tabular-nums"
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-secondary tabular-nums"
             >
               <Zap className="h-3 w-3 text-sunset-text" />
               <span>
@@ -143,9 +143,7 @@ export function DownloadTransferInspector({
           {/* Segmented Chunk Map */}
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
-              <span className="font-medium text-ink">
-                Segment Map (Multi-part Assembly)
-              </span>
+              <span className="font-medium text-ink">Segment Map</span>
               <span className="font-mono tabular-nums text-ink-muted">
                 {numPieces > 0
                   ? `${completedPieces} / ${numPieces} pieces${
@@ -173,20 +171,18 @@ export function DownloadTransferInspector({
                 <span className="font-medium text-ink">
                   Active Connections ({servers.length})
                 </span>
-                <span className="text-ink-muted">
-                  Live speed per worker stream
-                </span>
+                <span className="text-ink-muted">Speed per stream</span>
               </div>
               <div
                 data-testid="inspector-server-grid"
-                className="grid grid-cols-1 gap-1.5 sm:grid-cols-2"
+                className="grid grid-cols-1 gap-x-4 gap-y-1 rounded-lg bg-recessed px-3 py-2 sm:grid-cols-2"
               >
                 {servers.map((conn) => {
                   const receiving = conn.status === "receiving";
                   return (
                     <div
                       key={conn.index}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-panel px-2.5 py-1.5 font-mono text-[11px] tabular-nums"
+                      className="flex items-center justify-between gap-2 py-0.5 font-mono text-[11px] tabular-nums"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <span
@@ -218,15 +214,15 @@ export function DownloadTransferInspector({
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-panel px-2.5 py-2 text-[11px] text-ink-muted">
+            <div className="flex items-center gap-2 text-[11px] text-ink-muted">
               <Radio className="h-3.5 w-3.5 shrink-0 text-sky-text" />
               <span>
                 {item.status === "complete"
-                  ? "All segments written directly at final file offsets — ready to open immediately without temporary-file rebuilding."
+                  ? "Segments assembled directly at final offsets — ready without rebuild wait."
                   : item.status === "paused"
-                    ? "Transfer paused. Click Resume to reopen parallel connections from saved byte offsets."
+                    ? "Paused — resume to reopen parallel connections from saved byte offsets."
                     : activeConnections > 0
-                      ? `${activeConnections} stream${activeConnections > 1 ? "s" : ""} active · negotiating mirror telemetry.`
+                      ? `${activeConnections} stream${activeConnections > 1 ? "s" : ""} active · reading server telemetry.`
                       : "Waiting for server response to open parallel connections."}
               </span>
             </div>
@@ -235,12 +231,12 @@ export function DownloadTransferInspector({
       ) : (
         /* yt-dlp 3-step pipeline: Video -> Audio -> FFmpeg Merge */
         <div className="mt-3 space-y-2.5">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 divide-x divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-recessed">
             {(
               [
-                { key: "video", title: "1. Video Stream", sub: "Adaptive HD/4K" },
-                { key: "audio", title: "2. Audio Stream", sub: "Best audio track" },
-                { key: "merge", title: "3. FFmpeg Merge", sub: "Mux to MP4/MKV" },
+                { key: "video", title: "1. Video", sub: "Adaptive HD/4K" },
+                { key: "audio", title: "2. Audio", sub: "Best track" },
+                { key: "merge", title: "3. FFmpeg Merge", sub: "Mux MP4/MKV" },
               ] as const
             ).map((step) => {
               const state = ytdlpStageStatus(item, step.key);
@@ -249,12 +245,12 @@ export function DownloadTransferInspector({
                   key={step.key}
                   data-testid={`ytdlp-stage-${step.key}`}
                   data-state={state}
-                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${
+                  className={`flex items-center gap-2 px-2.5 py-2 ${
                     state === "active"
-                      ? "border-sky-accent/60 bg-panel text-ink"
+                      ? "bg-sky-soft text-ink"
                       : state === "done"
-                        ? "border-border-subtle bg-panel text-ink"
-                        : "border-border-subtle bg-panel/60 text-ink-muted"
+                        ? "text-ink"
+                        : "text-ink-muted"
                   }`}
                 >
                   {state === "done" ? (
@@ -268,7 +264,7 @@ export function DownloadTransferInspector({
                     <div className="truncate text-[11px] font-semibold">
                       {step.title}
                     </div>
-                    <div className="truncate text-[10px] text-ink-muted">
+                    <div className="truncate text-[11px] text-ink-muted">
                       {step.sub}
                     </div>
                   </div>

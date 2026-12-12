@@ -79,7 +79,7 @@ export function IslandClipboardView({
           <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
             Clipboard
           </span>
-          <div className="ml-0.5 inline-flex items-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.04] p-0.5 text-[10px]">
+          <div className="ml-0.5 inline-flex items-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.04] p-0.5 text-[11px]">
             <button
               type="button"
               onClick={(event) => {
@@ -118,7 +118,7 @@ export function IslandClipboardView({
               event.stopPropagation();
               onSwitchToMain();
             }}
-            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[10px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
+            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
           >
             {hasOtherActivity ? "Now" : "Back"}
           </button>
@@ -190,7 +190,7 @@ export function IslandClipboardView({
                   ? "No matching clips"
                   : "Clipboard history is empty"}
             </span>
-            <span className="mt-0.5 text-[10px] text-[#7C7FA4]">
+            <span className="mt-0.5 text-[11px] text-[#7C7FA4]">
               Copy any text or screenshot · Press Alt+V anytime · Passwords skipped
             </span>
           </div>
@@ -232,7 +232,7 @@ export function IslandClipboardView({
                     {entry.kind === "image" &&
                       entry.imageWidth &&
                       entry.imageHeight && (
-                        <div className="text-[10px] tabular-nums text-[#8F93B5]">
+                        <div className="text-[11px] tabular-nums text-[#8F93B5]">
                           PNG · {entry.imageWidth}×{entry.imageHeight}
                         </div>
                       )}

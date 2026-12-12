@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.7] - 2026-12-12
+
+### Fixed
+- **Direct-File Download Options Modal (`.zip` / `.exe` / Google Drive)**: Passed `engine` and `fileSizeBytes` through `DownloadPrefill` so clicking **Options** on Dynamic Island for direct `aria2c` files (such as Google Drive `.zip` archives) hides the YouTube/TikTok video quality presets (`4K / 1080p / MP3`), displays the matching file-type icon and `aria2c · Up to 16 parallel streams` summary, and pre-fills the **Save as filename** input directly.
+- **Midnight Dark Error-Token Drift in Cleaner**: Replaced hardcoded Tailwind `rose-500` / `dark:text-rose-300` classes in `CleanerView` and `DeepCleanupTab` with Kestrel's `[data-theme]`-aware `status-error` semantic tokens so failure alerts maintain crisp contrast in both Twilight Light and Midnight Dark.
+
+### Changed
+- **Impeccable UI Polish & AI-Slop Cleanup**:
+  - Normalized 39 off-ramp `10px`/`10.5px` micro-font classes across 14 components (`Cleaner`, `DownloadTransferInspector`, `Uninstaller`, `BrokenShortcutsPanel`, `IslandShelfView`, `IslandClipboardView`, `SystemGlanceStrip`, and Island cards) up to `DESIGN.md`'s readable type ramp (`0` findings on `impeccable detect`).
+  - Unified the `Downloads` workbench header with `Cleaner`, `Uninstaller`, and `Settings` (removing the uppercase eyebrow kicker), merged `CleanerView`'s floating RAM/Drive cards into one hairline-divided Health Strip, consolidated `DeepCleanupTab`'s stacked category cards into a single structured workbench container, flattened nested boxes inside `DownloadTransferInspector`, removed redundant decorative swatch dots in `SettingsView`, and added themed `::selection` styling in `src/index.css`.
+
 ## [0.3.6] - 2026-12-12
 
 ### Added

@@ -380,8 +380,8 @@ export function CleanerView() {
             PC Boost &amp; Deep Cleaner
           </h2>
           <p className="mt-1 text-xs text-ink-muted">
-            Trim idle background RAM without stuttering active apps, wipe safe
-            caches, and reclaim disk space from stale dev builds or large files.
+            Trim idle background RAM, clear safe caches, and reclaim space from
+            stale dev builds or large files.
           </p>
         </div>
 
@@ -390,7 +390,7 @@ export function CleanerView() {
           data-testid="cleaner-boost-now-btn"
           onClick={() => void handleBoostNow()}
           disabled={boosting}
-          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-60"
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:opacity-60"
         >
           {boosting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -401,9 +401,9 @@ export function CleanerView() {
         </button>
       </header>
 
-      {/* Live Health Strip: RAM + System Drive C: horizontal bars */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-xl border border-border-subtle bg-panel p-4">
+      {/* Unified Live Health Strip: RAM + System Drive C: in one hairline-divided panel */}
+      <div className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel md:grid-cols-2 md:divide-x md:divide-y-0">
+        <div className="p-4">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <MemoryStick className="h-3.5 w-3.5 text-sky-text" />
@@ -417,7 +417,7 @@ export function CleanerView() {
               {glance ? `${ramPercent}%` : "—"}
             </span>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
                 ramHigh ? "bg-sunset-accent" : "bg-sky-accent"
@@ -435,7 +435,7 @@ export function CleanerView() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-border-subtle bg-panel p-4">
+        <div className="p-4">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <HardDrive className="h-3.5 w-3.5 text-sky-text" />
@@ -449,7 +449,7 @@ export function CleanerView() {
               {driveInfo ? `${drivePercent}%` : "—"}
             </span>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-track">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
                 driveHigh ? "bg-sunset-accent" : "bg-sky-accent"
@@ -474,7 +474,7 @@ export function CleanerView() {
       {boostResult && (
         <div
           data-testid="cleaner-boost-banner"
-          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink"
+          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-2.5 text-xs text-ink"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-status-ready">
@@ -493,27 +493,30 @@ export function CleanerView() {
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-300">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-soft px-4 py-2.5 text-xs text-status-error"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Sub-tab bar */}
+      {/* Sub-tab bar — mirrors DownloadsView underline tab rhythm */}
       <div
         role="tablist"
         aria-label="Cleaner sections"
-        className="flex items-center gap-1 border-b border-border-subtle"
+        className="flex items-center gap-5 border-b border-border-subtle"
       >
         <button
           type="button"
           role="tab"
           aria-selected={subTab === "deep"}
           onClick={() => handleSelectSubTab("deep")}
-          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
             subTab === "deep"
               ? "border-sky-accent text-ink"
-              : "border-transparent text-ink-secondary hover:text-ink"
+              : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -525,10 +528,10 @@ export function CleanerView() {
           role="tab"
           aria-selected={subTab === "dev"}
           onClick={() => handleSelectSubTab("dev")}
-          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
             subTab === "dev"
               ? "border-sky-accent text-ink"
-              : "border-transparent text-ink-secondary hover:text-ink"
+              : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
           <FolderCode className="h-3.5 w-3.5" />
@@ -540,10 +543,10 @@ export function CleanerView() {
           role="tab"
           aria-selected={subTab === "large"}
           onClick={() => handleSelectSubTab("large")}
-          className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
             subTab === "large"
               ? "border-sky-accent text-ink"
-              : "border-transparent text-ink-secondary hover:text-ink"
+              : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
           <HardDrive className="h-3.5 w-3.5" />

@@ -242,7 +242,7 @@ export function IslandCompactPills({
               : `${shelfItems.length} items on Shelf`}
           </span>
         </div>
-        <span className="shrink-0 rounded-full bg-[#8DB9F0]/18 px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-[#8DB9F0]">
+        <span className="shrink-0 rounded-full bg-[#8DB9F0]/18 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#8DB9F0]">
           Shelf
         </span>
       </motion.div>

@@ -238,10 +238,10 @@ export function DevProjectsTab({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[12.5px] font-semibold text-ink">
+                        <span className="text-[13px] font-semibold text-ink">
                           {art.projectName}
                         </span>
-                        <span className="rounded bg-sky-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-sky-text">
+                        <span className="rounded bg-sky-soft px-1.5 py-0.5 font-mono text-[11px] font-medium text-sky-text">
                           {kindLabel(art.kind)}
                         </span>
                         <span className="text-[11px] tabular-nums text-ink-muted">
@@ -250,7 +250,7 @@ export function DevProjectsTab({
                             : `${art.ageDays}d old`}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                         {art.path}
                       </p>
                     </div>

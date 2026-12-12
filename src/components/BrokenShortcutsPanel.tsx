@@ -252,11 +252,11 @@ export function BrokenShortcutsPanel() {
                       <span className="truncate text-[13px] font-medium text-ink">
                         {item.name}
                       </span>
-                      <span className="rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary">
+                      <span className="rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                         {item.locationLabel}
                       </span>
                       {item.requiresElevation && (
-                        <span className="rounded-md bg-sky-soft px-1.5 py-0.5 text-[10.5px] font-medium text-sky-text">
+                        <span className="rounded-md bg-sky-soft px-1.5 py-0.5 text-[11px] font-medium text-sky-text">
                           Admin
                         </span>
                       )}
@@ -267,7 +267,7 @@ export function BrokenShortcutsPanel() {
                     <div className="mt-1 truncate font-mono text-[11px] text-status-error">
                       Missing target: {item.targetPath}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                       {item.shortcutPath}
                     </div>
                   </div>

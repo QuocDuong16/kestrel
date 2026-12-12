@@ -148,6 +148,11 @@ body.kestrel-dashboard-window {
   font-variant-numeric: tabular-nums;
 }
 
+::selection {
+  background: var(--accent-sky-soft);
+  color: var(--ink-primary);
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

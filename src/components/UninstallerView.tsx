@@ -796,7 +796,7 @@ export function UninstallerView() {
             <Monitor className="h-3.5 w-3.5" />
             <span>Desktop Apps</span>
             <span
-              className={`rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+              className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
                 subTab === "desktop"
                   ? "bg-cta-ink/15 text-cta-ink"
                   : "bg-recessed text-ink-muted"
@@ -821,7 +821,7 @@ export function UninstallerView() {
             <span>Store Apps</span>
             {storeLoaded && (
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+                className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
                   subTab === "store"
                     ? "bg-cta-ink/15 text-cta-ink"
                     : "bg-recessed text-ink-muted"

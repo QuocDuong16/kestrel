@@ -150,19 +150,19 @@ export function LargeFilesTab({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <FileArchive className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                        <span className="truncate text-[12.5px] font-medium text-ink">
+                        <span className="truncate text-[13px] font-medium text-ink">
                           {file.name}
                         </span>
-                        <span className="rounded bg-recessed px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                        <span className="rounded bg-recessed px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                           {file.folderLabel}
                         </span>
                         {file.extension && (
-                          <span className="rounded bg-sunset-soft px-1.5 py-0.5 font-mono text-[10px] uppercase text-sunset-text">
+                          <span className="rounded bg-sunset-soft px-1.5 py-0.5 font-mono text-[11px] uppercase text-sunset-text">
                             .{file.extension}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                         {file.path}
                       </p>
                     </div>

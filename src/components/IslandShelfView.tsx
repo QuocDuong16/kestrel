@@ -168,7 +168,7 @@ export function IslandShelfView({
           <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
             File Shelf
           </span>
-          <span className="rounded-full bg-[#E9E8F8]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#A8AACB]">
+          <span className="rounded-full bg-[#E9E8F8]/10 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[#A8AACB]">
             {items.length}
           </span>
           <button
@@ -177,7 +177,7 @@ export function IslandShelfView({
               event.stopPropagation();
               onSwitchToMain();
             }}
-            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[10px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
+            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
           >
             {hasOtherActivity ? "Now Playing" : "Overview"}
           </button>
@@ -194,7 +194,7 @@ export function IslandShelfView({
               }}
               onClick={(event) => event.stopPropagation()}
               title="Drag all shelf files into another app"
-              className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-[#8DB9F0]/35 bg-[#8DB9F0]/16 px-2 text-[10.5px] font-semibold text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/26 active:cursor-grabbing"
+              className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-[#8DB9F0]/35 bg-[#8DB9F0]/16 px-2 text-[11px] font-semibold text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/26 active:cursor-grabbing"
             >
               <GripVertical className="h-3 w-3" />
               <span>Drag All</span>
@@ -236,7 +236,7 @@ export function IslandShelfView({
             <span className="text-[11.5px] font-medium text-[#C9CBE6]">
               Drop files, images, or press Ctrl+V
             </span>
-            <span className="mt-0.5 text-[10.5px] text-[#7C7FA4]">
+            <span className="mt-0.5 text-[11px] text-[#7C7FA4]">
               Hold items here, compress, or drag straight into Zalo / Discord / Gmail
             </span>
           </div>
@@ -265,7 +265,7 @@ export function IslandShelfView({
                     <div className="truncate text-[11.5px] font-medium text-[#E9E8F8]">
                       {item.name}
                     </div>
-                    <div className="truncate text-[10px] tabular-nums text-[#8F93B5]">
+                    <div className="truncate text-[11px] tabular-nums text-[#8F93B5]">
                       {item.kind === "folder"
                         ? `Folder · ${formatBytes(item.sizeBytes)}`
                         : item.textPreview
@@ -331,7 +331,7 @@ export function IslandShelfView({
           data-testid="shelf-convert-progress"
           className="space-y-1 rounded-xl border border-[#8DB9F0]/30 bg-[#8DB9F0]/10 px-2.5 py-1.5"
         >
-          <div className="flex items-center justify-between text-[10.5px] font-medium text-[#E9E8F8]">
+          <div className="flex items-center justify-between text-[11px] font-medium text-[#E9E8F8]">
             <span className="inline-flex items-center gap-1.5 truncate">
               <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#8DB9F0]" />
               <span className="truncate">{convertProgress.label}</span>
@@ -359,7 +359,7 @@ export function IslandShelfView({
               event.stopPropagation();
               onInstallFfmpeg();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#8DB9F0] px-2 py-1 text-[10.5px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-60"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#8DB9F0] px-2 py-1 text-[11px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-60"
           >
             {installingFfmpeg ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -379,7 +379,7 @@ export function IslandShelfView({
                 event.stopPropagation();
                 onConvert(qa.targetIds, qa.action);
               }}
-              className="cursor-pointer rounded-lg border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2 py-1 text-[10.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/18 hover:text-[#8DB9F0]"
+              className="cursor-pointer rounded-lg border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2 py-1 text-[11px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/18 hover:text-[#8DB9F0]"
             >
               {qa.label}
             </button>

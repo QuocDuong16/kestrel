@@ -83,7 +83,7 @@ export function IslandDownloadCard({
                   <span aria-hidden="true" className="text-[#686B8F]">
                     ·
                   </span>
-                  <span className="font-mono text-[10.5px] text-[#C9CBE6]">
+                  <span className="font-mono text-[11px] text-[#C9CBE6]">
                     {item.connections}/{item.maxConnections ?? 16}×
                   </span>
                 </>
@@ -109,7 +109,7 @@ export function IslandDownloadCard({
             }}
             aria-label="Open File Shelf"
             title="Open File Shelf"
-            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 text-[10.5px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
           >
             <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
             {shelfCount > 0 && (

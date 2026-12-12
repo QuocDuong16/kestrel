@@ -124,20 +124,19 @@ export function DeepCleanupTab({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Action toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-4 py-3">
+      {/* Action toolbar — flat strip without redundant outer card */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            <span>Dry-Run Cleanup Preview</span>
+            <span>Cleanup Preview</span>
             {scanResult && (
-              <span className="rounded-md bg-recessed px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+              <span className="rounded-md bg-panel px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
                 {formatBytes(scanResult.totalReclaimableBytes)} found
               </span>
             )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Safe Temp &amp; recreatable caches are deleted directly to reclaim
-            drive space immediately.
+            Safe Temp &amp; recreatable caches are cleared directly.
           </p>
         </div>
 
@@ -146,7 +145,7 @@ export function DeepCleanupTab({
             type="button"
             onClick={onSelectRecommended}
             disabled={scanning || cleaning || !scanResult}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5 text-sky-text" />
             <span>Select Safe</span>
@@ -155,7 +154,7 @@ export function DeepCleanupTab({
             type="button"
             onClick={onClearSelection}
             disabled={scanning || cleaning || selectedIds.size === 0}
-            className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             Clear
           </button>
@@ -163,7 +162,7 @@ export function DeepCleanupTab({
             type="button"
             onClick={onRescan}
             disabled={scanning || cleaning}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
@@ -175,7 +174,7 @@ export function DeepCleanupTab({
             data-testid="deep-clean-execute-btn"
             onClick={onExecuteClean}
             disabled={scanning || cleaning || selectedIds.size === 0}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             {cleaning ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -259,7 +258,7 @@ export function DeepCleanupTab({
             </p>
           )}
           {report.failedTargets.length > 0 && (
-            <ul className="mt-2 space-y-1 text-rose-500 dark:text-rose-300">
+            <ul className="mt-2 space-y-1 text-status-error">
               {report.failedTargets.map((f) => (
                 <li key={f.targetId}>
                   <span className="font-medium">{f.targetId}:</span> {f.error}
@@ -304,7 +303,7 @@ export function DeepCleanupTab({
                     <div className="flex items-center gap-2 font-medium text-ink">
                       <span>{app.title}</span>
                       {app.runningProcessName && (
-                        <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                        <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                           {app.runningProcessName}
                         </span>
                       )}
@@ -343,16 +342,16 @@ export function DeepCleanupTab({
 
       {/* UAC notice when Windows System Junk is selected */}
       {selectedRequiresUac && (
-        <div className="flex items-center gap-2 rounded-xl border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2.5 text-xs text-ink">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-sunset-text" />
+        <div className="flex items-center gap-2 rounded-lg border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2 text-xs text-ink">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-sunset-text" />
           <span>
-            Selected Windows System Junk targets will request one native Windows
-            Administrator (UAC) prompt using Kestrel&apos;s static allowlist.
+            Windows System Junk targets will request one native Administrator
+            (UAC) prompt.
           </span>
         </div>
       )}
 
-      {/* Scanning state / Grouped list */}
+      {/* Scanning state / Unified grouped workbench container */}
       {scanning && !scanResult ? (
         <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
           <Loader2 className="h-5 w-5 animate-spin text-sky-accent" />
@@ -364,13 +363,10 @@ export function DeepCleanupTab({
           <span>No reclaimable cache targets detected.</span>
         </div>
       ) : (
-        <div className="flex flex-col gap-3.5">
+        <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
           {grouped.map((group) => (
-            <div
-              key={group.key}
-              className="overflow-hidden rounded-xl border border-border-subtle bg-panel"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-recessed px-4 py-2.5">
+            <div key={group.key}>
+              <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2.5">
                 <div>
                   <h3 className="text-xs font-semibold text-ink">
                     {group.label}
@@ -382,7 +378,7 @@ export function DeepCleanupTab({
                 </span>
               </div>
 
-              <ul className="divide-y divide-border-subtle">
+              <ul className="divide-y divide-border-subtle bg-row">
                 {group.items.map((item: CleanupTargetEntry) => {
                   const checked = selectedIds.has(item.id);
                   const isCleaningNow =
@@ -407,41 +403,41 @@ export function DeepCleanupTab({
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[12.5px] font-medium text-ink">
+                              <span className="text-[13px] font-medium text-ink">
                                 {item.title}
                               </span>
                               {item.isRunning && (
-                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
+                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-semibold text-sunset-text">
                                   In Use
                                 </span>
                               )}
                               {item.requiresElevation && (
-                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[10px] font-semibold text-sunset-text">
+                                <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-semibold text-sunset-text">
                                   Admin UAC
                                 </span>
                               )}
                               {isCleaningNow && (
-                                <span className="inline-flex items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[10px] font-semibold text-sky-text">
-                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                <span className="inline-flex items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[11px] font-semibold text-sky-text">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
                                   <span>Cleaning...</span>
                                 </span>
                               )}
                               {isCleanedNow && (
-                                <span className="inline-flex items-center gap-1 rounded bg-status-ready-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-ready">
-                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                <span className="inline-flex items-center gap-1 rounded bg-status-ready-soft px-1.5 py-0.5 text-[11px] font-semibold text-status-ready">
+                                  <CheckCircle2 className="h-3 w-3" />
                                   <span>Cleaned</span>
                                 </span>
                               )}
                               {isQueuedNow && (
-                                <span className="rounded bg-recessed px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                                <span className="rounded bg-recessed px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
                                   Queued
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-ink-muted">
+                            <p className="text-[11.5px] text-ink-muted">
                               {item.description}
                             </p>
-                            <p className="mt-0.5 truncate font-mono text-[10.5px] text-ink-muted">
+                            <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                               {item.path}
                             </p>
                           </div>
@@ -451,7 +447,7 @@ export function DeepCleanupTab({
                           <div className="text-xs font-semibold text-ink">
                             {formatBytes(item.sizeBytes)}
                           </div>
-                          <div className="text-[10.5px] text-ink-muted">
+                          <div className="text-[11px] text-ink-muted">
                             {item.fileCount.toLocaleString()} items
                           </div>
                         </div>

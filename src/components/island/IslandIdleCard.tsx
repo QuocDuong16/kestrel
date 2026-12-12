@@ -86,7 +86,7 @@ export function IslandIdleCard({
             <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
             <span>Shelf</span>
             {shelfCount > 0 && (
-              <span className="rounded-full bg-[#8DB9F0]/22 px-1 text-[10px] font-semibold tabular-nums text-[#8DB9F0]">
+              <span className="rounded-full bg-[#8DB9F0]/22 px-1 text-[11px] font-semibold tabular-nums text-[#8DB9F0]">
                 {shelfCount}
               </span>
             )}
