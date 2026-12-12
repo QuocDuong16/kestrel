@@ -13,14 +13,14 @@ use tokio::process::Child as TokioChild;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::settings::normalize_download_connections;
+
 use super::routing::{compute_eta_seconds, compute_progress_percent};
 use super::types::{DownloadConnectionInfo, DownloadEngine, DownloadItem, DownloadStatus};
 
-/// High-speed multi-segment defaults matching IDM-style transfer acceleration.
-pub const ARIA2_MAX_CONNECTIONS: &str = "16";
-pub const ARIA2_MAX_CONNECTIONS_NUM: u32 = 16;
-pub const ARIA2_SPLIT: &str = "16";
-pub const ARIA2_MIN_SPLIT_SIZE: &str = "1M";
+/// High-speed multi-segment defaults tuned for Gigabit fiber + NVMe/NTFS stability.
+pub const ARIA2_MIN_SPLIT_SIZE: &str = "4M";
+pub const ARIA2_DISK_CACHE: &str = "64M";
 pub const CHUNK_MAP_BUCKETS: usize = 32;
 
 /// Fallback browser User-Agent for manual URLs so CDNs don't block `aria2/x.y.z`.
@@ -131,7 +131,13 @@ fn find_free_loopback_port() -> Result<u16, String> {
     Ok(port)
 }
 
-pub fn build_aria2_args(port: u16, secret: &str, download_dir: &Path) -> Vec<String> {
+pub fn build_aria2_args(
+    port: u16,
+    secret: &str,
+    download_dir: &Path,
+    max_connections: u32,
+) -> Vec<String> {
+    let conn = normalize_download_connections(max_connections).to_string();
     vec![
         "--enable-rpc=true".to_string(),
         "--rpc-listen-all=false".to_string(),
@@ -147,11 +153,12 @@ pub fn build_aria2_args(port: u16, secret: &str, download_dir: &Path) -> Vec<Str
         "--timeout=30".to_string(),
         format!("--user-agent={DEFAULT_BROWSER_USER_AGENT}"),
         "-x".to_string(),
-        ARIA2_MAX_CONNECTIONS.to_string(),
+        conn.clone(),
         "-s".to_string(),
-        ARIA2_SPLIT.to_string(),
+        conn,
         "-k".to_string(),
         ARIA2_MIN_SPLIT_SIZE.to_string(),
+        format!("--disk-cache={ARIA2_DISK_CACHE}"),
         "--file-allocation=none".to_string(),
         "--continue=true".to_string(),
         "--max-concurrent-downloads=5".to_string(),
@@ -163,10 +170,10 @@ pub fn build_aria2_args(port: u16, secret: &str, download_dir: &Path) -> Vec<Str
 }
 
 impl Aria2Client {
-    pub fn new(download_dir: &Path) -> Result<(Self, Vec<String>), String> {
+    pub fn new(download_dir: &Path, max_connections: u32) -> Result<(Self, Vec<String>), String> {
         let port = find_free_loopback_port()?;
         let secret_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let args = build_aria2_args(port, &secret_token, download_dir);
+        let args = build_aria2_args(port, &secret_token, download_dir, max_connections);
         let http = Client::builder()
             .timeout(Duration::from_secs(5))
             .build()
@@ -295,6 +302,7 @@ impl Aria2Client {
         self.call("aria2.getVersion", Vec::new()).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn add_uri(
         &self,
         url: &str,
@@ -303,22 +311,34 @@ impl Aria2Client {
         user_agent: Option<&str>,
         referer: Option<&str>,
         headers: &[String],
+        max_connections: u32,
+        resume_existing: bool,
     ) -> Result<String, String> {
+        let conn = normalize_download_connections(max_connections).to_string();
         let mut options = serde_json::Map::new();
         options.insert(
             "dir".to_string(),
             Value::String(save_dir.display().to_string()),
         );
-        options.insert("split".to_string(), Value::String(ARIA2_SPLIT.to_string()));
-        options.insert(
-            "max-connection-per-server".to_string(),
-            Value::String(ARIA2_MAX_CONNECTIONS.to_string()),
-        );
+        options.insert("split".to_string(), Value::String(conn.clone()));
+        options.insert("max-connection-per-server".to_string(), Value::String(conn));
         options.insert(
             "min-split-size".to_string(),
             Value::String(ARIA2_MIN_SPLIT_SIZE.to_string()),
         );
         options.insert("continue".to_string(), Value::String("true".to_string()));
+        if resume_existing {
+            // Preserve the existing partial file + `.aria2` control map on disk and continue
+            // downloading remaining bytes from the freshly supplied URL.
+            options.insert(
+                "auto-file-renaming".to_string(),
+                Value::String("false".to_string()),
+            );
+            options.insert(
+                "allow-overwrite".to_string(),
+                Value::String("false".to_string()),
+            );
+        }
         if let Some(out) = filename {
             options.insert("out".to_string(), Value::String(out.to_string()));
         }
@@ -337,6 +357,21 @@ impl Aria2Client {
 
         self.call("aria2.addUri", vec![json!([url]), Value::Object(options)])
             .await
+    }
+
+    pub async fn set_max_connections(&self, max_connections: u32) -> Result<(), String> {
+        let conn = normalize_download_connections(max_connections).to_string();
+        let mut options = serde_json::Map::new();
+        options.insert("split".to_string(), Value::String(conn.clone()));
+        options.insert("max-connection-per-server".to_string(), Value::String(conn));
+        options.insert(
+            "min-split-size".to_string(),
+            Value::String(ARIA2_MIN_SPLIT_SIZE.to_string()),
+        );
+        let _: String = self
+            .call("aria2.changeGlobalOption", vec![Value::Object(options)])
+            .await?;
+        Ok(())
     }
 
     pub async fn list_all(&self) -> Result<Vec<Aria2StatusRecord>, String> {
@@ -532,6 +567,7 @@ pub fn record_to_download_item(
     fallback_url: &str,
     fallback_filename: &str,
     created_at_ms: u64,
+    max_connections: u32,
 ) -> DownloadItem {
     let total_bytes = record.total_length.parse::<u64>().unwrap_or(0);
     let completed_bytes = record.completed_length.parse::<u64>().unwrap_or(0);
@@ -648,7 +684,7 @@ pub fn record_to_download_item(
         progress,
         eta_seconds,
         connections,
-        max_connections: ARIA2_MAX_CONNECTIONS_NUM,
+        max_connections: normalize_download_connections(max_connections).max(connections),
         status,
         phase: Some(phase),
         phase_label: Some(phase_label),
@@ -686,7 +722,7 @@ mod tests {
 
     #[test]
     fn builds_high_speed_aria2_arguments() {
-        let args = build_aria2_args(16800, "secret123", Path::new("/tmp/downloads"));
+        let args = build_aria2_args(16800, "secret123", Path::new("/tmp/downloads"), 16);
         assert!(args.contains(&"--enable-rpc=true".to_string()));
         assert!(args.contains(&"--rpc-listen-all=false".to_string()));
         assert!(args.contains(&"--rpc-listen-port=16800".to_string()));
@@ -695,7 +731,8 @@ mod tests {
         assert!(args.contains(&"16".to_string()));
         assert!(args.contains(&"-s".to_string()));
         assert!(args.contains(&"-k".to_string()));
-        assert!(args.contains(&"1M".to_string()));
+        assert!(args.contains(&"4M".to_string()));
+        assert!(args.contains(&"--disk-cache=64M".to_string()));
         assert!(args.contains(&"--file-allocation=none".to_string()));
         assert!(args.contains(&"--continue=true".to_string()));
         assert!(args.contains(&"--disable-ipv6=true".to_string()));
@@ -707,6 +744,10 @@ mod tests {
             args.iter()
                 .any(|arg| arg.starts_with("--user-agent=Mozilla/5.0"))
         );
+
+        let args_8 = build_aria2_args(16800, "secret123", Path::new("/tmp/downloads"), 8);
+        assert!(args_8.contains(&"8".to_string()));
+        assert!(!args_8.contains(&"16".to_string()));
     }
 
     #[test]
@@ -733,7 +774,7 @@ mod tests {
             }],
         };
 
-        let item = record_to_download_item(&rec, "https://fallback", "fallback.bin", 42);
+        let item = record_to_download_item(&rec, "https://fallback", "fallback.bin", 42, 16);
         assert_eq!(item.status, DownloadStatus::Active);
         assert_eq!(item.filename, "installer.iso");
         assert_eq!(item.connections, 16);

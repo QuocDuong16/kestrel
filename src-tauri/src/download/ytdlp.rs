@@ -34,6 +34,21 @@ impl YtDlpTaskHandle {
     }
 }
 
+fn sanitize_ytdlp_output_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for manifest_ext in [".m3u8", ".m3u", ".mpd"] {
+        if let Some(stem) = lower.strip_suffix(manifest_ext) {
+            let clean_stem = trimmed[..stem.len()].trim();
+            if !clean_stem.is_empty() {
+                return format!("{clean_stem}.%(ext)s");
+            }
+            return "%(title).120s.%(ext)s".to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_ytdlp_args(
     url: &str,
@@ -46,7 +61,10 @@ pub fn build_ytdlp_args(
     quality_preset: Option<&str>,
 ) -> Vec<String> {
     let output_template = match filename {
-        Some(name) if !name.trim().is_empty() => save_dir.join(name).display().to_string(),
+        Some(name) if !name.trim().is_empty() => save_dir
+            .join(sanitize_ytdlp_output_name(name))
+            .display()
+            .to_string(),
         _ => save_dir.join("%(title).120s.%(ext)s").display().to_string(),
     };
 
@@ -54,6 +72,8 @@ pub fn build_ytdlp_args(
         "--newline".to_string(),
         "--no-playlist".to_string(),
         "--continue".to_string(),
+        "--concurrent-fragments".to_string(),
+        "8".to_string(),
         "--progress-template".to_string(),
         "download:KESTREL_PROGRESS|%(progress._percent_str)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s".to_string(),
         "-o".to_string(),
@@ -542,5 +562,22 @@ mod tests {
             .map(|(p, _)| p),
             Some("merging".to_string())
         );
+    }
+
+    #[test]
+    fn rewrites_manifest_filename_extensions_and_enables_concurrent_fragments() {
+        let args = build_ytdlp_args(
+            "https://cdn.example.com/live/master.m3u8",
+            Path::new("/downloads"),
+            Some("Lesson 01.m3u8"),
+            None,
+            None,
+            Some("https://lms.example.com/course"),
+            None,
+            None,
+        );
+        assert!(args.contains(&"--concurrent-fragments".to_string()));
+        assert!(args.contains(&"8".to_string()));
+        assert!(args.iter().any(|a| a.ends_with("Lesson 01.%(ext)s")));
     }
 }

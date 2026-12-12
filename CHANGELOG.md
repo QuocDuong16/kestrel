@@ -4,6 +4,20 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.8] - 2026-12-12
+
+### Added
+- **Refresh Expired Download URL (IDM-Style Seamless Resume)**:
+  - Added `refresh_download_url`, `arm_download_url_refresh`, and `cancel_download_url_refresh` in the Rust download engine (`src-tauri/src/download/`). When a signed URL (Google Drive, OneDrive, Fshare, CDN links) expires mid-transfer (`403`/`410`), Kestrel preserves the existing partial file and `.aria2` control map on disk (`--continue=true`, `--auto-file-renaming=false`) and resumes right where it left off with a fresh URL and cookies.
+  - Added the **Refresh Expired URL** modal in Dashboard Downloads (accessible directly on failed transfers or from any incomplete item's right-click menu), supporting both pasting a new link directly and clicking **Listen from Chrome** so re-clicking Download on the source page automatically captures the fresh URL & cookies via Chrome Extension.
+- **HLS (`.m3u8`) / DASH (`.mpd`) & Progressive Video Sniffer in Chrome Extension**:
+  - Upgraded Kestrel Download Bridge (`extension/`) to passively detect HLS (`.m3u8`), DASH (`.mpd`), and progressive video streams (`>= 512 KB`, filtering out `.ts`/`.m4s` chunks and YouTube `googlevideo` splits) on any non-DRM webpage using the existing `webRequest` listener (zero extra Chrome permissions).
+  - Displays a live detected-video count badge on the Chrome toolbar icon and a **Detected Videos** section inside the Extension popup with format pills (`HLS`, `DASH`, `MP4`), quality/size tags, and one-click download handoff (passing `Referer` and `Cookies` to Dynamic Island).
+  - Updated Rust download routing (`routing.rs` & `ytdlp.rs`) to automatically route `.m3u8` / `.mpd` manifests to `yt-dlp` + `FFmpeg` with `--concurrent-fragments 8` for fast parallel segment downloading and automatic `.mp4` output naming.
+- **Gigabit `aria2c` Tuning & Live Max Parallel Connections Setting**:
+  - Enabled `--disk-cache=64M` and increased `--min-split-size` (`-k`) from `1M` to `4M` to eliminate NTFS/Defender write stalls and reduce tiny HTTP Range churn on multi-GB downloads over Gigabit fiber.
+  - Added a persistent **Max parallel connections (`4` / `8` / `16`)** selector under **Settings → Downloads & Media** that pushes updates live to the running `aria2c` RPC daemon (`aria2.changeGlobalOption`) without restarting Kestrel.
+
 ## [0.3.7] - 2026-12-12
 
 ### Fixed

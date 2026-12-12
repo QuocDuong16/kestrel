@@ -600,4 +600,116 @@ describe("Dashboard", () => {
       );
     });
   });
+
+  it("updates max parallel download connections from Settings", async () => {
+    const connSpy = vi
+      .spyOn(tauriBridge, "setDownloadConnections")
+      .mockResolvedValue({
+        autoHideWhenIdle: false,
+        defaultDownloadDir: null,
+        globalShortcut: "Alt+K",
+        theme: "light",
+        smartBoostEnabled: false,
+        smartBoostThresholdPercent: 85,
+        downloadConnections: 8,
+      });
+
+    render(<Dashboard initialTab="settings" />);
+
+    const group = await screen.findByRole("group", {
+      name: "Max parallel connections",
+    });
+    expect(within(group).getByRole("button", { name: "16" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(within(group).getByRole("button", { name: "8" }));
+
+    await waitFor(() => {
+      expect(connSpy).toHaveBeenCalledWith(8);
+      expect(within(group).getByRole("button", { name: "8" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+  });
+
+  it("opens Refresh Expired URL modal for failed downloads and submits fresh link or arms Chrome capture", async () => {
+    const refreshSpy = vi
+      .spyOn(tauriBridge, "refreshDownloadUrl")
+      .mockResolvedValue(null);
+    const armSpy = vi
+      .spyOn(tauriBridge, "armDownloadUrlRefresh")
+      .mockResolvedValue({
+        id: "gid-expired",
+        filename: "dataset-5gb.tar.gz",
+        oldUrl: "https://drive.example.com/old?expires=1",
+        saveDir: "/downloads",
+        armedAtMs: Date.now(),
+      });
+
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [
+        {
+          id: "gid-expired",
+          gid: "gid-expired",
+          engine: "aria2",
+          url: "https://drive.example.com/old?expires=1",
+          filename: "dataset-5gb.tar.gz",
+          saveDir: "/downloads",
+          filePath: "/downloads/dataset-5gb.tar.gz",
+          totalBytes: 5 * 1024 * 1024 * 1024,
+          completedBytes: 4 * 1024 * 1024 * 1024,
+          speedBytesPerSec: 0,
+          progress: 80,
+          etaSeconds: null,
+          connections: 0,
+          status: "error",
+          errorMessage: "HTTP 403 Forbidden",
+          createdAtMs: 1,
+        },
+      ],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const refreshBtn = await screen.findByRole("button", {
+      name: "Refresh expired URL for dataset-5gb.tar.gz",
+    });
+    fireEvent.click(refreshBtn);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Refresh Expired Download URL",
+    });
+    expect(within(dialog).getByText(/80\.0%/)).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Listen from Chrome" }),
+    );
+    await waitFor(() => {
+      expect(armSpy).toHaveBeenCalledWith("gid-expired");
+    });
+
+    const input = within(dialog).getByLabelText("New download link");
+    fireEvent.change(input, {
+      target: { value: "https://drive.example.com/fresh?token=ok" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Refresh & Resume" }),
+    );
+
+    await waitFor(() => {
+      expect(refreshSpy).toHaveBeenCalledWith({
+        id: "gid-expired",
+        newUrl: "https://drive.example.com/fresh?token=ok",
+      });
+    });
+  });
 });

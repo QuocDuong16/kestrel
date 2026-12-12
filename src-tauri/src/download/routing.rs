@@ -53,9 +53,23 @@ pub fn validate_download_url(raw: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-/// Returns true when the URL points to a video streaming platform that should fall back
-/// to the `yt-dlp` sidecar instead of direct multi-segment HTTP download via `aria2c`.
+/// Returns true when the URL points directly to an HLS (`.m3u8`) or DASH (`.mpd`)
+/// adaptive streaming manifest that must be downloaded & muxed via `yt-dlp` + FFmpeg.
+pub fn is_streaming_manifest_url(url: &Url) -> bool {
+    let path_lower = url.path().to_ascii_lowercase();
+    path_lower.ends_with(".m3u8")
+        || path_lower.ends_with(".m3u")
+        || path_lower.ends_with(".mpd")
+        || path_lower.ends_with(".ism/manifest")
+}
+
+/// Returns true when the URL points to a video streaming platform or adaptive stream manifest
+/// that should fall back to the `yt-dlp` sidecar instead of direct HTTP download via `aria2c`.
 pub fn is_video_platform_url(url: &Url) -> bool {
+    if is_streaming_manifest_url(url) {
+        return true;
+    }
+
     let Some(host) = url.host_str() else {
         return false;
     };
@@ -201,6 +215,15 @@ mod tests {
         let direct_mp4 = validate_download_url("https://cdn.youtube.com/assets/sample.mp4")
             .unwrap_or_else(|_| unreachable!());
         assert!(!is_video_platform_url(&direct_mp4));
+
+        let hls_manifest =
+            validate_download_url("https://cdn.example.com/hls/master.m3u8?token=abc")
+                .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&hls_manifest));
+
+        let dash_manifest = validate_download_url("https://stream.example.com/video/manifest.mpd")
+            .unwrap_or_else(|_| unreachable!());
+        assert!(is_video_platform_url(&dash_manifest));
     }
 
     #[test]

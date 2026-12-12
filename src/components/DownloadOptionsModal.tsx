@@ -29,6 +29,7 @@ interface DownloadOptionsModalProps {
   prefill: DownloadPrefill;
   bridge: BridgeInfo | null;
   ffmpeg: FfmpegStatus | null;
+  maxConnections?: number;
   onClose: () => void;
   onPickFolder: () => Promise<void>;
   onConfirm: (input: AddDownloadInput) => Promise<void>;
@@ -75,6 +76,7 @@ export function DownloadOptionsModal({
   prefill,
   bridge,
   ffmpeg,
+  maxConnections = 16,
   onClose,
   onPickFolder,
   onConfirm,
@@ -291,8 +293,8 @@ export function DownloadOptionsModal({
               >
                 <div className="flex items-center gap-2 text-ink">
                   <Lightning className="h-3.5 w-3.5 shrink-0 text-sky-text" />
-                  <span className="font-medium">
-                    aria2c · Up to 16 parallel streams
+                  <span className="font-medium tabular-nums">
+                    aria2c · Up to {maxConnections} parallel streams
                   </span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">

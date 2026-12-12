@@ -165,6 +165,22 @@ async fn intercept_download_handler(
             .into_response();
     }
 
+    if let Some(refresh_result) = manager.try_consume_url_refresh(&payload).await {
+        return match refresh_result {
+            Ok(item) => (
+                StatusCode::OK,
+                Json(json!({
+                    "refreshed": true,
+                    "id": item.id,
+                    "filename": item.filename,
+                    "url": item.url,
+                })),
+            )
+                .into_response(),
+            Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
+        };
+    }
+
     match manager.stage_intercept(payload) {
         Ok(intercept) => (StatusCode::ACCEPTED, Json(intercept)).into_response(),
         Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),

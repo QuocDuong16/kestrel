@@ -8,6 +8,16 @@ use tracing::warn;
 pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
 pub const DEFAULT_THEME: &str = "light";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
+pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
+
+pub fn normalize_download_connections(raw: u32) -> u32 {
+    match raw {
+        4 | 8 | 16 => raw,
+        0..=6 => 4,
+        7..=12 => 8,
+        _ => 16,
+    }
+}
 
 pub fn normalize_theme(raw: &str) -> &'static str {
     if raw.eq_ignore_ascii_case("dark") {
@@ -44,6 +54,8 @@ pub struct AppSettings {
     pub smart_boost_enabled: bool,
     #[serde(default = "default_smart_boost_threshold")]
     pub smart_boost_threshold_percent: u8,
+    #[serde(default = "default_download_connections")]
+    pub download_connections: u32,
 }
 
 fn default_shortcut() -> String {
@@ -58,6 +70,10 @@ fn default_smart_boost_threshold() -> u8 {
     DEFAULT_SMART_BOOST_THRESHOLD
 }
 
+fn default_download_connections() -> u32 {
+    DEFAULT_DOWNLOAD_CONNECTIONS
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -69,6 +85,7 @@ impl Default for AppSettings {
             theme: default_theme(),
             smart_boost_enabled: false,
             smart_boost_threshold_percent: DEFAULT_SMART_BOOST_THRESHOLD,
+            download_connections: DEFAULT_DOWNLOAD_CONNECTIONS,
         }
     }
 }
@@ -154,7 +171,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AppSettings, DEFAULT_GLOBAL_SHORTCUT, DEFAULT_THEME, SettingsStore, normalize_theme,
+        AppSettings, DEFAULT_DOWNLOAD_CONNECTIONS, DEFAULT_GLOBAL_SHORTCUT, DEFAULT_THEME,
+        SettingsStore, normalize_download_connections, normalize_theme,
     };
 
     #[test]
@@ -169,6 +187,10 @@ mod tests {
         assert!(!store.get().auto_hide_when_idle);
         assert!(!store.get().smart_boost_enabled);
         assert_eq!(store.get().smart_boost_threshold_percent, 85);
+        assert_eq!(
+            store.get().download_connections,
+            DEFAULT_DOWNLOAD_CONNECTIONS
+        );
 
         let updated = store
             .update(|s| {
@@ -177,13 +199,18 @@ mod tests {
                 s.theme = normalize_theme("DARK").to_string();
                 s.smart_boost_enabled = true;
                 s.smart_boost_threshold_percent = 80;
+                s.download_connections = normalize_download_connections(8);
             })
             .unwrap_or_else(|_| unreachable!());
         assert!(updated.auto_hide_when_idle);
         assert!(updated.smart_boost_enabled);
         assert_eq!(updated.smart_boost_threshold_percent, 80);
+        assert_eq!(updated.download_connections, 8);
         assert_eq!(updated.theme, "dark");
         assert_eq!(normalize_theme("anything-else"), "light");
+        assert_eq!(normalize_download_connections(2), 4);
+        assert_eq!(normalize_download_connections(8), 8);
+        assert_eq!(normalize_download_connections(32), 16);
 
         let reloaded = SettingsStore::load_at(file);
         assert_eq!(reloaded.get(), updated);

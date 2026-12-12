@@ -68,6 +68,40 @@
         </div>
       </header>
 
+      <section
+        id="streams-panel"
+        class="panel panel-padded"
+        aria-label="Detected video streams on this tab"
+        hidden
+      >
+        <div class="section-header">
+          <div class="streams-title-wrap">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 256 256"
+              fill="currentColor"
+              class="streams-icon"
+              aria-hidden="true"
+            >
+              <path
+                d="M216,48H40a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H216a8,8,0,0,0,8-8V56A8,8,0,0,0,216,48ZM112,160V96l48,32Z"
+                opacity="0.2"
+              />
+              <path
+                d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,160H40V56H216V200ZM116.44,89.34A8,8,0,0,0,104,96v64a8,8,0,0,0,12.44,6.66l48-32a8,8,0,0,0,0-13.32ZM120,145.05V111l25.58,17Z"
+              />
+            </svg>
+            <span class="label-title">Detected Videos</span>
+            <span id="streams-count" class="streams-count">0</span>
+          </div>
+          <button id="clear-streams-btn" type="button" class="link-btn">
+            Clear
+          </button>
+        </div>
+        <div id="streams-list" class="streams-list"></div>
+      </section>
+
       <section class="panel" aria-label="Interception rules">
         <label class="row row-clickable" for="enabled-toggle">
           <div class="row-copy">

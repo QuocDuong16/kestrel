@@ -11,13 +11,16 @@ use crate::clipboard::{ClipboardEntry, ClipboardEntryKind, ClipboardStore};
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadManager, DownloadPrefill,
     DownloadTransferDetails, DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest,
-    PendingIntercept, current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
+    PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest, current_ffmpeg_status,
+    install_ffmpeg_on_demand, ytdlp,
 };
 use crate::media::{
     MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
     query_media_session,
 };
-use crate::settings::{AppSettings, SettingsStore, normalize_theme};
+use crate::settings::{
+    AppSettings, SettingsStore, normalize_download_connections, normalize_theme,
+};
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
 use crate::telemetry::SystemGlance;
@@ -316,6 +319,32 @@ pub async fn cancel_download(
     id: String,
 ) -> Result<(), String> {
     manager.cancel_download(&id).await
+}
+
+#[tauri::command]
+pub async fn refresh_download_url(
+    manager: State<'_, DownloadManager>,
+    request: RefreshDownloadUrlRequest,
+) -> Result<DownloadItem, String> {
+    manager.refresh_download_url(request).await
+}
+
+#[tauri::command]
+pub fn arm_download_url_refresh(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<PendingUrlRefresh, String> {
+    manager.arm_url_refresh(&id)
+}
+
+#[tauri::command]
+pub fn cancel_download_url_refresh(manager: State<'_, DownloadManager>) {
+    manager.cancel_url_refresh();
+}
+
+#[tauri::command]
+pub fn get_pending_url_refresh(manager: State<'_, DownloadManager>) -> Option<PendingUrlRefresh> {
+    manager.pending_url_refresh()
 }
 
 #[tauri::command]
@@ -890,6 +919,20 @@ pub fn set_smart_boost_settings(
         s.smart_boost_enabled = enabled;
         s.smart_boost_threshold_percent = clamped;
     })
+}
+
+#[tauri::command]
+pub async fn set_download_connections(
+    settings: State<'_, SettingsStore>,
+    manager: State<'_, DownloadManager>,
+    connections: u32,
+) -> Result<AppSettings, String> {
+    let normalized = normalize_download_connections(connections);
+    let updated = settings.update(|s| {
+        s.download_connections = normalized;
+    })?;
+    let _ = manager.set_max_connections(normalized).await?;
+    Ok(updated)
 }
 
 #[cfg(test)]

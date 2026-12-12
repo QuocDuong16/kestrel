@@ -5,8 +5,11 @@ import {
   CONTEXT_MENU_ITEM_ID,
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
+  buildSniffedStreamFilename,
   evaluateDownloadIntercept,
+  extractDetectedStream,
   extractWebRequestCandidate,
+  mergeTabStreams,
   parseContentDisposition,
   resolveBlobUpstreamCandidate,
   resolveContextMenuTarget,
@@ -219,5 +222,95 @@ describe("extension intercept-rules", () => {
     );
     assert.equal(strictDecision.intercept, true);
     assert.equal(strictDecision.reason, "all-downloads");
+  });
+
+  it("detects HLS .m3u8, DASH .mpd, and progressive MP4 streams while ignoring segments and googlevideo", () => {
+    const now = 1_700_000_000_000;
+    const hlsMaster = extractDetectedStream(
+      {
+        tabId: 12,
+        statusCode: 200,
+        url: "https://cdn.course.vn/videos/lesson-1/master.m3u8?token=xyz",
+        responseHeaders: [
+          { name: "Content-Type", value: "application/vnd.apple.mpegurl" },
+        ],
+      },
+      now,
+    );
+    assert.ok(hlsMaster);
+    assert.equal(hlsMaster.kind, "hls");
+    assert.equal(hlsMaster.formatLabel, "HLS");
+    assert.equal(hlsMaster.qualityHint, "Master");
+
+    const dash = extractDetectedStream(
+      {
+        tabId: 12,
+        statusCode: 200,
+        url: "https://stream.example.com/1080p/manifest.mpd",
+        responseHeaders: [
+          { name: "Content-Type", value: "application/dash+xml" },
+        ],
+      },
+      now + 500,
+    );
+    assert.ok(dash);
+    assert.equal(dash.kind, "dash");
+    assert.equal(dash.qualityHint, "1080p");
+
+    const rangeMp4 = extractDetectedStream(
+      {
+        tabId: 12,
+        statusCode: 206,
+        url: "https://cdn.example.com/media/clip-720p.mp4",
+        responseHeaders: [
+          { name: "Content-Type", value: "video/mp4" },
+          { name: "Content-Range", value: "bytes 0-1048575/52428800" },
+        ],
+      },
+      now + 1000,
+    );
+    assert.ok(rangeMp4);
+    assert.equal(rangeMp4.kind, "video");
+    assert.equal(rangeMp4.contentLength, 52_428_800);
+
+    // Must ignore .ts segments, YouTube googlevideo chunks, and tiny < 512 KB hover previews.
+    assert.equal(
+      extractDetectedStream({
+        tabId: 12,
+        statusCode: 200,
+        url: "https://cdn.course.vn/videos/lesson-1/seg-001.ts",
+        responseHeaders: [{ name: "Content-Type", value: "video/mp2t" }],
+      }),
+      null,
+    );
+    assert.equal(
+      extractDetectedStream({
+        tabId: 12,
+        statusCode: 200,
+        url: "https://rr3---sn-a5mekn.googlevideo.com/videoplayback?id=1",
+        responseHeaders: [{ name: "Content-Type", value: "video/mp4" }],
+      }),
+      null,
+    );
+    assert.equal(
+      extractDetectedStream({
+        tabId: 12,
+        statusCode: 200,
+        url: "https://cdn.example.com/hover-thumb.mp4",
+        responseHeaders: [
+          { name: "Content-Type", value: "video/mp4" },
+          { name: "Content-Length", value: "120000" },
+        ],
+      }),
+      null,
+    );
+
+    const merged = mergeTabStreams([rangeMp4, dash], hlsMaster, 10, now + 1500);
+    assert.equal(merged[0].url, hlsMaster.url);
+    assert.equal(merged[1].url, dash.url);
+    assert.equal(
+      buildSniffedStreamFilename(hlsMaster, "Lesson 1: Rust Async"),
+      "Lesson 1 Rust Async.mp4",
+    );
   });
 });

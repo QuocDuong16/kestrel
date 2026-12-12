@@ -101,6 +101,32 @@ pub struct AddDownloadRequest {
     pub quality_preset: Option<String>,
 }
 
+/// Request to replace an expired/broken download URL while resuming the existing partial file on disk.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshDownloadUrlRequest {
+    pub id: String,
+    pub new_url: String,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub referer: Option<String>,
+}
+
+/// Armed state when Kestrel is waiting for Chrome Extension to capture a fresh replacement URL
+/// for a paused/errored download instead of starting a new queue item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUrlRefresh {
+    pub id: String,
+    pub filename: String,
+    pub old_url: String,
+    pub save_dir: String,
+    pub armed_at_ms: u64,
+}
+
 /// Active browser media tab reported by the Kestrel Chrome Extension over `127.0.0.1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

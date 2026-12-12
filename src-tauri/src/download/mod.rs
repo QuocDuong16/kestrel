@@ -12,4 +12,5 @@ pub use manager::{DOWNLOADS_PROGRESS_EVENT, DownloadManager};
 pub use types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadPrefill,
     DownloadTransferDetails, DownloadsSnapshot, InterceptDownloadRequest, PendingIntercept,
+    PendingUrlRefresh, RefreshDownloadUrlRequest,
 };

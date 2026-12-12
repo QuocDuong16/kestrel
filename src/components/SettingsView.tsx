@@ -25,6 +25,7 @@ interface SettingsViewProps {
     enabled: boolean,
     thresholdPercent: number,
   ) => Promise<void>;
+  onUpdateDownloadConnections: (connections: number) => Promise<void>;
   onPickDownloadFolder: () => Promise<void>;
   onInstallFfmpeg: () => Promise<void>;
   onCheckForUpdates: () => Promise<void>;
@@ -74,12 +75,14 @@ export function SettingsView({
   onToggleAutostart,
   onToggleAutoHide,
   onUpdateSmartBoost,
+  onUpdateDownloadConnections,
   onPickDownloadFolder,
   onInstallFfmpeg,
   onCheckForUpdates,
 }: SettingsViewProps) {
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
+  const downloadConnections = appSettings?.downloadConnections ?? 16;
   return (
     <section
       aria-labelledby="settings-heading"
@@ -260,6 +263,39 @@ export function SettingsView({
             <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
             <span>Change Folder</span>
           </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-ink">
+              Max parallel connections
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              16 maximizes throttled servers · 8 can run steadier on Gigabit
+              fiber · 64 MB disk cache &amp; 4 MB split active.
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label="Max parallel connections"
+            className="flex items-center gap-1.5"
+          >
+            {[4, 8, 16].map((count) => (
+              <button
+                key={count}
+                type="button"
+                aria-pressed={downloadConnections === count}
+                onClick={() => void onUpdateDownloadConnections(count)}
+                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
+                  downloadConnections === count
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {count}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">

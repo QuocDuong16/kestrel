@@ -610,3 +610,221 @@ export function resolveContextMenuTarget(info, tab) {
     error: "No downloadable HTTP(S) link, image, or media URL found here.",
   };
 }
+
+export const STREAM_TTL_MS = 30 * 60 * 1000;
+export const MIN_PROGRESSIVE_VIDEO_BYTES = 512 * 1024;
+
+const HLS_MIME_TYPES = new Set([
+  "application/vnd.apple.mpegurl",
+  "application/x-mpegurl",
+  "audio/mpegurl",
+  "audio/x-mpegurl",
+  "vnd.apple.mpegurl",
+]);
+
+const DASH_MIME_TYPES = new Set(["application/dash+xml"]);
+
+const IGNORED_STREAM_SEGMENT_EXTENSIONS = new Set([
+  ".ts",
+  ".m4s",
+  ".cmfv",
+  ".cmfa",
+  ".vtt",
+  ".srt",
+  ".key",
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".gif",
+]);
+
+const IGNORED_STREAM_MIME_TYPES = new Set([
+  "video/mp2t",
+  "video/iso.segment",
+  "audio/iso.segment",
+]);
+
+const DIRECT_VIDEO_STREAM_EXTENSIONS = new Set([
+  ".mp4",
+  ".webm",
+  ".mkv",
+  ".m4v",
+  ".mov",
+]);
+
+function parseContentRangeTotal(headerValue) {
+  if (!headerValue || typeof headerValue !== "string") return -1;
+  const match = headerValue.match(/\/(\d+)\s*$/);
+  if (!match?.[1]) return -1;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : -1;
+}
+
+function detectQualityHint(rawUrl) {
+  const lower = String(rawUrl || "").toLowerCase();
+  if (/(?:^|[^0-9])(2160p|4k)(?:[^0-9a-z]|$)/i.test(lower)) return "4K";
+  if (/(?:^|[^0-9])1440p(?:[^0-9a-z]|$)/i.test(lower)) return "1440p";
+  if (/(?:^|[^0-9])1080p(?:[^0-9a-z]|$)/i.test(lower)) return "1080p";
+  if (/(?:^|[^0-9])720p(?:[^0-9a-z]|$)/i.test(lower)) return "720p";
+  if (/(?:^|[^0-9])480p(?:[^0-9a-z]|$)/i.test(lower)) return "480p";
+  if (/(?:^|[^0-9])360p(?:[^0-9a-z]|$)/i.test(lower)) return "360p";
+  if (/(?:^|[/_-])(master|manifest|playlist)(?:[._/-]|$)/i.test(lower)) return "Master";
+  return "";
+}
+
+/**
+ * Passively detects HLS (`.m3u8`), DASH (`.mpd`), and progressive video streams (`.mp4`/`.webm`)
+ * from `chrome.webRequest.onHeadersReceived` so Kestrel can download embedded videos on any
+ * non-DRM website via `yt-dlp` + FFmpeg.
+ */
+export function extractDetectedStream(details, now = Date.now()) {
+  const url = typeof details?.url === "string" ? details.url : "";
+  const tabId = typeof details?.tabId === "number" ? details.tabId : -1;
+  if (tabId < 0 || !isHttpUrl(url) || isLoopbackUrl(url)) {
+    return null;
+  }
+  if (typeof details?.statusCode === "number" && (details.statusCode < 200 || details.statusCode >= 300)) {
+    return null;
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    return null;
+  }
+
+  const host = parsedUrl.hostname.toLowerCase();
+  const pathLower = parsedUrl.pathname.toLowerCase();
+
+  // Skip YouTube/GoogleVideo split adaptive chunks (yt-dlp handles the YouTube tab URL directly).
+  if (host.endsWith("googlevideo.com") || pathLower.includes("/videoplayback")) {
+    return null;
+  }
+
+  const headers = Array.isArray(details?.responseHeaders) ? details.responseHeaders : [];
+  let contentType = "";
+  let contentLengthRaw = "";
+  let contentRange = "";
+  for (const header of headers) {
+    const name = typeof header?.name === "string" ? header.name.toLowerCase() : "";
+    const value = typeof header?.value === "string" ? header.value : "";
+    if (name === "content-type") {
+      contentType = value;
+    } else if (name === "content-length") {
+      contentLengthRaw = value;
+    } else if (name === "content-range") {
+      contentRange = value;
+    }
+  }
+
+  const mime = normalizeMime(contentType);
+  const ext = extractExtension(pathLower);
+  if (IGNORED_STREAM_SEGMENT_EXTENSIONS.has(ext) || IGNORED_STREAM_MIME_TYPES.has(mime)) {
+    return null;
+  }
+
+  const rangeTotal = parseContentRangeTotal(contentRange);
+  const lenNum = Number.parseInt(contentLengthRaw, 10);
+  const contentLength =
+    rangeTotal > 0 ? rangeTotal : Number.isFinite(lenNum) && lenNum > 0 ? lenNum : -1;
+
+  const isHls = ext === ".m3u8" || ext === ".m3u" || HLS_MIME_TYPES.has(mime);
+  const isDash = ext === ".mpd" || pathLower.endsWith(".ism/manifest") || DASH_MIME_TYPES.has(mime);
+  const isProgressiveVideo =
+    !isHls &&
+    !isDash &&
+    (DIRECT_VIDEO_STREAM_EXTENSIONS.has(ext) || (mime.startsWith("video/") && !IGNORED_STREAM_MIME_TYPES.has(mime)));
+
+  if (!isHls && !isDash && !isProgressiveVideo) {
+    return null;
+  }
+
+  if (isProgressiveVideo && contentLength > 0 && contentLength < MIN_PROGRESSIVE_VIDEO_BYTES) {
+    return null;
+  }
+
+  let filename = "";
+  try {
+    filename = extractBaseFilename(decodeURIComponent(parsedUrl.pathname)) || "";
+  } catch {
+    filename = extractBaseFilename(parsedUrl.pathname) || "";
+  }
+
+  const qualityHint = detectQualityHint(url);
+  const kind = isHls ? "hls" : isDash ? "dash" : "video";
+  const formatLabel = isHls
+    ? "HLS"
+    : isDash
+      ? "DASH"
+      : ext
+        ? ext.slice(1).toUpperCase()
+        : "VIDEO";
+  const priority =
+    isHls && qualityHint === "Master"
+      ? 4
+      : isDash
+        ? 3
+        : isHls
+          ? 2
+          : 1;
+
+  return {
+    url,
+    tabId,
+    kind,
+    formatLabel,
+    qualityHint,
+    host,
+    filename: filename || `${host}-${kind}`,
+    contentLength,
+    priority,
+    recordedAt: now,
+  };
+}
+
+export function mergeTabStreams(existingList, incoming, maxItems = 10, now = Date.now()) {
+  const base = Array.isArray(existingList) ? existingList : [];
+  const filtered = base.filter(
+    (item) =>
+      item &&
+      item.url !== incoming.url &&
+      now - (item.recordedAt || 0) <= STREAM_TTL_MS,
+  );
+  filtered.push(incoming);
+  filtered.sort((a, b) => {
+    if ((b.priority || 0) !== (a.priority || 0)) {
+      return (b.priority || 0) - (a.priority || 0);
+    }
+    return (b.recordedAt || 0) - (a.recordedAt || 0);
+  });
+  return filtered.slice(0, maxItems);
+}
+
+export function buildSniffedStreamFilename(stream, tabTitle) {
+  const cleanTitle = String(tabTitle || "")
+    .replace(/[<>:"/\\|?*\u0000-\u001F]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 96);
+
+  if (stream?.kind === "hls" || stream?.kind === "dash") {
+    if (cleanTitle) {
+      return `${cleanTitle}.mp4`;
+    }
+    const stem = String(stream?.filename || "stream").replace(/\.(m3u8|m3u|mpd)$/i, "").trim();
+    return `${stem || "stream"}.mp4`;
+  }
+
+  const ext = extractExtension(stream?.filename) || ".mp4";
+  const rawName = extractBaseFilename(stream?.filename) || "";
+  const isGeneric = /^(video|media|stream|index|play|chunk|\d+)(\.[a-z0-9]+)?$/i.test(rawName);
+  if (rawName && !isGeneric) {
+    return rawName;
+  }
+  if (cleanTitle) {
+    return `${cleanTitle}${ext}`;
+  }
+  return rawName || `video${ext}`;
+}

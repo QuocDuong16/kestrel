@@ -33,6 +33,7 @@ export interface AppSettings {
   theme: KestrelTheme;
   smartBoostEnabled: boolean;
   smartBoostThresholdPercent: number;
+  downloadConnections?: number;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -526,6 +527,7 @@ export async function getAppSettings(): Promise<AppSettings> {
       theme: "light",
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
     };
   }
   return invoke<AppSettings>("get_app_settings");
@@ -542,6 +544,7 @@ export async function setAutoHideWhenIdle(
       theme: "light",
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
     };
   }
   return invoke<AppSettings>("set_auto_hide_when_idle", { enabled });
@@ -556,6 +559,7 @@ export async function setAppTheme(theme: KestrelTheme): Promise<AppSettings> {
       theme,
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
     };
   }
   return invoke<AppSettings>("set_app_theme", { theme });
@@ -573,12 +577,31 @@ export async function setSmartBoostSettings(
       theme: "light",
       smartBoostEnabled: enabled,
       smartBoostThresholdPercent: Math.max(70, Math.min(95, thresholdPercent)),
+      downloadConnections: 16,
     };
   }
   return invoke<AppSettings>("set_smart_boost_settings", {
     enabled,
     thresholdPercent,
   });
+}
+
+export async function setDownloadConnections(
+  connections: number,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    const normalized = connections <= 6 ? 4 : connections <= 12 ? 8 : 16;
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: normalized,
+    };
+  }
+  return invoke<AppSettings>("set_download_connections", { connections });
 }
 
 export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
@@ -909,11 +932,79 @@ export async function resumeDownload(id: string): Promise<void> {
   await invoke("resume_download", { id });
 }
 
+export interface PendingUrlRefresh {
+  id: string;
+  filename: string;
+  oldUrl: string;
+  saveDir: string;
+  armedAtMs: number;
+}
+
+export interface RefreshDownloadUrlInput {
+  id: string;
+  newUrl: string;
+  cookies?: string;
+  userAgent?: string;
+  referer?: string;
+}
+
+export interface DownloadUrlRefreshedEvent {
+  oldId: string;
+  newId: string;
+  filename: string;
+  url: string;
+}
+
 export async function cancelDownload(id: string): Promise<void> {
   if (!isTauriRuntime()) {
     return;
   }
   await invoke("cancel_download", { id });
+}
+
+export async function refreshDownloadUrl(
+  input: RefreshDownloadUrlInput,
+): Promise<DownloadItem | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<DownloadItem>("refresh_download_url", { request: input });
+}
+
+export async function armDownloadUrlRefresh(
+  id: string,
+): Promise<PendingUrlRefresh> {
+  if (!isTauriRuntime()) {
+    return {
+      id,
+      filename: "download",
+      oldUrl: "",
+      saveDir: "~/Downloads",
+      armedAtMs: Date.now(),
+    };
+  }
+  return invoke<PendingUrlRefresh>("arm_download_url_refresh", { id });
+}
+
+export async function cancelDownloadUrlRefresh(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("cancel_download_url_refresh");
+}
+
+export async function onDownloadUrlRefreshed(
+  handler: (event: DownloadUrlRefreshedEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DownloadUrlRefreshedEvent>(
+    "downloads:url-refreshed",
+    (event) => {
+      handler(event.payload);
+    },
+  );
 }
 
 export async function openDownloadFolder(id?: string): Promise<void> {

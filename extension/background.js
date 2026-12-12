@@ -3,11 +3,15 @@ import {
   CONTEXT_MENU_ITEM_ID,
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
+  STREAM_TTL_MS,
+  buildSniffedStreamFilename,
   evaluateDownloadIntercept,
   extractBaseFilename,
+  extractDetectedStream,
   extractOrigin,
   extractWebRequestCandidate,
   isHttpUrl,
+  mergeTabStreams,
   resolveBlobUpstreamCandidate,
   resolveContextMenuTarget,
 } from "./intercept-rules.js";
@@ -16,11 +20,14 @@ const HANDOFF_TIMEOUT_MS = 3500;
 const HEALTH_TIMEOUT_MS = 900;
 const MAX_CANDIDATES = 60;
 const SESSION_CANDIDATES_KEY = "kestrelRecentDownloadCandidates";
+const SESSION_STREAMS_KEY = "kestrelDetectedStreamsByTab";
 const HEALTH_ALARM_NAME = "kestrel-health-badge";
 
 let cachedSettings = null;
 let recentCandidates = [];
 let sessionCandidatesLoaded = false;
+let tabStreams = new Map();
+let sessionStreamsLoaded = false;
 let badgeFlashTimer = null;
 
 async function hydrateSettings() {
@@ -98,6 +105,80 @@ function recordCandidate(candidate) {
       .set({ [SESSION_CANDIDATES_KEY]: recentCandidates })
       .catch(() => {});
   }
+}
+
+async function loadTabStreamsMap() {
+  const now = Date.now();
+  if (!sessionStreamsLoaded && chrome.storage?.session) {
+    sessionStreamsLoaded = true;
+    try {
+      const stored = await chrome.storage.session.get(SESSION_STREAMS_KEY);
+      const rawObj = stored?.[SESSION_STREAMS_KEY];
+      if (rawObj && typeof rawObj === "object") {
+        for (const [key, list] of Object.entries(rawObj)) {
+          const id = Number.parseInt(key, 10);
+          if (!Number.isFinite(id) || !Array.isArray(list)) continue;
+          const fresh = list.filter(
+            (s) => s && now - (s.recordedAt || 0) <= STREAM_TTL_MS,
+          );
+          if (fresh.length > 0 && !tabStreams.has(id)) {
+            tabStreams.set(id, fresh);
+          }
+        }
+      }
+    } catch {
+      // Ignore session storage errors on older Chromium builds.
+    }
+  }
+  return tabStreams;
+}
+
+function persistTabStreamsMap() {
+  if (!chrome.storage?.session) return;
+  const serialized = {};
+  for (const [tabId, list] of tabStreams.entries()) {
+    if (Array.isArray(list) && list.length > 0) {
+      serialized[String(tabId)] = list;
+    }
+  }
+  void chrome.storage.session
+    .set({ [SESSION_STREAMS_KEY]: serialized })
+    .catch(() => {});
+}
+
+function updateTabStreamBadge(tabId) {
+  if (!chrome.action || typeof tabId !== "number" || tabId < 0) return;
+  const list = tabStreams.get(tabId) || [];
+  try {
+    if (list.length > 0) {
+      void chrome.action.setBadgeText({ tabId, text: String(list.length) });
+      void chrome.action.setBadgeBackgroundColor({ tabId, color: "#2A5EA8" });
+      void chrome.action.setTitle({
+        tabId,
+        title: `Kestrel — ${list.length} downloadable video stream${list.length > 1 ? "s" : ""} detected on this tab`,
+      });
+    } else {
+      void chrome.action.setBadgeText({ tabId, text: "" });
+    }
+  } catch {
+    // Tab may have closed before badge update completed.
+  }
+}
+
+function recordDetectedStream(stream) {
+  const existing = tabStreams.get(stream.tabId) || [];
+  const merged = mergeTabStreams(existing, stream, 10);
+  tabStreams.set(stream.tabId, merged);
+  persistTabStreamsMap();
+  updateTabStreamBadge(stream.tabId);
+}
+
+function clearStreamsForTab(tabId) {
+  if (typeof tabId !== "number" || tabId < 0) return;
+  if (tabStreams.delete(tabId)) {
+    persistTabStreamsMap();
+  }
+  updateTabStreamBadge(tabId);
 }
 
 async function recordLastStatus(text) {
@@ -261,6 +342,10 @@ if (chrome.webRequest?.onHeadersReceived) {
     if (candidate) {
       recordCandidate(candidate);
     }
+    const stream = extractDetectedStream(details);
+    if (stream) {
+      recordDetectedStream(stream);
+    }
   };
   try {
     chrome.webRequest.onHeadersReceived.addListener(
@@ -406,11 +491,13 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       } else {
         finishSuggest();
       }
-      flashSuccessBadge(filename);
+      flashSuccessBadge(result.item?.filename || filename);
       await recordLastStatus(
-        decision.resolvedFromBlob
-          ? `Sent to Island (traced web app): ${filename || downloadUrl}`
-          : `Sent to Island: ${filename || downloadUrl}`,
+        result.item?.refreshed
+          ? `Refreshed expired link & resumed: ${result.item.filename || filename || downloadUrl}`
+          : decision.resolvedFromBlob
+            ? `Sent to Island (traced web app): ${filename || downloadUrl}`
+            : `Sent to Island: ${filename || downloadUrl}`,
       );
       return;
     }
@@ -438,6 +525,73 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     void hydrateSettings()
       .then(() => refreshConnectionBadge())
       .then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message?.type === "kestrel:get-tab-streams") {
+    void (async () => {
+      await loadTabStreamsMap();
+      const tabId = typeof message.tabId === "number" ? message.tabId : -1;
+      const streams = tabId >= 0 ? tabStreams.get(tabId) || [] : [];
+      sendResponse({ ok: true, streams });
+    })();
+    return true;
+  }
+
+  if (message?.type === "kestrel:clear-tab-streams") {
+    const tabId = typeof message.tabId === "number" ? message.tabId : -1;
+    clearStreamsForTab(tabId);
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message?.type === "kestrel:download-stream") {
+    void (async () => {
+      const settings = await getSettings();
+      if (!settings.token) {
+        sendResponse({ ok: false, error: "Connect Kestrel token first." });
+        return;
+      }
+      const stream = message.stream;
+      if (!stream || !isHttpUrl(stream.url)) {
+        sendResponse({ ok: false, error: "Invalid video stream URL." });
+        return;
+      }
+      const alive = await isKestrelRunning(settings.serverUrl);
+      if (!alive) {
+        sendResponse({ ok: false, error: "Kestrel desktop app is not running." });
+        return;
+      }
+      const cookies =
+        (await buildCookieHeader(stream.url)) ||
+        (isHttpUrl(message.pageUrl) ? await buildCookieHeader(message.pageUrl) : undefined);
+      const filename = buildSniffedStreamFilename(stream, message.tabTitle);
+      const res = await handoffToKestrel(
+        settings,
+        {
+          url: stream.url,
+          filename,
+          fileSizeBytes:
+            typeof stream.contentLength === "number" && stream.contentLength > 0
+              ? stream.contentLength
+              : undefined,
+          cookies,
+          referer: isHttpUrl(message.pageUrl) ? message.pageUrl : undefined,
+          userAgent: navigator.userAgent,
+          source: `Chrome ${stream.formatLabel || "Video"} Sniffer`,
+        },
+        "/api/v1/intercept",
+      );
+      if (res.ok) {
+        flashSuccessBadge(filename);
+        await recordLastStatus(
+          res.item?.refreshed
+            ? `Refreshed expired link & resumed: ${res.item.filename || filename}`
+            : `Sent ${stream.formatLabel || "video"} stream to Island: ${filename}`,
+        );
+      }
+      sendResponse(res);
+    })();
     return true;
   }
 
@@ -547,7 +701,10 @@ async function syncTabIfMedia(tab) {
   });
 }
 
-chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (typeof changeInfo.url === "string") {
+    clearStreamsForTab(tabId);
+  }
   if (
     changeInfo.audible !== undefined ||
     changeInfo.title !== undefined ||
@@ -566,6 +723,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  clearStreamsForTab(tabId);
   void reportMediaTabToKestrel({
     tabId,
     url: "",

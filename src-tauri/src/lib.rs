@@ -65,14 +65,16 @@ pub fn run() {
     let settings_store = SettingsStore::load_default();
     let initial_settings = settings_store.get();
 
-    let download_manager =
-        match DownloadManager::new(initial_settings.default_download_dir.as_deref()) {
-            Ok(manager) => manager,
-            Err(err) => {
-                error!(error = %err, "failed to initialize Kestrel download manager");
-                return;
-            }
-        };
+    let download_manager = match DownloadManager::new(
+        initial_settings.default_download_dir.as_deref(),
+        initial_settings.download_connections,
+    ) {
+        Ok(manager) => manager,
+        Err(err) => {
+            error!(error = %err, "failed to initialize Kestrel download manager");
+            return;
+        }
+    };
 
     let manager_for_setup = download_manager.clone();
     let clipboard_store = ClipboardStore::load_default();
@@ -140,6 +142,10 @@ pub fn run() {
             commands::pause_download,
             commands::resume_download,
             commands::cancel_download,
+            commands::refresh_download_url,
+            commands::arm_download_url_refresh,
+            commands::cancel_download_url_refresh,
+            commands::get_pending_url_refresh,
             commands::clear_completed_downloads,
             commands::open_download_folder,
             commands::open_downloaded_file,
@@ -200,6 +206,7 @@ pub fn run() {
             commands::reveal_cleaner_path,
             commands::pick_workspace_folder,
             commands::set_smart_boost_settings,
+            commands::set_download_connections,
         ])
         .setup(move |app| {
             let handle = app.handle();

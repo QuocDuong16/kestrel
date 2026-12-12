@@ -524,3 +524,138 @@ h1 {
 .feedback-err {
   color: var(--accent-sunset-text);
 }
+
+/* Detected HLS / DASH / MP4 video streams panel */
+.streams-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.streams-icon {
+  color: var(--accent-sky-text);
+  flex-shrink: 0;
+}
+
+.streams-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-sky) 22%, transparent);
+  color: var(--accent-sky-text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.streams-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.stream-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-recessed);
+}
+
+.stream-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.stream-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 2px;
+}
+
+.stream-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.stream-pill-hls {
+  background: color-mix(in srgb, var(--accent-sky) 24%, transparent);
+  color: var(--accent-sky-text);
+}
+
+.stream-pill-dash {
+  background: var(--accent-sunset-soft);
+  color: var(--accent-sunset-text);
+}
+
+.stream-pill-video {
+  background: var(--status-ready-soft);
+  color: var(--status-ready);
+}
+
+.stream-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.stream-size {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stream-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stream-host {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stream-dl-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: none;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.stream-dl-btn:hover {
+  background: var(--cta-hover);
+}
+
+.stream-dl-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

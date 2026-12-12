@@ -16,8 +16,143 @@ const pasteConnectBtn = document.getElementById("paste-connect-btn");
 const saveConnectBtn = document.getElementById("save-connect-btn");
 const sendTabBtn = document.getElementById("send-tab-btn");
 const feedback = document.getElementById("feedback");
+const streamsPanel = document.getElementById("streams-panel");
+const streamsCount = document.getElementById("streams-count");
+const streamsList = document.getElementById("streams-list");
+const clearStreamsBtn = document.getElementById("clear-streams-btn");
 
 let currentTheme = "light";
+let activeTabInfo = null;
+
+function formatStreamBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+function renderDetectedStreams(streams) {
+  const list = Array.isArray(streams) ? streams : [];
+  if (list.length === 0) {
+    streamsPanel.hidden = true;
+    streamsList.replaceChildren();
+    streamsCount.textContent = "0";
+    return;
+  }
+
+  streamsPanel.hidden = false;
+  streamsCount.textContent = String(list.length);
+  const frag = document.createDocumentFragment();
+
+  for (const stream of list) {
+    const item = document.createElement("div");
+    item.className = "stream-item";
+
+    const meta = document.createElement("div");
+    meta.className = "stream-meta";
+
+    const topLine = document.createElement("div");
+    topLine.className = "stream-top";
+
+    const fmtPill = document.createElement("span");
+    fmtPill.className = `stream-pill stream-pill-${stream.kind || "video"}`;
+    fmtPill.textContent = stream.formatLabel || "VIDEO";
+    topLine.appendChild(fmtPill);
+
+    if (stream.qualityHint) {
+      const qual = document.createElement("span");
+      qual.className = "stream-tag";
+      qual.textContent = stream.qualityHint;
+      topLine.appendChild(qual);
+    }
+
+    const sizeText = formatStreamBytes(stream.contentLength);
+    if (sizeText) {
+      const sz = document.createElement("span");
+      sz.className = "stream-size";
+      sz.textContent = sizeText;
+      topLine.appendChild(sz);
+    }
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "stream-name";
+    nameEl.title = stream.url;
+    nameEl.textContent = stream.filename || stream.host || stream.url;
+
+    const hostEl = document.createElement("div");
+    hostEl.className = "stream-host";
+    hostEl.textContent = stream.host || "";
+
+    meta.appendChild(topLine);
+    meta.appendChild(nameEl);
+    meta.appendChild(hostEl);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stream-dl-btn";
+    btn.textContent = "Download";
+    btn.addEventListener("click", () => {
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+      chrome.runtime.sendMessage(
+        {
+          type: "kestrel:download-stream",
+          stream,
+          pageUrl: activeTabInfo?.url || "",
+          tabTitle: activeTabInfo?.title || "",
+        },
+        (response) => {
+          btn.disabled = false;
+          btn.textContent = "Download";
+          if (response?.ok) {
+            setFeedback(
+              `Sent ${stream.formatLabel || "video"} stream to Kestrel Island.`,
+              "ok",
+            );
+          } else {
+            setFeedback(
+              response?.error || "Failed to send video stream to Kestrel.",
+              "err",
+            );
+          }
+        },
+      );
+    });
+
+    item.appendChild(meta);
+    item.appendChild(btn);
+    frag.appendChild(item);
+  }
+
+  streamsList.replaceChildren(frag);
+}
+
+async function loadActiveTabStreams() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTabInfo = tab || null;
+    if (!tab || typeof tab.id !== "number") {
+      renderDetectedStreams([]);
+      return;
+    }
+    chrome.runtime.sendMessage(
+      { type: "kestrel:get-tab-streams", tabId: tab.id },
+      (response) => {
+        if (chrome.runtime.lastError) {
+          renderDetectedStreams([]);
+          return;
+        }
+        renderDetectedStreams(response?.streams || []);
+      },
+    );
+  } catch {
+    renderDetectedStreams([]);
+  }
+}
 
 function applyPopupTheme(theme) {
   currentTheme = theme === "dark" ? "dark" : "light";
@@ -148,8 +283,22 @@ async function init() {
     setFeedback(stored.lastInterceptStatus);
   }
 
-  await checkConnection(settings.serverUrl, settings.token);
+  await Promise.all([
+    checkConnection(settings.serverUrl, settings.token),
+    loadActiveTabStreams(),
+  ]);
 }
+
+clearStreamsBtn.addEventListener("click", () => {
+  if (!activeTabInfo || typeof activeTabInfo.id !== "number") return;
+  chrome.runtime.sendMessage(
+    { type: "kestrel:clear-tab-streams", tabId: activeTabInfo.id },
+    () => {
+      renderDetectedStreams([]);
+      setFeedback("Cleared detected streams for this tab.", "ok");
+    },
+  );
+});
 
 themeToggleBtn.addEventListener("click", () => {
   const next = currentTheme === "dark" ? "light" : "dark";

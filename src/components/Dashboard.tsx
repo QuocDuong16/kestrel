@@ -33,6 +33,7 @@ import {
   resumeDownload,
   setAutoHideWhenIdle,
   setAutostartEnabled,
+  setDownloadConnections,
   setSmartBoostSettings,
   takePendingDownloadPrefill,
   type AddDownloadInput,
@@ -339,6 +340,19 @@ export function Dashboard({ initialTab }: DashboardProps) {
     [],
   );
 
+  const handleUpdateDownloadConnections = useCallback(
+    async (connections: number) => {
+      setActionError(null);
+      try {
+        const updated = await setDownloadConnections(connections);
+        setAppSettings(updated);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
   const handlePickDownloadFolder = useCallback(async () => {
     setActionError(null);
     try {
@@ -593,6 +607,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onToggleAutostart={handleToggleAutostart}
               onToggleAutoHide={handleToggleAutoHide}
               onUpdateSmartBoost={handleUpdateSmartBoost}
+              onUpdateDownloadConnections={handleUpdateDownloadConnections}
               onPickDownloadFolder={handlePickDownloadFolder}
               onInstallFfmpeg={handleInstallFfmpeg}
               onCheckForUpdates={handleCheckForUpdates}
@@ -606,6 +621,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
           prefill={downloadPrefill}
           bridge={bridge}
           ffmpeg={ffmpeg}
+          maxConnections={appSettings?.downloadConnections ?? 16}
           onClose={() => setDownloadPrefill(null)}
           onPickFolder={handlePickDownloadFolder}
           onConfirm={handleConfirmPrefillDownload}

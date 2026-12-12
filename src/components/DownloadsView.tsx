@@ -43,6 +43,7 @@ import { ChunkProgressBar } from "./ChunkProgressBar";
 import { DownloadErrorModal } from "./DownloadErrorModal";
 import { DownloadTransferInspector } from "./DownloadTransferInspector";
 import { FileTypeBadge } from "./FileTypeBadge";
+import { RefreshUrlModal } from "./RefreshUrlModal";
 
 type DownloadFilter = "all" | "active" | "completed";
 
@@ -121,6 +122,9 @@ export function DownloadsView({
   const [submitting, setSubmitting] = useState(false);
   const [inspectedErrorItem, setInspectedErrorItem] =
     useState<DownloadItem | null>(null);
+  const [refreshUrlItem, setRefreshUrlItem] = useState<DownloadItem | null>(
+    null,
+  );
   const [expandedDetailsId, setExpandedDetailsId] = useState<string | null>(
     null,
   );
@@ -642,15 +646,26 @@ export function DownloadsView({
                             </span>
                           )}
                           {isError && (
-                            <button
-                              type="button"
-                              onClick={() => setInspectedErrorItem(item)}
-                              aria-label={`View error details for ${item.filename}`}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
-                            >
-                              <WarningCircle className="h-3 w-3 shrink-0" />
-                              <span>View error details</span>
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setRefreshUrlItem(item)}
+                                aria-label={`Refresh expired URL for ${item.filename}`}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-sky-text transition-colors hover:bg-sky-soft"
+                              >
+                                <ArrowsClockwise className="h-3 w-3 shrink-0" />
+                                <span>Refresh URL</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedErrorItem(item)}
+                                aria-label={`View error details for ${item.filename}`}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
+                              >
+                                <WarningCircle className="h-3 w-3 shrink-0" />
+                                <span>View error details</span>
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -834,6 +849,22 @@ export function DownloadsView({
                 </button>
               )}
 
+            {contextMenu.item.status !== "complete" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = contextMenu.item;
+                  closeContextMenu();
+                  setRefreshUrlItem(target);
+                }}
+                className={MENU_ITEM_CLASS}
+              >
+                <ArrowsClockwise className="h-3.5 w-3.5 text-sky-text" />
+                <span>Refresh Expired URL...</span>
+              </button>
+            )}
+
             <button
               type="button"
               role="menuitem"
@@ -944,6 +975,17 @@ export function DownloadsView({
           onClose={() => setInspectedErrorItem(null)}
           onRetry={async (failedItem) => {
             await onAddDownload(failedItem.url, failedItem.filename);
+          }}
+        />
+      )}
+
+      {refreshUrlItem && (
+        <RefreshUrlModal
+          item={refreshUrlItem}
+          onClose={() => setRefreshUrlItem(null)}
+          onRefreshed={(name) => {
+            setClipboardNotice(`Refreshed URL & resumed ${name}`);
+            window.setTimeout(() => setClipboardNotice(null), 3200);
           }}
         />
       )}

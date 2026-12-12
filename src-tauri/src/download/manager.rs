@@ -10,10 +10,11 @@ use tokio::sync::{Notify, broadcast};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::settings::{DEFAULT_DOWNLOAD_CONNECTIONS, normalize_download_connections};
 use crate::state::AppState;
 use crate::{island, platform};
 
-use super::aria2::{ARIA2_MAX_CONNECTIONS_NUM, Aria2Client, record_to_download_item};
+use super::aria2::{Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
 use super::routing::{
@@ -22,7 +23,7 @@ use super::routing::{
 use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
     DownloadTransferDetails, DownloadsSnapshot, InterceptDownloadRequest, MediaTabReport,
-    PendingIntercept,
+    PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest,
 };
 use super::ytdlp::{
     YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_phase_line,
@@ -30,15 +31,18 @@ use super::ytdlp::{
 };
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
+pub const DOWNLOAD_URL_REFRESHED_EVENT: &str = "downloads:url-refreshed";
 pub const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(500);
 pub const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub const DEFAULT_BRIDGE_PORT: u16 = 47921;
+const URL_REFRESH_ARM_TTL_MS: u64 = 5 * 60 * 1000;
 
 struct TrackedMeta {
     url: String,
     filename: String,
     created_at_ms: u64,
     completed_at_ms: Option<u64>,
+    max_connections: u32,
 }
 
 #[derive(Clone)]
@@ -51,6 +55,7 @@ struct ManagerInner {
     aria2: Aria2Client,
     aria2_args: Vec<String>,
     default_download_dir: RwLock<PathBuf>,
+    max_connections: RwLock<u32>,
     history_path: PathBuf,
     history_items: RwLock<HashMap<String, DownloadItem>>,
     bridge_token_path: PathBuf,
@@ -62,6 +67,7 @@ struct ManagerInner {
     ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
     media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
+    pending_url_refresh: RwLock<Option<PendingUrlRefresh>>,
     snapshot: RwLock<DownloadsSnapshot>,
     broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
     wake_poll: Notify,
@@ -130,14 +136,18 @@ pub fn load_or_create_bridge_token(path: &Path) -> Result<String, String> {
 }
 
 impl DownloadManager {
-    pub fn new(configured_download_dir: Option<&str>) -> Result<Self, String> {
+    pub fn new(
+        configured_download_dir: Option<&str>,
+        configured_max_connections: u32,
+    ) -> Result<Self, String> {
+        let max_connections = normalize_download_connections(configured_max_connections);
         let default_download_dir = configured_download_dir
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .filter(|p| p.is_dir())
             .unwrap_or_else(resolve_default_download_dir);
-        let (aria2, aria2_args) = Aria2Client::new(&default_download_dir)?;
+        let (aria2, aria2_args) = Aria2Client::new(&default_download_dir, max_connections)?;
         let history_path = default_history_path();
         let initial_history = load_history(&history_path);
         let history_map: HashMap<String, DownloadItem> = initial_history
@@ -162,6 +172,7 @@ impl DownloadManager {
                 aria2,
                 aria2_args,
                 default_download_dir: RwLock::new(default_download_dir),
+                max_connections: RwLock::new(max_connections),
                 history_path,
                 history_items: RwLock::new(history_map),
                 bridge_token_path,
@@ -173,6 +184,7 @@ impl DownloadManager {
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
                 media_tabs: RwLock::new(HashMap::new()),
+                pending_url_refresh: RwLock::new(None),
                 snapshot: RwLock::new(initial_snapshot),
                 broadcast_tx,
                 wake_poll: Notify::new(),
@@ -199,6 +211,33 @@ impl DownloadManager {
         }
         info!(dir = %text, "updated default download directory");
         Ok(text)
+    }
+
+    pub fn max_connections(&self) -> u32 {
+        self.inner
+            .max_connections
+            .read()
+            .map(|v| *v)
+            .unwrap_or(DEFAULT_DOWNLOAD_CONNECTIONS)
+    }
+
+    /// Updates the configured parallel stream limit and applies it live to the running `aria2c` RPC
+    /// daemon (`aria2.changeGlobalOption`) so new downloads take effect without restarting.
+    pub async fn set_max_connections(&self, connections: u32) -> Result<u32, String> {
+        let normalized = normalize_download_connections(connections);
+        if let Ok(mut guard) = self.inner.max_connections.write() {
+            *guard = normalized;
+        }
+        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
+        if aria2_ready && let Err(err) = self.inner.aria2.set_max_connections(normalized).await {
+            warn!(error = %err, max_connections = normalized, "failed to push live aria2 global connection option");
+        }
+        info!(
+            max_connections = normalized,
+            "updated max parallel download connections"
+        );
+        self.inner.wake_poll.notify_one();
+        Ok(normalized)
     }
 
     pub fn set_bridge_port(&self, port: u16) {
@@ -333,27 +372,35 @@ impl DownloadManager {
         if aria2_ready {
             match self.inner.aria2.list_all().await {
                 Ok(records) => {
+                    let default_max_conn = self.max_connections();
                     let mut meta_guard = self.inner.aria2_meta.write().ok();
                     for rec in &records {
-                        let (fallback_url, fallback_name, created_at_ms, mut completed_at_ms) =
-                            meta_guard
-                                .as_ref()
-                                .and_then(|map| map.get(&rec.gid))
-                                .map(|meta| {
-                                    (
-                                        meta.url.as_str(),
-                                        meta.filename.as_str(),
-                                        meta.created_at_ms,
-                                        meta.completed_at_ms,
-                                    )
-                                })
-                                .unwrap_or(("", "download", 0, None));
+                        let (
+                            fallback_url,
+                            fallback_name,
+                            created_at_ms,
+                            mut completed_at_ms,
+                            item_max_conn,
+                        ) = meta_guard
+                            .as_ref()
+                            .and_then(|map| map.get(&rec.gid))
+                            .map(|meta| {
+                                (
+                                    meta.url.as_str(),
+                                    meta.filename.as_str(),
+                                    meta.created_at_ms,
+                                    meta.completed_at_ms,
+                                    meta.max_connections,
+                                )
+                            })
+                            .unwrap_or(("", "download", 0, None, default_max_conn));
 
                         let mut item = record_to_download_item(
                             rec,
                             fallback_url,
                             fallback_name,
                             created_at_ms,
+                            item_max_conn,
                         );
                         if item.status == DownloadStatus::Complete {
                             let done_ms = completed_at_ms.unwrap_or_else(now_ms);
@@ -462,6 +509,7 @@ impl DownloadManager {
                     req.cookies.as_deref(),
                     req.user_agent.as_deref(),
                     req.referer.as_deref(),
+                    false,
                 )
                 .await?
             }
@@ -491,6 +539,7 @@ impl DownloadManager {
         cookies: Option<&str>,
         user_agent: Option<&str>,
         referer: Option<&str>,
+        resume_existing: bool,
     ) -> Result<DownloadItem, String> {
         let ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
         if !ready {
@@ -509,10 +558,20 @@ impl DownloadManager {
             headers.push(format!("Cookie: {cookie_val}"));
         }
 
+        let max_connections = self.max_connections();
         let gid = self
             .inner
             .aria2
-            .add_uri(url, save_dir, out_filename, user_agent, referer, &headers)
+            .add_uri(
+                url,
+                save_dir,
+                out_filename,
+                user_agent,
+                referer,
+                &headers,
+                max_connections,
+                resume_existing,
+            )
             .await?;
 
         let created_at_ms = now_ms();
@@ -524,12 +583,13 @@ impl DownloadManager {
                     filename: fallback_filename.to_string(),
                     created_at_ms,
                     completed_at_ms: None,
+                    max_connections,
                 },
             );
         }
 
         let file_path = save_dir.join(fallback_filename).display().to_string();
-        info!(gid = %gid, filename = %fallback_filename, "queued aria2c download");
+        info!(gid = %gid, filename = %fallback_filename, max_connections, "queued aria2c download");
         Ok(DownloadItem {
             id: gid.clone(),
             gid: Some(gid),
@@ -544,7 +604,7 @@ impl DownloadManager {
             progress: 0.0,
             eta_seconds: None,
             connections: 0,
-            max_connections: ARIA2_MAX_CONNECTIONS_NUM,
+            max_connections,
             status: DownloadStatus::Queued,
             phase: Some("queued".to_string()),
             phase_label: Some("Connecting...".to_string()),
@@ -801,7 +861,7 @@ impl DownloadManager {
             max_connections: if item.max_connections > 0 {
                 item.max_connections
             } else if item.engine == DownloadEngine::Aria2 {
-                ARIA2_MAX_CONNECTIONS_NUM
+                self.max_connections()
             } else {
                 1
             },
@@ -862,6 +922,193 @@ impl DownloadManager {
 
         self.inner.wake_poll.notify_one();
         Ok(())
+    }
+
+    /// Arms Kestrel to capture the next intercepted Chrome download as a fresh replacement URL
+    /// for `id`, preserving its existing partial file and `.aria2` control state on disk.
+    pub fn arm_url_refresh(&self, id: &str) -> Result<PendingUrlRefresh, String> {
+        let item = self
+            .snapshot()
+            .items
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| "Download item not found.".to_string())?;
+
+        if item.status == DownloadStatus::Complete {
+            return Err("Completed downloads do not need a refreshed URL.".to_string());
+        }
+
+        let armed = PendingUrlRefresh {
+            id: item.id,
+            filename: item.filename,
+            old_url: item.url,
+            save_dir: item.save_dir,
+            armed_at_ms: now_ms(),
+        };
+        if let Ok(mut guard) = self.inner.pending_url_refresh.write() {
+            *guard = Some(armed.clone());
+        }
+        info!(id = %armed.id, filename = %armed.filename, "armed Chrome capture for expired URL refresh");
+        Ok(armed)
+    }
+
+    pub fn cancel_url_refresh(&self) {
+        if let Ok(mut guard) = self.inner.pending_url_refresh.write() {
+            *guard = None;
+        }
+    }
+
+    pub fn pending_url_refresh(&self) -> Option<PendingUrlRefresh> {
+        let now = now_ms();
+        let mut guard = self.inner.pending_url_refresh.write().ok()?;
+        if let Some(ref armed) = *guard
+            && now.saturating_sub(armed.armed_at_ms) > URL_REFRESH_ARM_TTL_MS
+        {
+            *guard = None;
+            return None;
+        }
+        guard.clone()
+    }
+
+    /// If Kestrel is currently armed to refresh an expired download URL, consumes that armed slot
+    /// and resumes the existing partial file using the freshly captured Chrome URL & cookies.
+    pub async fn try_consume_url_refresh(
+        &self,
+        req: &InterceptDownloadRequest,
+    ) -> Option<Result<DownloadItem, String>> {
+        let armed = self.pending_url_refresh()?;
+        self.cancel_url_refresh();
+        Some(
+            self.refresh_download_url(RefreshDownloadUrlRequest {
+                id: armed.id,
+                new_url: req.url.clone(),
+                cookies: req.cookies.clone(),
+                user_agent: req.user_agent.clone(),
+                referer: req.referer.clone(),
+            })
+            .await,
+        )
+    }
+
+    /// Replaces an expired/failed download URL while resuming from the existing partial file
+    /// (and `.aria2` control map) on disk instead of starting over from 0%.
+    pub async fn refresh_download_url(
+        &self,
+        req: RefreshDownloadUrlRequest,
+    ) -> Result<DownloadItem, String> {
+        let parsed_url = validate_download_url(&req.new_url)?;
+        let existing = self
+            .snapshot()
+            .items
+            .into_iter()
+            .find(|entry| entry.id == req.id)
+            .ok_or_else(|| "Download item not found.".to_string())?;
+
+        if existing.status == DownloadStatus::Complete {
+            return Err("This transfer is already complete.".to_string());
+        }
+
+        let save_dir = if !existing.save_dir.trim().is_empty() {
+            PathBuf::from(&existing.save_dir)
+        } else if let Some(parent) = Path::new(&existing.file_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            parent.to_path_buf()
+        } else {
+            self.default_download_dir()
+        };
+
+        let existing_filename = Path::new(&existing.file_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or(&existing.filename)
+            .to_string();
+
+        let new_item = match existing.engine {
+            DownloadEngine::Aria2 => {
+                // Release aria2c's handle on the old GID without deleting the partial file or
+                // `.aria2` control file, then re-add the fresh URI with `--continue=true` and
+                // `--auto-file-renaming=false` so aria2c picks up right where it left off.
+                if let Some(old_gid) = existing.gid.as_deref() {
+                    let _ = self.inner.aria2.force_remove(old_gid).await;
+                    let _ = self.inner.aria2.remove_download_result(old_gid).await;
+                }
+                if let Ok(mut meta) = self.inner.aria2_meta.write() {
+                    meta.remove(&existing.id);
+                }
+                self.remove_from_history(&existing.id);
+
+                self.start_aria2_download(
+                    parsed_url.as_str(),
+                    &save_dir,
+                    Some(&existing_filename),
+                    &existing_filename,
+                    req.cookies.as_deref(),
+                    req.user_agent.as_deref(),
+                    req.referer.as_deref(),
+                    true,
+                )
+                .await?
+            }
+            DownloadEngine::YtDlp => {
+                if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock()
+                    && let Some(mut handle) = tasks.remove(&existing.id)
+                {
+                    handle.cancel();
+                }
+                if let Ok(mut map) = self.inner.ytdlp_items.write() {
+                    map.remove(&existing.id);
+                }
+                self.remove_from_history(&existing.id);
+
+                self.start_ytdlp_download(
+                    parsed_url.as_str(),
+                    &save_dir,
+                    Some(&existing_filename),
+                    &existing_filename,
+                    req.cookies.as_deref(),
+                    req.user_agent.as_deref(),
+                    req.referer.as_deref(),
+                    None,
+                )?
+            }
+        };
+
+        self.cancel_url_refresh();
+        self.inner.wake_poll.notify_one();
+
+        if let Ok(guard) = self.inner.app_handle.read()
+            && let Some(app) = guard.as_ref()
+        {
+            let _ = app.emit(
+                DOWNLOAD_URL_REFRESHED_EVENT,
+                serde_json::json!({
+                    "oldId": existing.id,
+                    "newId": new_item.id,
+                    "filename": new_item.filename,
+                    "url": new_item.url,
+                }),
+            );
+        }
+
+        info!(
+            old_id = %existing.id,
+            new_id = %new_item.id,
+            filename = %new_item.filename,
+            "refreshed expired download URL and resumed transfer"
+        );
+        Ok(new_item)
+    }
+
+    fn remove_from_history(&self, id: &str) {
+        if let Ok(mut history) = self.inner.history_items.write()
+            && history.remove(id).is_some()
+        {
+            let mut ordered: Vec<DownloadItem> = history.values().cloned().collect();
+            ordered.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
+            let _ = save_history(&self.inner.history_path, &ordered);
+        }
     }
 
     /// Clears all completed and errored items from both live engines and persisted `history.json`.
@@ -1232,5 +1479,33 @@ mod tests {
         assert_eq!(after_regen, regenerated);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arms_and_cancels_pending_url_refresh_for_incomplete_items() {
+        let manager = super::DownloadManager::new(None, 16).unwrap_or_else(|_| unreachable!());
+        let snap = build_snapshot(
+            vec![
+                sample_item("gid-err", DownloadStatus::Error, 1000, 750, 0),
+                sample_item("gid-done", DownloadStatus::Complete, 500, 500, 0),
+            ],
+            false,
+            None,
+        );
+        if let Ok(mut slot) = manager.inner.snapshot.write() {
+            *slot = snap;
+        }
+
+        assert!(manager.arm_url_refresh("gid-done").is_err());
+
+        let armed = manager
+            .arm_url_refresh("gid-err")
+            .unwrap_or_else(|_| unreachable!());
+        assert_eq!(armed.id, "gid-err");
+        assert_eq!(armed.filename, "gid-err.zip");
+        assert_eq!(manager.pending_url_refresh(), Some(armed));
+
+        manager.cancel_url_refresh();
+        assert_eq!(manager.pending_url_refresh(), None);
     }
 }
