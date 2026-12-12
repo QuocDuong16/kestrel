@@ -443,7 +443,9 @@ impl Aria2Client {
             }
         ]);
 
-        if let Ok(results) = self.call_raw::<Vec<Value>>("system.multicall", vec![batch]).await
+        if let Ok(results) = self
+            .call_raw::<Vec<Value>>("system.multicall", vec![batch])
+            .await
             && let Ok(parsed) = parse_multicall_status_records(&results)
         {
             return Ok(parsed);
