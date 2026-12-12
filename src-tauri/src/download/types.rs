@@ -132,6 +132,10 @@ pub struct DownloadPrefill {
     pub referer: Option<String>,
     pub user_agent: Option<String>,
     pub url_source: Option<String>,
+    #[serde(default)]
+    pub engine: Option<DownloadEngine>,
+    #[serde(default)]
+    pub file_size_bytes: Option<u64>,
 }
 
 /// Incoming download intercept request sent by the Chrome Extension or Island drop/paste.

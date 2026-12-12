@@ -9,7 +9,7 @@ use crate::cleaner::{
 };
 use crate::clipboard::{ClipboardEntry, ClipboardEntryKind, ClipboardStore};
 use crate::download::{
-    AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
+    AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadManager, DownloadPrefill,
     DownloadTransferDetails, DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest,
     PendingIntercept, current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
 };
@@ -69,6 +69,8 @@ pub async fn open_media_download_options(
         referer: matched_tab.as_ref().map(|t| t.url.clone()),
         user_agent: matched_tab.as_ref().and_then(|t| t.user_agent.clone()),
         url_source: matched_tab.map(|_| "extension".to_string()),
+        engine: Some(DownloadEngine::YtDlp),
+        file_size_bytes: None,
     };
 
     tokio::task::spawn_blocking(move || dashboard::open_dashboard_with_prefill(&app, prefill))
@@ -280,6 +282,8 @@ pub async fn open_intercept_in_dashboard(
         referer: intercept.referer.or(Some(intercept.url)),
         user_agent: intercept.user_agent,
         url_source: Some("extension".to_string()),
+        engine: Some(intercept.engine),
+        file_size_bytes: intercept.file_size_bytes,
     };
 
     tokio::task::spawn_blocking(move || dashboard::open_dashboard_with_prefill(&app, prefill))

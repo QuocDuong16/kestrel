@@ -555,4 +555,49 @@ describe("Dashboard", () => {
     );
     expect(screen.getByTestId("inspector-server-grid")).toHaveTextContent("#2");
   });
+
+  it("hides video quality presets and pre-fills filename when opening Options for a direct .zip file", async () => {
+    vi.spyOn(tauriBridge, "takePendingDownloadPrefill").mockResolvedValue({
+      url: "https://drive.usercontent.google.com/download?id=1LpROtL1JCkCEJqiOZo",
+      title: "DoAnChuyenNganh.zip",
+      artist: "drive.usercontent.google.com",
+      sourceApp: "Chrome",
+      thumbnailDataUrl: null,
+      cookies: "SID=abc",
+      referer: "https://drive.google.com/",
+      userAgent: "Mozilla/5.0",
+      urlSource: "extension",
+      engine: "aria2",
+      fileSizeBytes: 52 * 1024 * 1024,
+    });
+    const addSpy = vi.spyOn(tauriBridge, "addDownload").mockResolvedValue(null);
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("DoAnChuyenNganh.zip");
+    expect(within(dialog).getByLabelText("Download URL")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Save as filename")).toHaveValue(
+      "DoAnChuyenNganh.zip",
+    );
+    expect(
+      within(dialog).getByTestId("direct-file-engine-summary"),
+    ).toHaveTextContent("aria2c · Up to 16 parallel streams");
+    expect(within(dialog).queryByText(/1080p MP4/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Audio Only/i)).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Start Download/i }),
+    );
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "https://drive.usercontent.google.com/download?id=1LpROtL1JCkCEJqiOZo",
+          filename: "DoAnChuyenNganh.zip",
+          forceEngine: "aria2",
+          qualityPreset: undefined,
+        }),
+      );
+    });
+  });
 });

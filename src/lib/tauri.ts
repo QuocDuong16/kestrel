@@ -196,6 +196,8 @@ export interface DownloadPrefill {
   referer: string | null;
   userAgent: string | null;
   urlSource: string | null;
+  engine?: DownloadEngine | null;
+  fileSizeBytes?: number | null;
 }
 
 export interface InterceptDownloadInput {

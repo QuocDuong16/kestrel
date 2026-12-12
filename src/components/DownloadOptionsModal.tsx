@@ -3,15 +3,18 @@ import {
   Disc3,
   Download,
   FolderOpen,
+  Layers,
   Link2,
   Loader2,
   Music,
   Sparkles,
   Video,
   X,
+  Zap,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { formatBytes } from "../lib/format";
 import {
   resolveMediaUrl,
   type AddDownloadInput,
@@ -20,6 +23,7 @@ import {
   type DownloadQualityPreset,
   type FfmpegStatus,
 } from "../lib/tauri";
+import { FileTypeBadge } from "./FileTypeBadge";
 
 interface DownloadOptionsModalProps {
   prefill: DownloadPrefill;
@@ -75,16 +79,21 @@ export function DownloadOptionsModal({
   onPickFolder,
   onConfirm,
 }: DownloadOptionsModalProps) {
+  const isDirectFile = prefill.engine === "aria2";
   const [url, setUrl] = useState(prefill.url ?? "");
-  const [filename, setFilename] = useState("");
+  const [filename, setFilename] = useState(
+    isDirectFile ? (prefill.title ?? "") : "",
+  );
   const [qualityPreset, setQualityPreset] =
     useState<DownloadQualityPreset>("best");
   const [resolving, setResolving] = useState(
-    Boolean(!prefill.url && prefill.title?.trim()),
+    Boolean(!isDirectFile && !prefill.url && prefill.title?.trim()),
   );
   const [resolveNote, setResolveNote] = useState<string | null>(
     prefill.url && prefill.urlSource === "extension"
-      ? "Captured exact tab URL & cookies from Chrome Extension."
+      ? isDirectFile
+        ? "Captured exact download URL & session cookies from Chrome Extension."
+        : "Captured exact tab URL & cookies from Chrome Extension."
       : null,
   );
   const [resolveError, setResolveError] = useState<string | null>(null);
@@ -102,7 +111,7 @@ export function DownloadOptionsModal({
 
   // If Chrome Extension didn't supply the URL, auto-resolve the video link from the playing title.
   useEffect(() => {
-    if (prefill.url || !prefill.title?.trim()) {
+    if (isDirectFile || prefill.url || !prefill.title?.trim()) {
       return;
     }
     let active = true;
@@ -130,7 +139,7 @@ export function DownloadOptionsModal({
     return () => {
       active = false;
     };
-  }, [prefill.artist, prefill.title, prefill.url]);
+  }, [isDirectFile, prefill.artist, prefill.title, prefill.url]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -144,7 +153,8 @@ export function DownloadOptionsModal({
         cookies: prefill.cookies ?? undefined,
         referer: prefill.referer ?? undefined,
         userAgent: prefill.userAgent ?? undefined,
-        qualityPreset,
+        forceEngine: isDirectFile ? "aria2" : undefined,
+        qualityPreset: isDirectFile ? undefined : qualityPreset,
       });
       onClose();
     } finally {
@@ -170,28 +180,44 @@ export function DownloadOptionsModal({
         {/* Header with detected media artwork & title */}
         <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-recessed">
-              {prefill.thumbnailDataUrl ? (
-                <img
-                  src={prefill.thumbnailDataUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <Disc3 className="h-5 w-5 text-sky-text" />
-              )}
-            </div>
+            {isDirectFile ? (
+              <FileTypeBadge
+                filename={filename.trim() || prefill.title || "download"}
+                engine="aria2"
+              />
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-recessed">
+                {prefill.thumbnailDataUrl ? (
+                  <img
+                    src={prefill.thumbnailDataUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Disc3 className="h-5 w-5 text-sky-text" />
+                )}
+              </div>
+            )}
             <div className="min-w-0">
               <h3
                 id="download-options-modal-title"
                 className="truncate text-sm font-semibold text-ink"
               >
-                {prefill.title || "Download Media"}
+                {prefill.title || (isDirectFile ? "Download File" : "Download Media")}
               </h3>
               <p className="mt-0.5 truncate text-xs text-ink-secondary">
-                {[prefill.artist, prefill.sourceApp]
+                {[
+                  prefill.artist,
+                  prefill.sourceApp,
+                  prefill.fileSizeBytes && prefill.fileSizeBytes > 0
+                    ? formatBytes(prefill.fileSizeBytes)
+                    : null,
+                ]
                   .filter(Boolean)
-                  .join(" · ") || "Confirm link and quality options"}
+                  .join(" · ") ||
+                  (isDirectFile
+                    ? "Confirm file name and save location"
+                    : "Confirm link and quality options")}
               </p>
             </div>
           </div>
@@ -215,7 +241,7 @@ export function DownloadOptionsModal({
                   htmlFor="prefill-url-input"
                   className="text-[11px] font-medium text-ink-secondary"
                 >
-                  Media URL
+                  {isDirectFile ? "Download URL" : "Media URL"}
                 </label>
                 {resolving && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-sky-text">
@@ -235,7 +261,9 @@ export function DownloadOptionsModal({
                   placeholder={
                     resolving
                       ? "Resolving link from playing media..."
-                      : "https://www.youtube.com/watch?v=..."
+                      : isDirectFile
+                        ? "https://example.com/archive.zip"
+                        : "https://www.youtube.com/watch?v=..."
                   }
                   required
                   className="min-w-0 flex-1 bg-transparent font-mono text-[11.5px] text-ink placeholder:text-ink-muted focus:outline-none"
@@ -255,54 +283,72 @@ export function DownloadOptionsModal({
               )}
             </div>
 
-            {/* Quality preset selector */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-medium text-ink-secondary">
-                  Quality &amp; Format
-                </span>
-                {!hasFfmpeg && (
-                  <span className="text-[11px] text-ink-muted">
-                    Install FFmpeg in Downloads for 1080p/4K &amp; MP3 merging
+            {/* Engine summary for direct files vs Quality preset selector for video/audio */}
+            {isDirectFile ? (
+              <div
+                data-testid="direct-file-engine-summary"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-recessed px-3 py-2.5"
+              >
+                <div className="flex items-center gap-2 text-ink">
+                  <Zap className="h-3.5 w-3.5 shrink-0 text-sky-text" />
+                  <span className="font-medium">
+                    aria2c · Up to 16 parallel streams
                   </span>
-                )}
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+                  <Layers className="h-3 w-3 shrink-0 text-sunset-text" />
+                  <span>Direct-offset write · Auto-resume</span>
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {QUALITY_OPTIONS.map((opt) => {
-                  const Icon = opt.icon;
-                  const selected = qualityPreset === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setQualityPreset(opt.id)}
-                      aria-pressed={selected}
-                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
-                        selected
-                          ? "border-sky-accent bg-sky-soft text-ink"
-                          : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:bg-subtle-hover hover:text-ink"
-                      }`}
-                    >
-                      <Icon
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          selected ? "text-sky-text" : "text-ink-muted"
+            ) : (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-ink-secondary">
+                    Quality &amp; Format
+                  </span>
+                  {!hasFfmpeg && (
+                    <span className="text-[11px] text-ink-muted">
+                      Install FFmpeg in Downloads for 1080p/4K &amp; MP3 merging
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUALITY_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const selected = qualityPreset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setQualityPreset(opt.id)}
+                        aria-pressed={selected}
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
+                          selected
+                            ? "border-sky-accent bg-sky-soft text-ink"
+                            : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:bg-subtle-hover hover:text-ink"
                         }`}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium leading-tight text-ink">
-                          {opt.label}
+                      >
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            selected ? "text-sky-text" : "text-ink-muted"
+                          }`}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium leading-tight text-ink">
+                            {opt.label}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-ink-muted">
+                            {hasFfmpeg
+                              ? opt.captionWithFfmpeg
+                              : opt.captionNoFfmpeg}
+                          </span>
                         </span>
-                        <span className="mt-0.5 block text-[11px] text-ink-muted">
-                          {hasFfmpeg
-                            ? opt.captionWithFfmpeg
-                            : opt.captionNoFfmpeg}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Optional filename + save folder */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -311,14 +357,16 @@ export function DownloadOptionsModal({
                   htmlFor="prefill-filename-input"
                   className="mb-1.5 block text-[11px] font-medium text-ink-secondary"
                 >
-                  Filename (optional)
+                  {isDirectFile ? "Save as filename" : "Filename (optional)"}
                 </label>
                 <input
                   id="prefill-filename-input"
                   type="text"
                   value={filename}
                   onChange={(event) => setFilename(event.target.value)}
-                  placeholder="Auto from video title"
+                  placeholder={
+                    isDirectFile ? "Auto from server" : "Auto from video title"
+                  }
                   className="h-9 w-full rounded-lg border border-border-subtle bg-recessed px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
                 />
               </div>
