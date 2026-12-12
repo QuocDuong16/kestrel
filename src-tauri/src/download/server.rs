@@ -100,6 +100,10 @@ fn apply_cors_headers(headers: &mut HeaderMap, origin: Option<&str>) {
         ACCESS_CONTROL_ALLOW_HEADERS,
         HeaderValue::from_static("Authorization, Content-Type, X-Kestrel-Token"),
     );
+    headers.insert(
+        axum::http::header::HeaderName::from_static("access-control-allow-private-network"),
+        HeaderValue::from_static("true"),
+    );
 }
 
 async fn health_handler(State(manager): State<DownloadManager>) -> impl IntoResponse {

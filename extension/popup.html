@@ -85,10 +85,22 @@
           </span>
         </label>
 
+        <label class="row row-clickable" for="all-downloads-toggle">
+          <div class="row-copy">
+            <div class="label-title">Catch ALL downloads (IDM mode)</div>
+            <div class="label-hint">Intercept every file &amp; web-app blob download</div>
+          </div>
+          <span class="switch">
+            <input id="all-downloads-toggle" type="checkbox" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-thumb" aria-hidden="true"></span>
+          </span>
+        </label>
+
         <label class="row row-clickable" for="known-types-toggle">
           <div class="row-copy">
-            <div class="label-title">Always catch archives &amp; media</div>
-            <div class="label-hint">.zip, .rar, .7z, .exe, .msi, .mp4, .pdf…</div>
+            <div class="label-title">Always catch installers, archives &amp; media</div>
+            <div class="label-hint">.exe, .msi, .zip, .mp4, .pdf &amp; binary MIME types</div>
           </div>
           <span class="switch">
             <input id="known-types-toggle" type="checkbox" />

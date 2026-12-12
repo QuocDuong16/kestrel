@@ -6,6 +6,7 @@ const themeToggleBtn = document.getElementById("theme-toggle-btn");
 const themeIconMoon = document.getElementById("theme-icon-moon");
 const themeIconSun = document.getElementById("theme-icon-sun");
 const enabledToggle = document.getElementById("enabled-toggle");
+const allDownloadsToggle = document.getElementById("all-downloads-toggle");
 const knownTypesToggle = document.getElementById("known-types-toggle");
 const minSizeInput = document.getElementById("min-size-input");
 const unknownSizeToggle = document.getElementById("unknown-size-toggle");
@@ -101,6 +102,7 @@ async function saveSettings(override = {}) {
 
   const next = {
     enabled: enabledToggle.checked,
+    interceptAllDownloads: allDownloadsToggle.checked,
     alwaysInterceptKnownTypes: knownTypesToggle.checked,
     minSizeMb: Math.max(0, Number(minSizeInput.value) || 0),
     interceptUnknownSize: unknownSizeToggle.checked,
@@ -108,6 +110,11 @@ async function saveSettings(override = {}) {
     token: parsed.token,
   };
   await chrome.storage.local.set(next);
+  try {
+    chrome.runtime.sendMessage({ type: "kestrel:refresh-badge" });
+  } catch {
+    // Ignore if service worker is waking up.
+  }
   return next;
 }
 
@@ -128,6 +135,7 @@ async function init() {
   applyPopupTheme(initialTheme);
 
   enabledToggle.checked = Boolean(settings.enabled);
+  allDownloadsToggle.checked = Boolean(settings.interceptAllDownloads);
   knownTypesToggle.checked = Boolean(settings.alwaysInterceptKnownTypes);
   minSizeInput.value = String(settings.minSizeMb);
   unknownSizeToggle.checked = Boolean(settings.interceptUnknownSize);
@@ -153,6 +161,17 @@ enabledToggle.addEventListener("change", () => {
       enabledToggle.checked
         ? "Auto-interception enabled."
         : "Auto-interception paused.",
+      "ok",
+    ),
+  );
+});
+
+allDownloadsToggle.addEventListener("change", () => {
+  void saveSettings().then(() =>
+    setFeedback(
+      allDownloadsToggle.checked
+        ? "IDM mode enabled: catching all Chrome downloads."
+        : "Switched back to smart type + size rules.",
       "ok",
     ),
   );

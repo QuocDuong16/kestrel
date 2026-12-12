@@ -1,19 +1,103 @@
 import {
+  BLOB_HINT_TTL_MS,
   CONTEXT_MENU_ITEM_ID,
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
   evaluateDownloadIntercept,
   extractBaseFilename,
+  extractOrigin,
+  extractWebRequestCandidate,
   isHttpUrl,
+  resolveBlobUpstreamCandidate,
   resolveContextMenuTarget,
 } from "./intercept-rules.js";
 
 const HANDOFF_TIMEOUT_MS = 3500;
-const HEALTH_TIMEOUT_MS = 800;
+const HEALTH_TIMEOUT_MS = 900;
+const MAX_CANDIDATES = 60;
+const SESSION_CANDIDATES_KEY = "kestrelRecentDownloadCandidates";
+const HEALTH_ALARM_NAME = "kestrel-health-badge";
+
+let cachedSettings = null;
+let recentCandidates = [];
+let sessionCandidatesLoaded = false;
+let badgeFlashTimer = null;
+
+async function hydrateSettings() {
+  const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
+  cachedSettings = { ...DEFAULT_SETTINGS, ...stored };
+  return cachedSettings;
+}
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...stored };
+  if (cachedSettings) {
+    return cachedSettings;
+  }
+  return hydrateSettings();
+}
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if (!cachedSettings) {
+    void hydrateSettings().then(() => refreshConnectionBadge());
+    return;
+  }
+  let settingsChanged = false;
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (key in changes) {
+      cachedSettings[key] = changes[key].newValue;
+      settingsChanged = true;
+    }
+  }
+  if (settingsChanged) {
+    void refreshConnectionBadge();
+  }
+});
+
+function pruneCandidates(list, now = Date.now()) {
+  return list
+    .filter((entry) => entry && now - (entry.recordedAt || 0) <= BLOB_HINT_TTL_MS)
+    .slice(-MAX_CANDIDATES);
+}
+
+async function loadCandidates() {
+  const now = Date.now();
+  if (!sessionCandidatesLoaded && chrome.storage?.session) {
+    sessionCandidatesLoaded = true;
+    try {
+      const stored = await chrome.storage.session.get(SESSION_CANDIDATES_KEY);
+      const fromSession = Array.isArray(stored?.[SESSION_CANDIDATES_KEY])
+        ? stored[SESSION_CANDIDATES_KEY]
+        : [];
+      if (fromSession.length > 0) {
+        const merged = [...fromSession, ...recentCandidates];
+        const byUrl = new Map();
+        for (const item of merged) {
+          if (item?.url) {
+            byUrl.set(item.url, item);
+          }
+        }
+        recentCandidates = pruneCandidates(Array.from(byUrl.values()), now);
+      }
+    } catch {
+      // Ignore session storage errors on older Chromium builds.
+    }
+  }
+  recentCandidates = pruneCandidates(recentCandidates, now);
+  return recentCandidates;
+}
+
+function recordCandidate(candidate) {
+  const now = Date.now();
+  recentCandidates = pruneCandidates(
+    [...recentCandidates.filter((c) => c.url !== candidate.url), candidate],
+    now,
+  );
+  if (chrome.storage?.session) {
+    void chrome.storage.session
+      .set({ [SESSION_CANDIDATES_KEY]: recentCandidates })
+      .catch(() => {});
+  }
 }
 
 async function recordLastStatus(text) {
@@ -24,6 +108,81 @@ async function recordLastStatus(text) {
     });
   } catch {
     // Ignore storage quota / transient errors.
+  }
+}
+
+function setToolbarBadge(text, color, title) {
+  if (!chrome.action) return;
+  try {
+    void chrome.action.setBadgeText({ text });
+    if (color) {
+      void chrome.action.setBadgeBackgroundColor({ color });
+    }
+    if (title) {
+      void chrome.action.setTitle({ title });
+    }
+  } catch {
+    // Ignore transient action errors.
+  }
+}
+
+function flashSuccessBadge(filename) {
+  if (badgeFlashTimer !== null) {
+    clearTimeout(badgeFlashTimer);
+  }
+  setToolbarBadge(
+    "✓",
+    "#10B981",
+    `Kestrel intercepted: ${filename || "download"}`,
+  );
+  badgeFlashTimer = setTimeout(() => {
+    badgeFlashTimer = null;
+    void refreshConnectionBadge();
+  }, 2200);
+}
+
+async function checkBridgeHealth(settings) {
+  const base = (settings.serverUrl || DEFAULT_SETTINGS.serverUrl).replace(/\/$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${base}/health`, {
+      method: "GET",
+      signal: controller.signal,
+    });
+    if (!res.ok) return { state: "offline" };
+    if (!settings.token) return { state: "no-token" };
+    const authRes = await fetch(`${base}/api/v1/downloads`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${settings.token}` },
+      signal: controller.signal,
+    });
+    if (authRes.status === 401) return { state: "bad-token" };
+    return authRes.ok ? { state: "connected" } : { state: "offline" };
+  } catch {
+    return { state: "offline" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshConnectionBadge() {
+  const settings = await getSettings();
+  if (!settings.enabled) {
+    setToolbarBadge("II", "#D97706", "Kestrel Download Bridge — Interception paused");
+    return;
+  }
+  if (!settings.token) {
+    setToolbarBadge("!", "#DC2626", "Kestrel Download Bridge — Token needed (click to connect)");
+    return;
+  }
+  const health = await checkBridgeHealth(settings);
+  if (health.state === "connected") {
+    setToolbarBadge("", "#10B981", "Kestrel Download Bridge — Connected & intercepting");
+  } else if (health.state === "bad-token") {
+    setToolbarBadge("!", "#DC2626", "Kestrel Download Bridge — Invalid token (paste fresh token)");
+  } else {
+    setToolbarBadge("OFF", "#64748B", "Kestrel Download Bridge — Desktop app offline");
   }
 }
 
@@ -71,23 +230,60 @@ async function handoffToKestrel(settings, payload, endpoint = "/api/v1/intercept
     );
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
-      return { ok: false, error: errBody.error || `HTTP ${res.status}` };
+      return {
+        ok: false,
+        status: res.status,
+        error: errBody.error || `HTTP ${res.status}`,
+      };
     }
     const item = await res.json().catch(() => null);
-    return { ok: true, item };
+    return { ok: true, status: res.status, item };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
   } finally {
     clearTimeout(timer);
   }
 }
 
 /**
- * Intercept downloads at `onDeterminingFilename` rather than `onCreated`:
- * - Redirects (`finalUrl`), `Content-Disposition` filename (`.zip`, `.exe`, etc.),
- *   and `fileSize` are already resolved.
- * - Returning `true` holds Chrome from finalizing the file while we hand it off to
- *   Kestrel's Dynamic Island, eliminating race conditions on fast ZIP downloads.
+ * Passive MV3 webRequest sniffer: records recent downloadable HTTP(S) responses
+ * (Content-Disposition attachments, installer/archive/media MIME types, known extensions)
+ * so SPA `fetch() -> blob:` downloads (Microsoft Store, SharePoint, web installers) can be
+ * traced back to their real upstream URL and handed off to Kestrel.
+ */
+if (chrome.webRequest?.onHeadersReceived) {
+  const onHeadersReceived = (details) => {
+    const candidate = extractWebRequestCandidate(details);
+    if (candidate) {
+      recordCandidate(candidate);
+    }
+  };
+  try {
+    chrome.webRequest.onHeadersReceived.addListener(
+      onHeadersReceived,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["responseHeaders", "extraHeaders"],
+    );
+  } catch {
+    chrome.webRequest.onHeadersReceived.addListener(
+      onHeadersReceived,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["responseHeaders"],
+    );
+  }
+}
+
+/**
+ * Intercept downloads at `onDeterminingFilename`:
+ * - Redirects (`finalUrl`), `Content-Disposition` filename, `mime`, and `fileSize` are resolved.
+ * - Immediately pauses Chrome's transfer at 0ms when settings are hydrated so fast small
+ *   installers/archives (e.g. 794 KB `.exe` / 15 KB `.zip`) never finish saving to disk first.
+ * - Resolves SPA `blob:` downloads (e.g. Microsoft Store installers) back to their real HTTP(S)
+ *   source via the `webRequest.onHeadersReceived` ring buffer.
  */
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   let suggested = false;
@@ -102,34 +298,80 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     }
   };
 
+  // Hold Chrome's network transfer synchronously at 0ms when we already know Kestrel is enabled.
+  const rawUrl = item.finalUrl || item.url || "";
+  const maybeCandidateUrl =
+    typeof rawUrl === "string" &&
+    (rawUrl.startsWith("http://") ||
+      rawUrl.startsWith("https://") ||
+      rawUrl.startsWith("blob:"));
+  let earlyPausePromise = null;
+  if (maybeCandidateUrl && (!cachedSettings || (cachedSettings.enabled && cachedSettings.token))) {
+    earlyPausePromise = chrome.downloads
+      .pause(item.id)
+      .then(() => true)
+      .catch(() => false);
+  }
+
   (async () => {
     const settings = await getSettings();
-    const decision = evaluateDownloadIntercept(item, settings);
+    let paused = earlyPausePromise ? await earlyPausePromise : false;
+
+    const resumeIfPaused = async () => {
+      if (paused) {
+        paused = false;
+        try {
+          await chrome.downloads.resume(item.id);
+        } catch {
+          // Ignore if Chrome already resumed or completed.
+        }
+      }
+    };
+
+    let resolvedBlobCandidate = null;
+    if (typeof rawUrl === "string" && rawUrl.startsWith("blob:")) {
+      const candidates = await loadCandidates();
+      resolvedBlobCandidate = resolveBlobUpstreamCandidate(item, candidates);
+    }
+
+    const decision = evaluateDownloadIntercept(item, settings, resolvedBlobCandidate);
 
     if (!decision.intercept) {
-      if (decision.reason === "blob-url") {
+      await resumeIfPaused();
+      const baseName = extractBaseFilename(item.filename) || "download";
+      if (decision.reason === "no-token") {
+        setToolbarBadge("!", "#DC2626", "Kestrel — Connect token to intercept downloads");
+        await recordLastStatus(`Skipped (${baseName}): Token not connected`);
+      } else if (decision.reason === "disabled") {
+        await recordLastStatus(`Skipped (${baseName}): Interception paused`);
+      } else if (decision.reason === "blob-url") {
+        await recordLastStatus(`Chrome kept browser-generated file (${baseName})`);
+      } else if (decision.reason === "below-min-size") {
         await recordLastStatus(
-          `Chrome kept browser-generated file (${extractBaseFilename(item.filename) || "blob"})`,
+          `Skipped (${baseName}): Below ${settings.minSizeMb} MB threshold`,
         );
       }
       finishSuggest();
       return;
     }
 
-    const downloadUrl = item.finalUrl || item.url;
-    const filename = extractBaseFilename(item.filename);
+    const downloadUrl = decision.downloadUrl || rawUrl;
+    const filename = decision.filename || extractBaseFilename(item.filename);
 
-    // Pause Chrome's download immediately so fast small files (like .zip archives)
-    // do not finish saving to disk while we hand off to Kestrel.
-    let paused = false;
-    try {
-      await chrome.downloads.pause(item.id);
-      paused = true;
-    } catch {
-      // Some downloads cannot be paused before first byte; continue handoff.
+    if (!paused) {
+      try {
+        await chrome.downloads.pause(item.id);
+        paused = true;
+      } catch {
+        // Some downloads cannot be paused before first byte; continue handoff.
+      }
     }
 
     const cookies = await buildCookieHeader(downloadUrl);
+    const referer =
+      item.referrer ||
+      (decision.resolvedFromBlob ? extractOrigin(rawUrl) || undefined : undefined);
+
     const result = await handoffToKestrel(
       settings,
       {
@@ -137,9 +379,9 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
         filename,
         fileSizeBytes: decision.fileSizeBytes,
         cookies,
-        referer: item.referrer || undefined,
+        referer,
         userAgent: navigator.userAgent,
-        source: "Chrome",
+        source: decision.resolvedFromBlob ? "Chrome (Web App)" : "Chrome",
       },
       "/api/v1/intercept",
     );
@@ -151,18 +393,22 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       } catch {
         // Download may have already been cancelled.
       }
-      await recordLastStatus(`Sent to Island: ${filename || downloadUrl}`);
+      flashSuccessBadge(filename);
+      await recordLastStatus(
+        decision.resolvedFromBlob
+          ? `Sent to Island (traced web app): ${filename || downloadUrl}`
+          : `Sent to Island: ${filename || downloadUrl}`,
+      );
       finishSuggest();
       return;
     }
 
     // Kestrel is offline or rejected the token — seamlessly fall back to Chrome.
-    if (paused) {
-      try {
-        await chrome.downloads.resume(item.id);
-      } catch {
-        // Ignore if Chrome already resumed or completed.
-      }
+    await resumeIfPaused();
+    if (result.status === 401) {
+      setToolbarBadge("!", "#DC2626", "Kestrel — Invalid token");
+    } else {
+      setToolbarBadge("OFF", "#64748B", "Kestrel — Desktop app offline");
     }
     await recordLastStatus(
       `Fallback to Chrome (${result.error || "Kestrel offline"})`,
@@ -176,6 +422,13 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "kestrel:refresh-badge") {
+    void hydrateSettings()
+      .then(() => refreshConnectionBadge())
+      .then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
   if (message?.type === "kestrel:send-url") {
     (async () => {
       const settings = await getSettings();
@@ -204,6 +457,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         },
         "/api/v1/intercept",
       );
+      if (res.ok) {
+        flashSuccessBadge(message.url);
+      }
       sendResponse(res);
     })();
     return true;
@@ -324,12 +580,33 @@ function registerContextMenus() {
   });
 }
 
+function ensureHealthAlarm() {
+  if (!chrome.alarms) return;
+  try {
+    chrome.alarms.create(HEALTH_ALARM_NAME, { periodInMinutes: 1 });
+  } catch {
+    // Ignore if alarms unavailable.
+  }
+}
+
+if (chrome.alarms?.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === HEALTH_ALARM_NAME) {
+      void refreshConnectionBadge();
+    }
+  });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   registerContextMenus();
+  ensureHealthAlarm();
+  void hydrateSettings().then(() => refreshConnectionBadge());
 });
 
 chrome.runtime.onStartup.addListener(() => {
   registerContextMenus();
+  ensureHealthAlarm();
+  void hydrateSettings().then(() => refreshConnectionBadge());
 });
 
 if (chrome.contextMenus?.onClicked) {
@@ -368,6 +645,7 @@ if (chrome.contextMenus?.onClicked) {
       );
 
       if (res.ok) {
+        flashSuccessBadge(target.filename);
         await recordLastStatus(
           `Sent to Island: ${target.filename || target.url}`,
         );
@@ -379,3 +657,7 @@ if (chrome.contextMenus?.onClicked) {
     })();
   });
 }
+
+// Warm settings cache & sync toolbar badge whenever the MV3 service worker wakes up.
+ensureHealthAlarm();
+void hydrateSettings().then(() => refreshConnectionBadge());

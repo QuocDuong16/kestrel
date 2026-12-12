@@ -6,6 +6,9 @@ import {
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
   evaluateDownloadIntercept,
+  extractWebRequestCandidate,
+  parseContentDisposition,
+  resolveBlobUpstreamCandidate,
   resolveContextMenuTarget,
 } from "../extension/intercept-rules.js";
 
@@ -134,5 +137,87 @@ describe("extension intercept-rules", () => {
     );
     assert.equal(pageVideo.ok, true);
     assert.equal(pageVideo.url, "https://www.tiktok.com/@creator/video/123456");
+  });
+
+  it("traces Microsoft Store fetch() -> blob: installer downloads back to their real HTTPS URL", () => {
+    const now = 1_700_000_000_000;
+    const candidate = extractWebRequestCandidate(
+      {
+        url: "https://get.microsoft.com/installer/download/9NCBCSZSJRSB?ocid=webpdpsms",
+        statusCode: 200,
+        tabId: 12,
+        initiator: "https://apps.microsoft.com",
+        responseHeaders: [
+          {
+            name: "Content-Disposition",
+            value: 'attachment; filename="Spotify - Music and Podcasts Installer.exe"',
+          },
+          { name: "Content-Type", value: "application/octet-stream" },
+          { name: "Content-Length", value: "813056" },
+        ],
+      },
+      now - 450,
+    );
+    assert.ok(candidate);
+    assert.equal(candidate.filename, "Spotify - Music and Podcasts Installer.exe");
+    assert.equal(candidate.contentLength, 813056);
+
+    const blobItem = {
+      url: "blob:https://apps.microsoft.com/8f42b621-1c92-4c3f-a8c1-1234567890ab",
+      filename: "Spotify - Music and Podcasts Installer (1).exe",
+      fileSize: 813056,
+    };
+
+    const matched = resolveBlobUpstreamCandidate(blobItem, [candidate], now);
+    assert.ok(matched);
+    assert.equal(matched.url, candidate.url);
+
+    const decision = evaluateDownloadIntercept(blobItem, CONNECTED_SETTINGS, matched);
+    assert.equal(decision.intercept, true);
+    assert.equal(decision.reason, "blob-upstream");
+    assert.equal(decision.resolvedFromBlob, true);
+    assert.equal(decision.downloadUrl, candidate.url);
+    assert.equal(decision.fileSizeBytes, 813056);
+
+    // Genuine offline client-generated blob (e.g. Canvas PNG export) must stay with Chrome.
+    const canvasBlob = {
+      url: "blob:https://excalidraw.com/9999-aaaa",
+      filename: "architecture-diagram.png",
+      fileSize: 42_100,
+    };
+    assert.equal(resolveBlobUpstreamCandidate(canvasBlob, [candidate], now), null);
+  });
+
+  it("intercepts binary/installer MIME types even when the URL has no file extension", () => {
+    const decision = evaluateDownloadIntercept(
+      {
+        url: "https://cdn.vendor.example/v2/download?token=abc",
+        filename: "installer_payload",
+        mime: "application/x-msdownload",
+        fileSize: 620_000,
+      },
+      { ...CONNECTED_SETTINGS, minSizeMb: 5 },
+    );
+    assert.equal(decision.intercept, true);
+    assert.equal(decision.reason, "known-mime");
+  });
+
+  it("parses RFC 5987 Content-Disposition filenames and supports IDM strict mode", () => {
+    const parsed = parseContentDisposition(
+      "attachment; filename=\"fallback.exe\"; filename*=UTF-8''Spotify%20Installer%20x64.exe",
+    );
+    assert.equal(parsed.isAttachment, true);
+    assert.equal(parsed.filename, "Spotify Installer x64.exe");
+
+    const strictDecision = evaluateDownloadIntercept(
+      {
+        url: "https://example.com/export/report.csv",
+        filename: "report.csv",
+        fileSize: 12_000,
+      },
+      { ...CONNECTED_SETTINGS, interceptAllDownloads: true, minSizeMb: 10 },
+    );
+    assert.equal(strictDecision.intercept, true);
+    assert.equal(strictDecision.reason, "all-downloads");
   });
 });

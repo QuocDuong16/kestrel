@@ -4,6 +4,16 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-12
+
+### Added
+- **IDM-Grade Web App `blob:` Download Tracer (`webRequest` Sniffer)**: Upgraded Kestrel Download Bridge (`extension/`) to passively observe `chrome.webRequest.onHeadersReceived` into an in-memory + `chrome.storage.session` ring buffer. When modern web apps (such as Microsoft Store web installers like `Spotify - Music and Podcasts Installer.exe`, SharePoint, or SPA download buttons) fetch a file via JS and trigger a `blob:` download, Kestrel automatically traces it back to the original upstream HTTP(S) URL (by filename, `Content-Length`, and origin) and opens the Quick Download Card on Dynamic Island, while safely leaving genuinely offline-generated blobs (e.g. canvas exports) to Chrome.
+- **MIME-Type Detection, Expanded Installer Extensions & IDM Strict Mode**: Added MIME-type matching (`application/x-msdownload`, `application/vnd.microsoft.portable-executable`, `application/x-msi`, `application/octet-stream`, archives, PDFs, `video/*`, `audio/*`), expanded installer/package/document extensions (`.msixbundle`, `.appx`, `.cab`, `.vsix`, `.docx`, `.xlsx`, `.torrent`, ...), and added a **"Catch ALL downloads (IDM mode)"** toggle in the extension popup.
+- **Live Toolbar Status Badge & Full Diagnostic Feedback**: Added a live status badge on the Chrome toolbar `K` icon (`!` red for missing/invalid token, `OFF` slate when Kestrel desktop is closed, `II` amber when paused, brief green `✓` flash on intercept) and clear skip/fallback reasons in the popup.
+
+### Fixed
+- **0ms Pause for Small/Fast Installers & Chrome PNA/LNA Compatibility**: Cached extension settings in RAM so `chrome.downloads.pause()` fires synchronously at `0ms` inside `onDeterminingFilename` before fast sub-1 MB installers finish writing to disk, and added `Access-Control-Allow-Private-Network: true` to Kestrel's local bridge server (`src-tauri/src/download/server.rs`) plus `http://localhost/*` host permission for modern Chrome Local Network Access preflights.
+
 ## [0.3.4] - 2026-12-11
 
 ### Fixed
