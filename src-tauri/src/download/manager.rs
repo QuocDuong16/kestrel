@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use crate::state::AppState;
 use crate::{island, platform};
 
-use super::aria2::{Aria2Client, record_to_download_item};
+use super::aria2::{ARIA2_MAX_CONNECTIONS_NUM, Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
 use super::routing::{
@@ -20,11 +21,12 @@ use super::routing::{
 };
 use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
-    DownloadsSnapshot, InterceptDownloadRequest, MediaTabReport, PendingIntercept,
+    DownloadTransferDetails, DownloadsSnapshot, InterceptDownloadRequest, MediaTabReport,
+    PendingIntercept,
 };
 use super::ytdlp::{
-    YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_progress_line,
-    spawn_ytdlp,
+    YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_phase_line,
+    parse_ytdlp_progress_line, spawn_ytdlp,
 };
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
@@ -542,7 +544,14 @@ impl DownloadManager {
             progress: 0.0,
             eta_seconds: None,
             connections: 0,
+            max_connections: ARIA2_MAX_CONNECTIONS_NUM,
             status: DownloadStatus::Queued,
+            phase: Some("queued".to_string()),
+            phase_label: Some("Connecting...".to_string()),
+            num_pieces: 0,
+            completed_pieces: 0,
+            piece_length: 0,
+            chunk_map: Vec::new(),
             error_message: None,
             created_at_ms,
             completed_at_ms: None,
@@ -587,7 +596,14 @@ impl DownloadManager {
             progress: 0.0,
             eta_seconds: None,
             connections: 1,
+            max_connections: 1,
             status: DownloadStatus::Active,
+            phase: Some("connecting".to_string()),
+            phase_label: Some("Resolving media streams...".to_string()),
+            num_pieces: 0,
+            completed_pieces: 0,
+            piece_length: 0,
+            chunk_map: Vec::new(),
             error_message: None,
             created_at_ms,
             completed_at_ms: None,
@@ -613,6 +629,7 @@ impl DownloadManager {
 
         let inner_for_line = Arc::clone(&self.inner);
         let id_for_line = id.clone();
+        let stream_counter = Arc::new(AtomicUsize::new(0));
         let inner_for_done = Arc::clone(&self.inner);
         let id_for_done = id.clone();
 
@@ -620,6 +637,22 @@ impl DownloadManager {
             &app,
             args,
             move |line| {
+                if line.trim().starts_with("[download] Destination:") {
+                    stream_counter.fetch_add(1, Ordering::Relaxed);
+                }
+                let seen_streams = stream_counter.load(Ordering::Relaxed);
+                if let Some((phase, phase_label)) = parse_ytdlp_phase_line(line, seen_streams)
+                    && let Ok(mut map) = inner_for_line.ytdlp_items.write()
+                    && let Some(item) = map.get_mut(&id_for_line)
+                {
+                    item.phase = Some(phase.clone());
+                    item.phase_label = Some(phase_label);
+                    if phase == "merging" {
+                        item.speed_bytes_per_sec = 0;
+                        item.eta_seconds = None;
+                        item.progress = item.progress.max(99.0);
+                    }
+                }
                 if let Some(dest) = parse_ytdlp_destination_line(line)
                     && let Ok(mut map) = inner_for_line.ytdlp_items.write()
                     && let Some(item) = map.get_mut(&id_for_line)
@@ -644,6 +677,10 @@ impl DownloadManager {
                     }
                     item.eta_seconds = prog.eta_seconds;
                     item.status = DownloadStatus::Active;
+                    if item.phase.as_deref() == Some("connecting") || item.phase.is_none() {
+                        item.phase = Some("downloading_video".to_string());
+                        item.phase_label = Some("Downloading media stream".to_string());
+                    }
                 }
             },
             move |outcome| {
@@ -660,6 +697,8 @@ impl DownloadManager {
                             let done_ms = now_ms();
                             item.status = DownloadStatus::Complete;
                             item.progress = 100.0;
+                            item.phase = Some("complete".to_string());
+                            item.phase_label = Some("Merged & ready".to_string());
                             if item.total_bytes > 0 {
                                 item.completed_bytes = item.total_bytes;
                             }
@@ -674,6 +713,8 @@ impl DownloadManager {
                         Err(err) => {
                             if item.status != DownloadStatus::Removed {
                                 item.status = DownloadStatus::Error;
+                                item.phase = Some("error".to_string());
+                                item.phase_label = Some("Download failed".to_string());
                                 item.error_message = Some(err);
                             }
                         }
@@ -694,6 +735,82 @@ impl DownloadManager {
             "started yt-dlp video download"
         );
         Ok(initial_item)
+    }
+
+    pub async fn get_download_details(&self, id: &str) -> Result<DownloadTransferDetails, String> {
+        let snapshot = self.snapshot();
+        let item = snapshot
+            .items
+            .iter()
+            .find(|entry| entry.id == id)
+            .cloned()
+            .ok_or_else(|| "Download item not found.".to_string())?;
+
+        let servers = if item.engine == DownloadEngine::Aria2
+            && matches!(
+                item.status,
+                DownloadStatus::Active | DownloadStatus::Paused | DownloadStatus::Queued
+            )
+            && self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false)
+            && let Some(gid) = item.gid.as_deref()
+        {
+            self.inner.aria2.get_servers(gid).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
+        let assembly_mode = match item.engine {
+            DownloadEngine::Aria2 => {
+                "Direct-offset write · pieces assemble in place with zero rebuild wait".to_string()
+            }
+            DownloadEngine::YtDlp => {
+                "Adaptive streams · FFmpeg muxes video + audio upon completion".to_string()
+            }
+        };
+
+        let phase = item
+            .phase
+            .clone()
+            .unwrap_or_else(|| format!("{:?}", item.status).to_ascii_lowercase());
+        let phase_label = item
+            .phase_label
+            .clone()
+            .unwrap_or_else(|| match item.status {
+                DownloadStatus::Complete => "Complete".to_string(),
+                DownloadStatus::Paused => "Paused".to_string(),
+                DownloadStatus::Error => "Error".to_string(),
+                DownloadStatus::Queued => "Queued".to_string(),
+                DownloadStatus::Active => "Downloading".to_string(),
+                DownloadStatus::Removed => "Removed".to_string(),
+            });
+
+        let active_connections = if !servers.is_empty() {
+            servers.len() as u32
+        } else {
+            item.connections
+        };
+
+        Ok(DownloadTransferDetails {
+            id: item.id,
+            engine: item.engine,
+            status: item.status,
+            phase,
+            phase_label,
+            assembly_mode,
+            active_connections,
+            max_connections: if item.max_connections > 0 {
+                item.max_connections
+            } else if item.engine == DownloadEngine::Aria2 {
+                ARIA2_MAX_CONNECTIONS_NUM
+            } else {
+                1
+            },
+            num_pieces: item.num_pieces,
+            completed_pieces: item.completed_pieces,
+            piece_length: item.piece_length,
+            chunk_map: item.chunk_map,
+            servers,
+        })
     }
 
     pub async fn pause_download(&self, id: &str) -> Result<(), String> {
@@ -1049,7 +1166,14 @@ mod tests {
             },
             eta_seconds: None,
             connections: 16,
+            max_connections: 16,
             status,
+            phase: None,
+            phase_label: None,
+            num_pieces: 0,
+            completed_pieces: 0,
+            piece_length: 0,
+            chunk_map: Vec::new(),
             error_message: None,
             created_at_ms: 1,
             completed_at_ms: None,

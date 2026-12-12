@@ -187,6 +187,46 @@ pub fn parse_ytdlp_destination_line(line: &str) -> Option<String> {
     None
 }
 
+/// Detects yt-dlp pipeline phase transitions (`downloading_video` -> `downloading_audio` -> `merging`).
+pub fn parse_ytdlp_phase_line(line: &str, stream_count: usize) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if trimmed.starts_with("[Merger]")
+        || trimmed.starts_with("[VideoRemuxer]")
+        || trimmed.starts_with("[Fixup")
+    {
+        return Some((
+            "merging".to_string(),
+            "Merging video + audio (FFmpeg)".to_string(),
+        ));
+    }
+    if trimmed.starts_with("[ExtractAudio]") {
+        return Some((
+            "merging".to_string(),
+            "Extracting audio (FFmpeg)".to_string(),
+        ));
+    }
+    if let Some(dest) = trimmed.strip_prefix("[download] Destination:") {
+        let lower = dest.to_ascii_lowercase();
+        if stream_count >= 2
+            || lower.ends_with(".m4a")
+            || lower.ends_with(".opus")
+            || lower.ends_with(".mp3")
+            || lower.contains(".f140.")
+            || lower.contains(".f251.")
+        {
+            return Some((
+                "downloading_audio".to_string(),
+                "Downloading audio stream (2/2)".to_string(),
+            ));
+        }
+        return Some((
+            "downloading_video".to_string(),
+            "Downloading video stream (1/2)".to_string(),
+        ));
+    }
+    None
+}
+
 /// Spawns `yt-dlp` via Tauri v2 sidecar (falling back to system `yt-dlp` on Linux dev)
 /// and returns a cancellation handle.
 pub fn spawn_ytdlp<FLine, FDone>(
@@ -483,6 +523,24 @@ mod tests {
         assert_eq!(
             parse_ytdlp_destination_line("[Merger] Merging formats into \"/downloads/demo.mkv\""),
             Some("/downloads/demo.mkv".to_string())
+        );
+        assert_eq!(
+            super::parse_ytdlp_phase_line("[download] Destination: /downloads/demo.f137.mp4", 1)
+                .map(|(p, _)| p),
+            Some("downloading_video".to_string())
+        );
+        assert_eq!(
+            super::parse_ytdlp_phase_line("[download] Destination: /downloads/demo.f140.m4a", 2)
+                .map(|(p, _)| p),
+            Some("downloading_audio".to_string())
+        );
+        assert_eq!(
+            super::parse_ytdlp_phase_line(
+                "[Merger] Merging formats into \"/downloads/demo.mp4\"",
+                2
+            )
+            .map(|(p, _)| p),
+            Some("merging".to_string())
         );
     }
 }

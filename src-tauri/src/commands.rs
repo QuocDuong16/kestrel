@@ -10,8 +10,8 @@ use crate::cleaner::{
 use crate::clipboard::{ClipboardEntry, ClipboardEntryKind, ClipboardStore};
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadItem, DownloadManager, DownloadPrefill,
-    DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest, PendingIntercept,
-    current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
+    DownloadTransferDetails, DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest,
+    PendingIntercept, current_ffmpeg_status, install_ffmpeg_on_demand, ytdlp,
 };
 use crate::media::{
     MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
@@ -193,6 +193,14 @@ pub fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, Stri
 #[tauri::command]
 pub fn get_downloads_snapshot(manager: State<'_, DownloadManager>) -> DownloadsSnapshot {
     manager.snapshot()
+}
+
+#[tauri::command]
+pub async fn get_download_details(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<DownloadTransferDetails, String> {
+    manager.get_download_details(&id).await
 }
 
 #[tauri::command]

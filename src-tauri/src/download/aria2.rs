@@ -14,12 +14,14 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use super::routing::{compute_eta_seconds, compute_progress_percent};
-use super::types::{DownloadEngine, DownloadItem, DownloadStatus};
+use super::types::{DownloadConnectionInfo, DownloadEngine, DownloadItem, DownloadStatus};
 
 /// High-speed multi-segment defaults matching IDM-style transfer acceleration.
 pub const ARIA2_MAX_CONNECTIONS: &str = "16";
+pub const ARIA2_MAX_CONNECTIONS_NUM: u32 = 16;
 pub const ARIA2_SPLIT: &str = "16";
 pub const ARIA2_MIN_SPLIT_SIZE: &str = "1M";
+pub const CHUNK_MAP_BUCKETS: usize = 32;
 
 /// Fallback browser User-Agent for manual URLs so CDNs don't block `aria2/x.y.z`.
 /// Overridden per-download whenever Chrome Extension supplies the live browser UA.
@@ -69,11 +71,39 @@ pub struct Aria2StatusRecord {
     #[serde(default)]
     pub connections: String,
     #[serde(default)]
+    pub num_pieces: String,
+    #[serde(default)]
+    pub piece_length: String,
+    #[serde(default)]
+    pub bitfield: Option<String>,
+    #[serde(default)]
+    pub verified_length: Option<String>,
+    #[serde(default)]
+    pub verify_integrity_pending: Option<String>,
+    #[serde(default)]
     pub dir: String,
     #[serde(default)]
     pub error_message: Option<String>,
     #[serde(default)]
     pub files: Vec<Aria2FileRecord>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Aria2FileServersRecord {
+    #[serde(default)]
+    servers: Vec<Aria2ServerEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Aria2ServerEntry {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    current_uri: String,
+    #[serde(default)]
+    download_speed: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -317,6 +347,11 @@ impl Aria2Client {
             "completedLength",
             "downloadSpeed",
             "connections",
+            "numPieces",
+            "pieceLength",
+            "bitfield",
+            "verifiedLength",
+            "verifyIntegrityPending",
             "dir",
             "errorMessage",
             "files"
@@ -338,6 +373,13 @@ impl Aria2Client {
         all.extend(waiting);
         all.extend(stopped);
         Ok(all)
+    }
+
+    pub async fn get_servers(&self, gid: &str) -> Result<Vec<DownloadConnectionInfo>, String> {
+        let records: Vec<Aria2FileServersRecord> = self
+            .call("aria2.getServers", vec![Value::String(gid.to_string())])
+            .await?;
+        Ok(flatten_aria2_servers(&records))
     }
 
     pub async fn pause(&self, gid: &str) -> Result<String, String> {
@@ -391,6 +433,99 @@ impl Drop for Aria2Client {
     }
 }
 
+fn extract_host_from_uri(uri: &str) -> String {
+    let trimmed = uri.trim();
+    if let Some((_, rest)) = trimmed.split_once("://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        let host_port = authority.rsplit('@').next().unwrap_or(authority);
+        if !host_port.is_empty() {
+            return host_port.to_string();
+        }
+    }
+    "mirror".to_string()
+}
+
+fn flatten_aria2_servers(records: &[Aria2FileServersRecord]) -> Vec<DownloadConnectionInfo> {
+    let mut out = Vec::new();
+    let mut idx = 1u32;
+    for file in records {
+        for srv in &file.servers {
+            let active_uri = if !srv.current_uri.trim().is_empty() {
+                srv.current_uri.trim().to_string()
+            } else {
+                srv.uri.trim().to_string()
+            };
+            let speed = srv.download_speed.parse::<u64>().unwrap_or(0);
+            let status = if speed > 0 {
+                "receiving".to_string()
+            } else {
+                "connecting".to_string()
+            };
+            let host = extract_host_from_uri(&active_uri);
+            out.push(DownloadConnectionInfo {
+                index: idx,
+                uri: active_uri,
+                host,
+                speed_bytes_per_sec: speed,
+                status,
+            });
+            idx = idx.saturating_add(1);
+        }
+    }
+    out
+}
+
+/// Decodes aria2's hex `bitfield` (MSB-first per byte) into `(completed_pieces, bucket_percents)`
+/// where `bucket_percents` has at most `max_buckets` entries in `0..=100`.
+pub fn summarize_bitfield_chunks(
+    bitfield_hex: &str,
+    num_pieces: u32,
+    max_buckets: usize,
+) -> (u32, Vec<u8>) {
+    let hex = bitfield_hex.trim();
+    if hex.is_empty() || max_buckets == 0 {
+        return (0, Vec::new());
+    }
+
+    let mut piece_bits: Vec<bool> = Vec::with_capacity(hex.len() * 4);
+    for ch in hex.bytes() {
+        let nibble = match ch {
+            b'0'..=b'9' => ch - b'0',
+            b'a'..=b'f' => ch - b'a' + 10,
+            b'A'..=b'F' => ch - b'A' + 10,
+            _ => continue,
+        };
+        for shift in (0..4).rev() {
+            piece_bits.push(((nibble >> shift) & 1) == 1);
+        }
+    }
+
+    let total_pieces = if num_pieces > 0 {
+        (num_pieces as usize).min(piece_bits.len())
+    } else {
+        piece_bits.len()
+    };
+    if total_pieces == 0 {
+        return (0, Vec::new());
+    }
+    piece_bits.truncate(total_pieces);
+
+    let completed = piece_bits.iter().filter(|&&done| done).count() as u32;
+    let bucket_count = total_pieces.min(max_buckets);
+    let mut buckets = Vec::with_capacity(bucket_count);
+
+    for bucket_idx in 0..bucket_count {
+        let start = bucket_idx * total_pieces / bucket_count;
+        let end = ((bucket_idx + 1) * total_pieces / bucket_count).max(start + 1);
+        let slice = &piece_bits[start..end.min(total_pieces)];
+        let done_in_bucket = slice.iter().filter(|&&done| done).count();
+        let pct = ((done_in_bucket * 100) / slice.len().max(1)).min(100) as u8;
+        buckets.push(pct);
+    }
+
+    (completed, buckets)
+}
+
 /// Converts a raw `aria2` RPC status record into a normalized `DownloadItem`.
 pub fn record_to_download_item(
     record: &Aria2StatusRecord,
@@ -402,6 +537,8 @@ pub fn record_to_download_item(
     let completed_bytes = record.completed_length.parse::<u64>().unwrap_or(0);
     let speed_bytes_per_sec = record.download_speed.parse::<u64>().unwrap_or(0);
     let connections = record.connections.parse::<u32>().unwrap_or(0);
+    let num_pieces = record.num_pieces.parse::<u32>().unwrap_or(0);
+    let piece_length = record.piece_length.parse::<u64>().unwrap_or(0);
 
     let first_file = record.files.first();
     let file_path = first_file
@@ -448,6 +585,55 @@ pub fn record_to_download_item(
         None
     };
 
+    let (completed_pieces, chunk_map) = if status == DownloadStatus::Complete {
+        let total = num_pieces.max(1);
+        let buckets = (total as usize).clamp(1, CHUNK_MAP_BUCKETS);
+        (total, vec![100u8; buckets])
+    } else if let Some(bf) = record.bitfield.as_deref() {
+        summarize_bitfield_chunks(bf, num_pieces, CHUNK_MAP_BUCKETS)
+    } else {
+        (0, Vec::new())
+    };
+
+    let is_verifying = record
+        .verify_integrity_pending
+        .as_deref()
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        || record
+            .verified_length
+            .as_deref()
+            .and_then(|v| v.parse::<u64>().ok())
+            .is_some_and(|v| v > 0 && status == DownloadStatus::Active);
+
+    let (phase, phase_label) = match status {
+        DownloadStatus::Complete => (
+            "complete".to_string(),
+            "Direct-offset assembled · Ready".to_string(),
+        ),
+        DownloadStatus::Paused => ("paused".to_string(), "Paused".to_string()),
+        DownloadStatus::Error => ("error".to_string(), "Transfer failed".to_string()),
+        DownloadStatus::Queued => ("queued".to_string(), "Waiting in queue".to_string()),
+        DownloadStatus::Removed => ("removed".to_string(), "Cancelled".to_string()),
+        DownloadStatus::Active => {
+            if is_verifying {
+                ("verifying".to_string(), "Verifying integrity".to_string())
+            } else if connections == 0 && speed_bytes_per_sec == 0 && completed_bytes == 0 {
+                (
+                    "connecting".to_string(),
+                    "Connecting to server...".to_string(),
+                )
+            } else {
+                let streams = connections.max(1);
+                let label = if streams == 1 {
+                    "1 stream · Direct-offset write".to_string()
+                } else {
+                    format!("{streams} parallel streams · Direct-offset write")
+                };
+                ("downloading".to_string(), label)
+            }
+        }
+    };
+
     DownloadItem {
         id: record.gid.clone(),
         gid: Some(record.gid.clone()),
@@ -462,7 +648,14 @@ pub fn record_to_download_item(
         progress,
         eta_seconds,
         connections,
+        max_connections: ARIA2_MAX_CONNECTIONS_NUM,
         status,
+        phase: Some(phase),
+        phase_label: Some(phase_label),
+        num_pieces,
+        completed_pieces,
+        piece_length,
+        chunk_map,
         error_message: record
             .error_message
             .clone()
@@ -478,8 +671,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        ARIA2_SIDECAR_NAME, Aria2FileRecord, Aria2StatusRecord, Aria2UriRecord, build_aria2_args,
-        record_to_download_item,
+        ARIA2_SIDECAR_NAME, Aria2FileRecord, Aria2FileServersRecord, Aria2ServerEntry,
+        Aria2StatusRecord, Aria2UriRecord, build_aria2_args, flatten_aria2_servers,
+        record_to_download_item, summarize_bitfield_chunks,
     };
     use crate::download::types::DownloadStatus;
 
@@ -524,6 +718,11 @@ mod tests {
             completed_length: "250000".to_string(),
             download_speed: "125000".to_string(),
             connections: "16".to_string(),
+            num_pieces: "8".to_string(),
+            piece_length: "131072".to_string(),
+            bitfield: Some("a5".to_string()), // 1010_0101 -> 4 completed pieces out of 8
+            verified_length: None,
+            verify_integrity_pending: None,
             dir: "/downloads".to_string(),
             error_message: None,
             files: vec![Aria2FileRecord {
@@ -538,7 +737,44 @@ mod tests {
         assert_eq!(item.status, DownloadStatus::Active);
         assert_eq!(item.filename, "installer.iso");
         assert_eq!(item.connections, 16);
+        assert_eq!(item.max_connections, 16);
+        assert_eq!(item.num_pieces, 8);
+        assert_eq!(item.completed_pieces, 4);
+        assert_eq!(item.chunk_map, vec![100, 0, 100, 0, 0, 100, 0, 100]);
+        assert_eq!(item.phase.as_deref(), Some("downloading"));
         assert!((item.progress - 25.0).abs() < f64::EPSILON);
         assert_eq!(item.eta_seconds, Some(6));
+    }
+
+    #[test]
+    fn summarizes_large_bitfields_and_flattens_aria2_servers() {
+        // 64 pieces: first 32 done (`ffffffff`), next 32 empty (`00000000`) -> 32 buckets
+        let (done, buckets) = summarize_bitfield_chunks("ffffffff00000000", 64, 32);
+        assert_eq!(done, 32);
+        assert_eq!(buckets.len(), 32);
+        assert!(buckets[..16].iter().all(|&v| v == 100));
+        assert!(buckets[16..].iter().all(|&v| v == 0));
+
+        let servers = flatten_aria2_servers(&[Aria2FileServersRecord {
+            servers: vec![
+                Aria2ServerEntry {
+                    uri: "https://cdn1.example.com/big.iso".to_string(),
+                    current_uri: "https://edge-01.cdn.example.com/big.iso".to_string(),
+                    download_speed: "2048000".to_string(),
+                },
+                Aria2ServerEntry {
+                    uri: "https://cdn1.example.com/big.iso".to_string(),
+                    current_uri: String::new(),
+                    download_speed: "0".to_string(),
+                },
+            ],
+        }]);
+        assert_eq!(servers.len(), 2);
+        assert_eq!(servers[0].index, 1);
+        assert_eq!(servers[0].host, "edge-01.cdn.example.com");
+        assert_eq!(servers[0].status, "receiving");
+        assert_eq!(servers[1].index, 2);
+        assert_eq!(servers[1].host, "cdn1.example.com");
+        assert_eq!(servers[1].status, "connecting");
     }
 }

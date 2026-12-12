@@ -15,6 +15,7 @@ import type {
   DownloadItem,
   SystemGlance,
 } from "../../lib/tauri";
+import { ChunkProgressBar } from "../ChunkProgressBar";
 import { ProgressRing } from "../ProgressRing";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
 
@@ -62,23 +63,39 @@ export function IslandDownloadCard({
             <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#A8AACB] tabular-nums">
               <span
                 className={`font-medium ${
-                  item.status === "paused"
+                  item.status === "paused" || item.phase === "merging"
                     ? "text-[#F5B69E]"
                     : "text-[#8DB9F0]"
                 }`}
               >
                 {item.status === "paused"
                   ? "Paused"
-                  : formatSpeed(item.speedBytesPerSec)}
+                  : item.phase === "merging"
+                    ? "Merging (FFmpeg)"
+                    : formatSpeed(item.speedBytesPerSec)}
               </span>
               <span aria-hidden="true" className="text-[#686B8F]">
                 ·
               </span>
               <span>{Math.round(item.progress)}%</span>
-              <span aria-hidden="true" className="text-[#686B8F]">
-                ·
-              </span>
-              <span>ETA {formatEta(item.etaSeconds)}</span>
+              {item.engine === "aria2" && item.connections > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-[#686B8F]">
+                    ·
+                  </span>
+                  <span className="font-mono text-[10.5px] text-[#C9CBE6]">
+                    {item.connections}/{item.maxConnections ?? 16}×
+                  </span>
+                </>
+              )}
+              {item.phase !== "merging" && (
+                <>
+                  <span aria-hidden="true" className="text-[#686B8F]">
+                    ·
+                  </span>
+                  <span>ETA {formatEta(item.etaSeconds)}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -119,16 +136,14 @@ export function IslandDownloadCard({
         </div>
       </div>
 
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E9E8F8]/[0.1]">
-        <div
-          className={`h-full rounded-full transition-[width] duration-300 ${
-            item.status === "paused" ? "bg-[#F5B69E]" : "bg-[#8DB9F0]"
-          }`}
-          style={{
-            width: `${Math.max(2, Math.min(100, item.progress))}%`,
-          }}
-        />
-      </div>
+      <ChunkProgressBar
+        progress={item.progress}
+        status={item.status}
+        phase={item.phase}
+        chunkMap={item.chunkMap}
+        size="compact"
+        tone="island"
+      />
 
       <div className="flex items-center gap-1.5">
         <button

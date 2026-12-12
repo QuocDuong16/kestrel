@@ -128,6 +128,7 @@ pub fn run() {
             commands::set_auto_hide_when_idle,
             commands::set_autostart_enabled,
             commands::get_downloads_snapshot,
+            commands::get_download_details,
             commands::get_bridge_info,
             commands::regenerate_bridge_token,
             commands::add_download,

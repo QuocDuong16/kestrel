@@ -460,4 +460,99 @@ describe("Dashboard", () => {
     );
     expect(deleteFileSpy).toHaveBeenCalledWith("gid-done-zip");
   });
+
+  it("renders segmented chunk progress and expands IDM Transfer Inspector with live per-connection telemetry", async () => {
+    const activeItem: tauriBridge.DownloadItem = {
+      id: "gid-iso-16",
+      gid: "gid-iso-16",
+      engine: "aria2",
+      url: "https://cdn.example.com/ubuntu-24.04.iso",
+      filename: "ubuntu-24.04.iso",
+      saveDir: "C:/Users/niand/Downloads",
+      filePath: "C:/Users/niand/Downloads/ubuntu-24.04.iso",
+      totalBytes: 256 * 1024 * 1024,
+      completedBytes: 128 * 1024 * 1024,
+      speedBytesPerSec: 16 * 1024 * 1024,
+      progress: 50,
+      etaSeconds: 8,
+      connections: 12,
+      maxConnections: 16,
+      status: "active",
+      phase: "downloading",
+      phaseLabel: "12 parallel streams · Direct-offset write",
+      numPieces: 256,
+      completedPieces: 128,
+      pieceLength: 1024 * 1024,
+      chunkMap: [100, 100, 50, 0, 100, 25, 0, 100],
+      errorMessage: null,
+      createdAtMs: 5_000,
+    };
+
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [activeItem],
+      activeCount: 1,
+      totalSpeedBytesPerSec: activeItem.speedBytesPerSec,
+      overallProgress: 50,
+      primaryItem: activeItem,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+    const detailsSpy = vi
+      .spyOn(tauriBridge, "getDownloadDetails")
+      .mockResolvedValue({
+        id: "gid-iso-16",
+        engine: "aria2",
+        status: "active",
+        phase: "downloading",
+        phaseLabel: "12 parallel streams · Direct-offset write",
+        assemblyMode:
+          "Direct-offset write · pieces assemble in place with zero rebuild wait",
+        activeConnections: 12,
+        maxConnections: 16,
+        numPieces: 256,
+        completedPieces: 128,
+        pieceLength: 1024 * 1024,
+        chunkMap: [100, 100, 50, 0, 100, 25, 0, 100],
+        servers: [
+          {
+            index: 1,
+            uri: "https://edge-01.cdn.example.com/ubuntu-24.04.iso",
+            host: "edge-01.cdn.example.com",
+            speedBytesPerSec: 2_400_000,
+            status: "receiving",
+          },
+          {
+            index: 2,
+            uri: "https://edge-02.cdn.example.com/ubuntu-24.04.iso",
+            host: "edge-02.cdn.example.com",
+            speedBytesPerSec: 1_900_000,
+            status: "receiving",
+          },
+        ],
+      });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    expect(await screen.findByText("ubuntu-24.04.iso")).toBeInTheDocument();
+    expect(screen.getByText("aria2c · 12/16 streams")).toBeInTheDocument();
+    expect(screen.getByTestId("downloads-live-streams")).toHaveTextContent(
+      "12 streams",
+    );
+    expect(screen.getByTestId("chunk-progress-segmented")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Transfer details for ubuntu-24.04.iso",
+      }),
+    );
+
+    const inspector = await screen.findByTestId("download-transfer-inspector");
+    expect(detailsSpy).toHaveBeenCalledWith("gid-iso-16");
+    expect(inspector).toHaveTextContent("128 / 256 pieces");
+    expect(inspector).toHaveTextContent("Direct-offset write");
+    expect(await screen.findByTestId("inspector-server-grid")).toHaveTextContent(
+      "edge-01.cdn.example.com",
+    );
+    expect(screen.getByTestId("inspector-server-grid")).toHaveTextContent("#2");
+  });
 });

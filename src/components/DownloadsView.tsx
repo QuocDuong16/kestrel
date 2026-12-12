@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertCircle,
   Check,
   Clock,
@@ -38,7 +39,9 @@ import type {
   DownloadsSnapshot,
   FfmpegStatus,
 } from "../lib/tauri";
+import { ChunkProgressBar } from "./ChunkProgressBar";
 import { DownloadErrorModal } from "./DownloadErrorModal";
+import { DownloadTransferInspector } from "./DownloadTransferInspector";
 import { FileTypeBadge } from "./FileTypeBadge";
 
 type DownloadFilter = "all" | "active" | "completed";
@@ -118,6 +121,9 @@ export function DownloadsView({
   const [submitting, setSubmitting] = useState(false);
   const [inspectedErrorItem, setInspectedErrorItem] =
     useState<DownloadItem | null>(null);
+  const [expandedDetailsId, setExpandedDetailsId] = useState<string | null>(
+    null,
+  );
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
 
@@ -339,6 +345,20 @@ export function DownloadsView({
           </div>
 
           <div className="flex items-center gap-3 text-xs">
+            {downloads.activeCount > 0 && (
+              <span
+                data-testid="downloads-live-streams"
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-accent/35 bg-sky-accent/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-sky-text tabular-nums"
+              >
+                <Activity className="h-3 w-3" />
+                <span>
+                  {downloads.items
+                    .filter((i) => i.status === "active")
+                    .reduce((acc, i) => acc + Math.max(1, i.connections), 0)}{" "}
+                  streams · {formatSpeed(downloads.totalSpeedBytesPerSec)}
+                </span>
+              </span>
+            )}
             {clipboardNotice && (
               <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-status-ready">
                 <Check className="h-3 w-3" />
@@ -385,6 +405,24 @@ export function DownloadsView({
                 item.status === "active" || item.status === "queued";
               const isComplete = item.status === "complete";
               const isError = item.status === "error";
+              const isMerging = item.phase === "merging" && !isComplete && !isError;
+              const isDetailsOpen = expandedDetailsId === item.id;
+              const maxConns =
+                item.maxConnections ?? (item.engine === "aria2" ? 16 : 1);
+              const engineBadgeText =
+                item.engine === "aria2"
+                  ? isActive
+                    ? `aria2c · ${item.connections}/${maxConns} streams`
+                    : item.numPieces && item.numPieces > 1
+                      ? `aria2c · ${item.numPieces} pcs`
+                      : "aria2c"
+                  : isMerging
+                    ? "FFmpeg Merging"
+                    : item.phase === "downloading_audio" && isActive
+                      ? "yt-dlp · Audio 2/2"
+                      : item.phase === "downloading_video" && isActive
+                        ? "yt-dlp · Video 1/2"
+                        : "yt-dlp";
               const durationLabel = formatDuration(item.durationSecs);
               const avgSpeedBytes =
                 isComplete &&
@@ -422,10 +460,16 @@ export function DownloadsView({
                           <span className="truncate text-[13px] font-medium text-ink">
                             {item.filename}
                           </span>
-                          <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-                            {item.engine === "aria2"
-                              ? `aria2c ×${item.connections || 16}`
-                              : "yt-dlp"}
+                          <span
+                            className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
+                              isMerging
+                                ? "border-sunset-accent/50 bg-sunset-soft text-sunset-text"
+                                : isActive && item.engine === "aria2"
+                                  ? "border-sky-accent/35 bg-sky-accent/10 text-sky-text"
+                                  : "border-border-subtle bg-recessed text-ink-secondary"
+                            }`}
+                          >
+                            {engineBadgeText}
                           </span>
                           {isError ? (
                             <button
@@ -490,6 +534,25 @@ export function DownloadsView({
 
                           <button
                             type="button"
+                            onClick={() =>
+                              setExpandedDetailsId((prev) =>
+                                prev === item.id ? null : item.id,
+                              )
+                            }
+                            aria-label={`Transfer details for ${item.filename}`}
+                            aria-expanded={isDetailsOpen}
+                            title="Show segment map, assembly mode & active connections"
+                            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+                              isDetailsOpen
+                                ? "bg-sky-accent/15 text-sky-text"
+                                : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
+                            }`}
+                          >
+                            <Activity className="h-3.5 w-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => void onItemAction("folder", item)}
                             aria-label={`Open folder for ${item.filename}`}
                             title="Open containing folder"
@@ -520,20 +583,14 @@ export function DownloadsView({
                         </div>
                       </div>
 
-                      <div className="mt-2 h-[3.5px] w-full overflow-hidden rounded-full bg-track">
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-200 ${
-                            isComplete
-                              ? "bg-status-ready-dot"
-                              : isError
-                                ? "bg-status-error"
-                                : isPaused
-                                  ? "bg-sunset-accent"
-                                  : "bg-sky-accent"
-                          }`}
-                          style={{
-                            width: `${Math.max(0, Math.min(100, item.progress))}%`,
-                          }}
+                      <div className="mt-2">
+                        <ChunkProgressBar
+                          progress={item.progress}
+                          status={item.status}
+                          phase={item.phase}
+                          chunkMap={item.chunkMap}
+                          size="row"
+                          tone="dashboard"
                         />
                       </div>
 
@@ -555,10 +612,19 @@ export function DownloadsView({
                         <div className="flex items-center gap-2.5">
                           {isActive && (
                             <>
-                              <span className="font-medium text-ink">
-                                {formatSpeed(item.speedBytesPerSec)}
-                              </span>
-                              <span>ETA {formatEta(item.etaSeconds)}</span>
+                              {isMerging ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-sunset-text">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <span>Merging with FFmpeg...</span>
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="font-medium text-ink">
+                                    {formatSpeed(item.speedBytesPerSec)}
+                                  </span>
+                                  <span>ETA {formatEta(item.etaSeconds)}</span>
+                                </>
+                              )}
                             </>
                           )}
                           {isComplete && durationLabel && (
@@ -588,6 +654,10 @@ export function DownloadsView({
                           )}
                         </div>
                       </div>
+
+                      {isDetailsOpen && (
+                        <DownloadTransferInspector item={item} />
+                      )}
                     </div>
                   </div>
                 </li>
@@ -698,6 +768,26 @@ export function DownloadsView({
                 <span>Open File</span>
               </button>
             )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const targetId = contextMenu.item.id;
+                closeContextMenu();
+                setExpandedDetailsId((prev) =>
+                  prev === targetId ? null : targetId,
+                );
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Activity className="h-3.5 w-3.5 text-sky-text" />
+              <span>
+                {expandedDetailsId === contextMenu.item.id
+                  ? "Hide Transfer Details"
+                  : "Transfer Details (Segments)"}
+              </span>
+            </button>
 
             <button
               type="button"

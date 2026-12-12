@@ -34,13 +34,57 @@ pub struct DownloadItem {
     pub progress: f64,
     pub eta_seconds: Option<u64>,
     pub connections: u32,
+    #[serde(default)]
+    pub max_connections: u32,
     pub status: DownloadStatus,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub phase_label: Option<String>,
+    #[serde(default)]
+    pub num_pieces: u32,
+    #[serde(default)]
+    pub completed_pieces: u32,
+    #[serde(default)]
+    pub piece_length: u64,
+    #[serde(default)]
+    pub chunk_map: Vec<u8>,
     pub error_message: Option<String>,
     pub created_at_ms: u64,
     #[serde(default)]
     pub completed_at_ms: Option<u64>,
     #[serde(default)]
     pub duration_secs: Option<u64>,
+}
+
+/// Live per-connection status returned on-demand by `aria2.getServers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadConnectionInfo {
+    pub index: u32,
+    pub uri: String,
+    pub host: String,
+    pub speed_bytes_per_sec: u64,
+    pub status: String,
+}
+
+/// Detailed IDM-style transfer inspection payload fetched only when the user opens Details.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadTransferDetails {
+    pub id: String,
+    pub engine: DownloadEngine,
+    pub status: DownloadStatus,
+    pub phase: String,
+    pub phase_label: String,
+    pub assembly_mode: String,
+    pub active_connections: u32,
+    pub max_connections: u32,
+    pub num_pieces: u32,
+    pub completed_pieces: u32,
+    pub piece_length: u64,
+    pub chunk_map: Vec<u8>,
+    pub servers: Vec<DownloadConnectionInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

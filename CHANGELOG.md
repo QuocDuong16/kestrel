@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.6] - 2026-12-12
 
+### Added
+- **IDM-Style Transfer Progress, Segmented Chunk Map & Connection Inspector**:
+  - Extended `aria2c` RPC polling to decode live `bitfield`, `numPieces`, `pieceLength`, and integrity verification states into a 32-segment chunk map (`ChunkProgressBar`) shown right on every transfer row in the Dashboard and on Dynamic Island's Active Download card.
+  - Added on-demand `get_download_details` (backed by `aria2.getServers`) and an inline **Transfer Details** inspector in Dashboard Downloads displaying live active streams (`X / 16 streams active`), exact completed pieces (`completed / total · piece size`), direct-offset assembly status (*0s rebuild wait*), and the live per-connection worker table (`#1..#16` with individual speeds and mirror hosts — polled only while expanded).
+  - Added live `yt-dlp` pipeline phase tracking (`1. Video Stream` → `2. Audio Stream` → `3. FFmpeg Merge`) with animated merging status on both Dashboard and Dynamic Island.
+
 ### Fixed
 - **Clean Extension Error Log (`Invalid downloadId`)**: Prevented `extension/background.js` from invoking `suggest()` after `chrome.downloads.cancel()` and `chrome.downloads.erase()` have already removed the intercepted download from Chrome's DownloadManager, and cleanly consumed `chrome.runtime.lastError` in `contextMenus` callbacks and `popup.js` badge refresh messages so `chrome://extensions` stays error-free.
 

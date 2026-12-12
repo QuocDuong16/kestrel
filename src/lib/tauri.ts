@@ -99,11 +99,42 @@ export interface DownloadItem {
   progress: number;
   etaSeconds: number | null;
   connections: number;
+  maxConnections?: number;
   status: DownloadStatus;
+  phase?: string | null;
+  phaseLabel?: string | null;
+  numPieces?: number;
+  completedPieces?: number;
+  pieceLength?: number;
+  chunkMap?: number[];
   errorMessage: string | null;
   createdAtMs: number;
   completedAtMs?: number | null;
   durationSecs?: number | null;
+}
+
+export interface DownloadConnectionInfo {
+  index: number;
+  uri: string;
+  host: string;
+  speedBytesPerSec: number;
+  status: "receiving" | "connecting" | string;
+}
+
+export interface DownloadTransferDetails {
+  id: string;
+  engine: DownloadEngine;
+  status: DownloadStatus;
+  phase: string;
+  phaseLabel: string;
+  assemblyMode: string;
+  activeConnections: number;
+  maxConnections: number;
+  numPieces: number;
+  completedPieces: number;
+  pieceLength: number;
+  chunkMap: number[];
+  servers: DownloadConnectionInfo[];
 }
 
 export interface DownloadsSnapshot {
@@ -729,6 +760,21 @@ export async function getDownloadsSnapshot(): Promise<DownloadsSnapshot> {
     return await invoke<DownloadsSnapshot>("get_downloads_snapshot");
   } catch {
     return EMPTY_DOWNLOADS_SNAPSHOT;
+  }
+}
+
+export async function getDownloadDetails(
+  id: string,
+): Promise<DownloadTransferDetails | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  try {
+    return await invoke<DownloadTransferDetails>("get_download_details", {
+      id,
+    });
+  } catch {
+    return null;
   }
 }
 
