@@ -387,11 +387,24 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     );
 
     if (result.ok) {
+      let cancelled = false;
       try {
         await chrome.downloads.cancel(item.id);
-        await chrome.downloads.erase({ id: item.id });
+        cancelled = true;
       } catch {
         // Download may have already been cancelled.
+      }
+      if (cancelled) {
+        // Once cancelled, skip `suggest()` before `erase()` deletes `item.id` from Chrome's
+        // DownloadManager (otherwise Chrome logs `Unchecked runtime.lastError: Invalid downloadId`).
+        suggested = true;
+        try {
+          await chrome.downloads.erase({ id: item.id });
+        } catch {
+          // Ignore if already erased.
+        }
+      } else {
+        finishSuggest();
       }
       flashSuccessBadge(filename);
       await recordLastStatus(
@@ -399,7 +412,6 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
           ? `Sent to Island (traced web app): ${filename || downloadUrl}`
           : `Sent to Island: ${filename || downloadUrl}`,
       );
-      finishSuggest();
       return;
     }
 
@@ -565,18 +577,28 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 function registerContextMenus() {
   if (!chrome.contextMenus) return;
+  const ignoreLastError = () => {
+    void chrome.runtime?.lastError;
+  };
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: CONTEXT_MENU_ITEM_ID,
-      title: "Download with Kestrel",
-      contexts: ["link", "image", "video", "audio"],
-    });
-    chrome.contextMenus.create({
-      id: CONTEXT_MENU_PAGE_ID,
-      title: "Download Page Video with Kestrel",
-      contexts: ["page"],
-      documentUrlPatterns: ["http://*/*", "https://*/*"],
-    });
+    ignoreLastError();
+    chrome.contextMenus.create(
+      {
+        id: CONTEXT_MENU_ITEM_ID,
+        title: "Download with Kestrel",
+        contexts: ["link", "image", "video", "audio"],
+      },
+      ignoreLastError,
+    );
+    chrome.contextMenus.create(
+      {
+        id: CONTEXT_MENU_PAGE_ID,
+        title: "Download Page Video with Kestrel",
+        contexts: ["page"],
+        documentUrlPatterns: ["http://*/*", "https://*/*"],
+      },
+      ignoreLastError,
+    );
   });
 }
 

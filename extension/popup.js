@@ -111,7 +111,9 @@ async function saveSettings(override = {}) {
   };
   await chrome.storage.local.set(next);
   try {
-    chrome.runtime.sendMessage({ type: "kestrel:refresh-badge" });
+    void chrome.runtime
+      .sendMessage({ type: "kestrel:refresh-badge" })
+      ?.catch(() => {});
   } catch {
     // Ignore if service worker is waking up.
   }
