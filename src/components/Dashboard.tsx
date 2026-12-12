@@ -122,8 +122,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
         setWhatsNew(notice);
       }
     });
+    let receivedLiveDownloads = false;
     void getDownloadsSnapshot().then((next) => {
-      if (mounted) {
+      if (mounted && !receivedLiveDownloads) {
         setDownloads(next);
       }
     });
@@ -160,6 +161,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
 
     void onDownloadsProgress((snap) => {
       if (mounted) {
+        receivedLiveDownloads = true;
         setDownloads(snap);
       }
     }).then((fn) => {

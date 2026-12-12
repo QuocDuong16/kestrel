@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.9] - 2026-12-12
+
+### Fixed
+- **Eliminate Intermittent Empty-Queue & Transfer Inspector Flicker Under Heavy Downloads**:
+  - Replaced `aria2c`'s 3 separate RPC roundtrips (`tellActive`, `tellWaiting`, `tellStopped`) with a single atomic `system.multicall` batch in `src-tauri/src/download/aria2.rs` (3× lower RPC contention on single-threaded `aria2c`, 8s timeout with keep-alive pooling, and strict fault rejection).
+  - Preserved last-known `aria2c` transfers and per-stream server telemetry (`last_aria2_items`, `last_aria2_servers`) in `src-tauri/src/download/manager.rs` across transient disk-flush/Defender RPC hiccups so active transfers never vanish into *"No transfers in queue"* or drop the poller to 5s idle sleep.
+  - Switched `src/components/DownloadTransferInspector.tsx` from overlapping `setInterval` polls to a non-overlapping `setTimeout` chain with transient miss smoothing so the **Active Connections** grid stays rock-steady, and guarded `src/components/Dashboard.tsx`'s initial `getDownloadsSnapshot()` call from overwriting newer live `downloads:progress` events.
+
 ## [0.3.8] - 2026-12-12
 
 ### Added

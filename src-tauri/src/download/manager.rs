@@ -64,6 +64,8 @@ struct ManagerInner {
     aria2_ready: RwLock<bool>,
     aria2_error: RwLock<Option<String>>,
     aria2_meta: RwLock<HashMap<String, TrackedMeta>>,
+    last_aria2_items: RwLock<Vec<DownloadItem>>,
+    last_aria2_servers: RwLock<HashMap<String, Vec<super::types::DownloadConnectionInfo>>>,
     ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
     media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
@@ -181,6 +183,8 @@ impl DownloadManager {
                 aria2_ready: RwLock::new(false),
                 aria2_error: RwLock::new(None),
                 aria2_meta: RwLock::new(HashMap::new()),
+                last_aria2_items: RwLock::new(Vec::new()),
+                last_aria2_servers: RwLock::new(HashMap::new()),
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
                 media_tabs: RwLock::new(HashMap::new()),
@@ -372,6 +376,7 @@ impl DownloadManager {
         if aria2_ready {
             match self.inner.aria2.list_all().await {
                 Ok(records) => {
+                    let mut fresh_aria2_items = Vec::with_capacity(records.len());
                     let default_max_conn = self.max_connections();
                     let mut meta_guard = self.inner.aria2_meta.write().ok();
                     for rec in &records {
@@ -419,12 +424,23 @@ impl DownloadManager {
                             }
                         }
                         if item.status != DownloadStatus::Removed {
-                            combined_items.push(item);
+                            fresh_aria2_items.push(item);
                         }
                     }
+                    if let Ok(mut cached) = self.inner.last_aria2_items.write() {
+                        *cached = fresh_aria2_items.clone();
+                    }
+                    combined_items.extend(fresh_aria2_items);
                 }
                 Err(err) => {
-                    debug!(error = %err, "aria2 poll failed");
+                    // Never wipe active/paused transfers from the UI on a transient aria2 RPC
+                    // hiccup (e.g. NTFS/Defender disk-cache flush stall); preserve the last-known
+                    // aria2 items so Dashboard & Dynamic Island stay rock-steady and keep polling
+                    // at 500ms instead of dropping to 5s idle sleep.
+                    debug!(error = %err, "transient aria2 poll failure; preserving last-known transfers");
+                    if let Ok(cached) = self.inner.last_aria2_items.read() {
+                        combined_items.extend(cached.iter().cloned());
+                    }
                 }
             }
         }
@@ -814,8 +830,41 @@ impl DownloadManager {
             && self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false)
             && let Some(gid) = item.gid.as_deref()
         {
-            self.inner.aria2.get_servers(gid).await.unwrap_or_default()
+            match self.inner.aria2.get_servers(gid).await {
+                Ok(fresh) => {
+                    if !fresh.is_empty()
+                        && let Ok(mut cache) = self.inner.last_aria2_servers.write()
+                    {
+                        cache.insert(gid.to_string(), fresh.clone());
+                    }
+                    if fresh.is_empty()
+                        && item.status == DownloadStatus::Active
+                        && item.connections > 0
+                    {
+                        self.inner
+                            .last_aria2_servers
+                            .read()
+                            .ok()
+                            .and_then(|cache| cache.get(gid).cloned())
+                            .unwrap_or_default()
+                    } else {
+                        fresh
+                    }
+                }
+                Err(_) => self
+                    .inner
+                    .last_aria2_servers
+                    .read()
+                    .ok()
+                    .and_then(|cache| cache.get(gid).cloned())
+                    .unwrap_or_default(),
+            }
         } else {
+            if let Some(gid) = item.gid.as_deref()
+                && let Ok(mut cache) = self.inner.last_aria2_servers.write()
+            {
+                cache.remove(gid);
+            }
             Vec::new()
         };
 
@@ -909,6 +958,12 @@ impl DownloadManager {
             let _ = self.inner.aria2.remove_download_result(id).await;
             if let Ok(mut meta) = self.inner.aria2_meta.write() {
                 meta.remove(id);
+            }
+            if let Ok(mut cached) = self.inner.last_aria2_items.write() {
+                cached.retain(|entry| entry.id != id);
+            }
+            if let Ok(mut servers) = self.inner.last_aria2_servers.write() {
+                servers.remove(id);
             }
         }
 
@@ -1037,6 +1092,12 @@ impl DownloadManager {
                 if let Ok(mut meta) = self.inner.aria2_meta.write() {
                     meta.remove(&existing.id);
                 }
+                if let Ok(mut cached) = self.inner.last_aria2_items.write() {
+                    cached.retain(|entry| entry.id != existing.id);
+                }
+                if let Ok(mut servers) = self.inner.last_aria2_servers.write() {
+                    servers.remove(&existing.id);
+                }
                 self.remove_from_history(&existing.id);
 
                 self.start_aria2_download(
@@ -1131,6 +1192,14 @@ impl DownloadManager {
         }
         if self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false) {
             let _ = self.inner.aria2.purge_download_result().await;
+        }
+        if let Ok(mut cached) = self.inner.last_aria2_items.write() {
+            cached.retain(|item| {
+                !matches!(
+                    item.status,
+                    DownloadStatus::Complete | DownloadStatus::Error | DownloadStatus::Removed
+                )
+            });
         }
         self.inner.wake_poll.notify_one();
         Ok(removed_count)

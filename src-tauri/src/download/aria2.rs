@@ -175,7 +175,8 @@ impl Aria2Client {
         let secret_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let args = build_aria2_args(port, &secret_token, download_dir, max_connections);
         let http = Client::builder()
-            .timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(8))
+            .pool_max_idle_per_host(2)
             .build()
             .map_err(|err| format!("failed to build aria2 RPC HTTP client: {err}"))?;
 
@@ -261,15 +262,11 @@ impl Aria2Client {
         Err("aria2c RPC daemon did not respond within startup timeout".to_string())
     }
 
-    async fn call<T: for<'de> Deserialize<'de>>(
+    async fn call_raw<T: for<'de> Deserialize<'de>>(
         &self,
         method: &str,
-        extra_params: Vec<Value>,
+        params: Vec<Value>,
     ) -> Result<T, String> {
-        let mut params = Vec::with_capacity(extra_params.len() + 1);
-        params.push(Value::String(format!("token:{}", self.secret_token)));
-        params.extend(extra_params);
-
         let payload = json!({
             "jsonrpc": "2.0",
             "id": Uuid::new_v4().to_string(),
@@ -296,6 +293,17 @@ impl Aria2Client {
         parsed
             .result
             .ok_or_else(|| format!("aria2 RPC returned empty result for {method}"))
+    }
+
+    async fn call<T: for<'de> Deserialize<'de>>(
+        &self,
+        method: &str,
+        extra_params: Vec<Value>,
+    ) -> Result<T, String> {
+        let mut params = Vec::with_capacity(extra_params.len() + 1);
+        params.push(Value::String(format!("token:{}", self.secret_token)));
+        params.extend(extra_params);
+        self.call_raw(method, params).await
     }
 
     pub async fn get_version(&self) -> Result<Value, String> {
@@ -374,6 +382,9 @@ impl Aria2Client {
         Ok(())
     }
 
+    /// Fetches active, waiting, and stopped records atomically in a single `system.multicall`
+    /// RPC request (1 HTTP roundtrip instead of 3, avoiding both RPC contention and mid-transition
+    /// gaps where a transfer disappears between separate `tellActive`/`tellStopped` calls).
     pub async fn list_all(&self) -> Result<Vec<Aria2StatusRecord>, String> {
         let keys = json!([
             "gid",
@@ -391,6 +402,54 @@ impl Aria2Client {
             "errorMessage",
             "files"
         ]);
+        let token = Value::String(format!("token:{}", self.secret_token));
+        let batch = json!([
+            {
+                "methodName": "aria2.tellActive",
+                "params": [token.clone(), keys.clone()]
+            },
+            {
+                "methodName": "aria2.tellWaiting",
+                "params": [token.clone(), 0, 100, keys.clone()]
+            },
+            {
+                "methodName": "aria2.tellStopped",
+                "params": [token, 0, 100, keys.clone()]
+            }
+        ]);
+
+        if let Ok(results) = self
+            .call_raw::<Vec<Value>>("system.multicall", vec![batch])
+            .await
+            && let Ok(parsed) = parse_multicall_status_records(&results)
+        {
+            return Ok(parsed);
+        }
+
+        // Fallback to individual calls if a custom aria2 build rejects `system.multicall`.
+        let token = Value::String(format!("token:{}", self.secret_token));
+        let batch = json!([
+            {
+                "methodName": "aria2.tellActive",
+                "params": [token.clone(), keys.clone()]
+            },
+            {
+                "methodName": "aria2.tellWaiting",
+                "params": [token.clone(), 0, 100, keys.clone()]
+            },
+            {
+                "methodName": "aria2.tellStopped",
+                "params": [token, 0, 100, keys.clone()]
+            }
+        ]);
+
+        if let Ok(results) = self.call_raw::<Vec<Value>>("system.multicall", vec![batch]).await
+            && let Ok(parsed) = parse_multicall_status_records(&results)
+        {
+            return Ok(parsed);
+        }
+
+        // Fallback to individual calls if a custom aria2 build rejects `system.multicall`.
         let active: Vec<Aria2StatusRecord> =
             self.call("aria2.tellActive", vec![keys.clone()]).await?;
         let waiting: Vec<Aria2StatusRecord> = self
@@ -466,6 +525,31 @@ impl Drop for Aria2Client {
     fn drop(&mut self) {
         self.kill_process();
     }
+}
+
+/// Unwraps aria2's `system.multicall` response `[[active...], [waiting...], [stopped...]]`
+/// into a single flat `Vec<Aria2StatusRecord>`. Rejects the batch if any sub-call returned an
+/// RPC fault object so the caller never mistakes a partial failure for an empty queue.
+pub fn parse_multicall_status_records(results: &[Value]) -> Result<Vec<Aria2StatusRecord>, String> {
+    if results.len() != 3 {
+        return Err(format!(
+            "unexpected system.multicall result length: {}",
+            results.len()
+        ));
+    }
+    let mut all = Vec::new();
+    for entry in results {
+        let Some(wrapper) = entry.as_array() else {
+            return Err("aria2 multicall sub-call returned a fault object".to_string());
+        };
+        let Some(first) = wrapper.first() else {
+            return Err("aria2 multicall sub-call returned empty wrapper".to_string());
+        };
+        let records: Vec<Aria2StatusRecord> = serde_json::from_value(first.clone())
+            .map_err(|err| format!("failed to parse aria2 multicall records: {err}"))?;
+        all.extend(records);
+    }
+    Ok(all)
 }
 
 fn extract_host_from_uri(uri: &str) -> String {
@@ -817,5 +901,46 @@ mod tests {
         assert_eq!(servers[1].index, 2);
         assert_eq!(servers[1].host, "cdn1.example.com");
         assert_eq!(servers[1].status, "connecting");
+    }
+
+    #[test]
+    fn parses_atomic_system_multicall_batch_and_rejects_partial_faults() {
+        let valid = vec![
+            serde_json::json!([[{
+                "gid": "a1",
+                "status": "active",
+                "totalLength": "1000",
+                "completedLength": "500",
+                "downloadSpeed": "100",
+                "connections": "8",
+                "dir": "/downloads",
+                "files": []
+            }]]),
+            serde_json::json!([[]]),
+            serde_json::json!([[{
+                "gid": "s1",
+                "status": "complete",
+                "totalLength": "200",
+                "completedLength": "200",
+                "downloadSpeed": "0",
+                "connections": "0",
+                "dir": "/downloads",
+                "files": []
+            }]]),
+        ];
+        let parsed =
+            super::parse_multicall_status_records(&valid).unwrap_or_else(|_| unreachable!());
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].gid, "a1");
+        assert_eq!(parsed[1].gid, "s1");
+
+        // A fault object inside any sub-call must fail the entire batch so callers preserve
+        // last-known items instead of emitting a truncated/empty list.
+        let with_fault = vec![
+            serde_json::json!([[]]),
+            serde_json::json!({"faultCode": 1, "faultString": "busy"}),
+            serde_json::json!([[]]),
+        ];
+        assert!(super::parse_multicall_status_records(&with_fault).is_err());
     }
 }

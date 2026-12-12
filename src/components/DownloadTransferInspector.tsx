@@ -60,23 +60,62 @@ export function DownloadTransferInspector({
 
   useEffect(() => {
     let active = true;
-    const fetchOnce = () => {
-      void getDownloadDetails(item.id).then((res) => {
-        if (active && res) {
-          setDetails(res);
-        }
-      });
+    let timerId: number | null = null;
+    let consecutiveEmptyServerPolls = 0;
+
+    const scheduleNext = () => {
+      if (!active || !isLive) return;
+      timerId = window.setTimeout(() => {
+        void pollOnce();
+      }, DETAILS_POLL_MS);
     };
-    fetchOnce();
-    if (!isLive) {
-      return () => {
-        active = false;
-      };
-    }
-    const timer = window.setInterval(fetchOnce, DETAILS_POLL_MS);
+
+    const pollOnce = async () => {
+      try {
+        const res = await getDownloadDetails(item.id);
+        if (!active || !res) {
+          scheduleNext();
+          return;
+        }
+        setDetails((prev) => {
+          const sameItem = prev !== null && prev.id === res.id;
+          const isStillActive = res.status === "active";
+
+          let nextServers = res.servers;
+          if (isStillActive && res.servers.length === 0 && sameItem && prev.servers.length > 0) {
+            consecutiveEmptyServerPolls += 1;
+            if (consecutiveEmptyServerPolls <= 2) {
+              nextServers = prev.servers;
+            }
+          } else {
+            consecutiveEmptyServerPolls = 0;
+          }
+
+          const nextChunkMap =
+            isStillActive && res.chunkMap.length === 0 && sameItem && prev.chunkMap.length > 0
+              ? prev.chunkMap
+              : res.chunkMap;
+
+          return {
+            ...res,
+            servers: nextServers,
+            chunkMap: nextChunkMap,
+          };
+        });
+      } catch {
+        // Keep last-known telemetry on transient RPC hiccups.
+      } finally {
+        scheduleNext();
+      }
+    };
+
+    void pollOnce();
+
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
     };
   }, [item.id, isLive]);
 
