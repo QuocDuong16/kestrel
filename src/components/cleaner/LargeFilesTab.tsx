@@ -1,12 +1,12 @@
 import {
-  CheckCircle2,
-  FileArchive,
+  CheckCircle,
+  FileZip,
   FolderOpen,
   HardDrive,
-  Loader2,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+  CircleNotch,
+  ArrowsClockwise,
+  Trash,
+} from "@phosphor-icons/react";
 import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
@@ -83,7 +83,7 @@ export function LargeFilesTab({
             disabled={scanning || trashing}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
           >
-            <RefreshCw
+            <ArrowsClockwise
               className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
             />
             <span>{scanning ? "Scanning..." : "Scan User Folders"}</span>
@@ -96,9 +96,9 @@ export function LargeFilesTab({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
           >
             {trashing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash className="h-3.5 w-3.5" />
             )}
             <span>Move to Recycle Bin ({formatBytes(selectedBytes)})</span>
           </button>
@@ -108,7 +108,7 @@ export function LargeFilesTab({
       {report && (
         <div className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink">
           <div className="flex items-center gap-2 font-semibold text-status-ready">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle className="h-4 w-4 shrink-0" />
             <span>
               Moved {report.clearedTargets.length} large file(s) (
               {formatBytes(report.freedBytes)}) to the Recycle Bin.
@@ -119,7 +119,7 @@ export function LargeFilesTab({
 
       {scanning ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <Loader2 className="h-5 w-5 animate-spin text-sky-accent" />
+          <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
           <span>Scanning Downloads, Desktop, Documents, and Videos...</span>
         </div>
       ) : files.length === 0 ? (
@@ -149,7 +149,7 @@ export function LargeFilesTab({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <FileArchive className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                        <FileZip className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                         <span className="truncate text-[13px] font-medium text-ink">
                           {file.name}
                         </span>

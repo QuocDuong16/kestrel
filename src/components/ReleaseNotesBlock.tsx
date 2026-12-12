@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 
 interface ReleaseNotesBlockProps {
@@ -154,12 +154,12 @@ export function ReleaseNotesBlock({
         >
           {expanded ? (
             <>
-              <ChevronUp className="h-3 w-3" />
+              <CaretUp className="h-3 w-3" />
               <span>Collapse release notes</span>
             </>
           ) : (
             <>
-              <ChevronDown className="h-3 w-3" />
+              <CaretDown className="h-3 w-3" />
               <span>Read full release notes</span>
             </>
           )}

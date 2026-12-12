@@ -1,17 +1,17 @@
 import {
-  AlertCircle,
-  Disc3,
-  Download,
+  WarningCircle,
+  VinylRecord,
+  DownloadSimple,
   FolderOpen,
-  Layers,
-  Link2,
-  Loader2,
-  Music,
-  Sparkles,
-  Video,
+  Stack,
+  Link,
+  CircleNotch,
+  MusicNotes,
+  Sparkle,
+  VideoCamera,
   X,
-  Zap,
-} from "lucide-react";
+  Lightning,
+} from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { formatBytes } from "../lib/format";
@@ -39,35 +39,35 @@ const QUALITY_OPTIONS: {
   label: string;
   captionWithFfmpeg: string;
   captionNoFfmpeg: string;
-  icon: typeof Sparkles;
+  icon: typeof Sparkle;
 }[] = [
   {
     id: "best",
     label: "Best Quality",
     captionWithFfmpeg: "Up to 4K / 1080p",
     captionNoFfmpeg: "Best single MP4",
-    icon: Sparkles,
+    icon: Sparkle,
   },
   {
     id: "1080p",
     label: "1080p MP4",
     captionWithFfmpeg: "Full HD merged",
     captionNoFfmpeg: "Up to 1080p MP4",
-    icon: Video,
+    icon: VideoCamera,
   },
   {
     id: "720p",
     label: "720p MP4",
     captionWithFfmpeg: "HD fast download",
     captionNoFfmpeg: "HD MP4 stream",
-    icon: Video,
+    icon: VideoCamera,
   },
   {
     id: "audio",
     label: "Audio Only",
     captionWithFfmpeg: "High-bitrate MP3",
     captionNoFfmpeg: "Original M4A audio",
-    icon: Music,
+    icon: MusicNotes,
   },
 ];
 
@@ -194,7 +194,7 @@ export function DownloadOptionsModal({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <Disc3 className="h-5 w-5 text-sky-text" />
+                  <VinylRecord className="h-5 w-5 text-sky-text" />
                 )}
               </div>
             )}
@@ -245,14 +245,14 @@ export function DownloadOptionsModal({
                 </label>
                 {resolving && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-sky-text">
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <CircleNotch className="h-3 w-3 animate-spin" />
                     <span>Finding video link...</span>
                   </span>
                 )}
               </div>
 
               <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
-                <Link2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                <Link className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                 <input
                   id="prefill-url-input"
                   type="url"
@@ -277,7 +277,7 @@ export function DownloadOptionsModal({
               )}
               {resolveError && !url.trim() && (
                 <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-sunset-text">
-                  <AlertCircle className="h-3 w-3 shrink-0" />
+                  <WarningCircle className="h-3 w-3 shrink-0" />
                   <span>{resolveError}</span>
                 </p>
               )}
@@ -290,13 +290,13 @@ export function DownloadOptionsModal({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-recessed px-3 py-2.5"
               >
                 <div className="flex items-center gap-2 text-ink">
-                  <Zap className="h-3.5 w-3.5 shrink-0 text-sky-text" />
+                  <Lightning className="h-3.5 w-3.5 shrink-0 text-sky-text" />
                   <span className="font-medium">
                     aria2c · Up to 16 parallel streams
                   </span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
-                  <Layers className="h-3 w-3 shrink-0 text-sunset-text" />
+                  <Stack className="h-3 w-3 shrink-0 text-sunset-text" />
                   <span>Direct-offset write · Auto-resume</span>
                 </span>
               </div>
@@ -412,9 +412,9 @@ export function DownloadOptionsModal({
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
             >
               {submitting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Download className="h-3.5 w-3.5" />
+                <DownloadSimple className="h-3.5 w-3.5" />
               )}
               <span>{submitting ? "Starting..." : "Start Download"}</span>
             </button>

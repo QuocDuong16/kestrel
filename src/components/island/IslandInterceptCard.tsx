@@ -1,11 +1,11 @@
 import {
-  Download,
-  Film,
+  DownloadSimple,
+  FilmStrip,
   FolderOpen,
-  Loader2,
+  CircleNotch,
   SlidersHorizontal,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
 import type {
@@ -56,9 +56,9 @@ export function IslandInterceptCard({
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#8DB9F0]/20 text-[#8DB9F0] ring-1 ring-[#8DB9F0]/40">
             {intercept.engine === "ytdlp" ? (
-              <Film className="h-4 w-4" />
+              <FilmStrip className="h-4 w-4" weight="duotone" />
             ) : (
-              <Download className="h-4 w-4" />
+              <DownloadSimple className="h-4 w-4" weight="duotone" />
             )}
           </div>
           <div className="min-w-0 leading-tight">
@@ -185,9 +185,9 @@ export function IslandInterceptCard({
           className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-[12px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-55"
         >
           {confirming ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Download className="h-3.5 w-3.5" />
+            <DownloadSimple className="h-3.5 w-3.5" />
           )}
           <span>{confirming ? "Starting..." : "Start Download"}</span>
         </button>

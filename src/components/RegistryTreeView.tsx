@@ -1,10 +1,10 @@
 import {
-  ChevronDown,
-  ChevronRight,
+  CaretDown,
+  CaretRight,
   Database,
   Folder,
-  KeyRound,
-} from "lucide-react";
+  Key,
+} from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
 import type { LeftoverItem } from "../lib/tauri";
@@ -105,9 +105,9 @@ function TreeNodeRow({
             className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
           >
             {isCollapsed ? (
-              <ChevronRight className="h-3.5 w-3.5" />
+              <CaretRight className="h-3.5 w-3.5" />
             ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
+              <CaretDown className="h-3.5 w-3.5" />
             )}
           </button>
         ) : (
@@ -170,7 +170,7 @@ function TreeNodeRow({
                     aria-label={`Select ${valItem.path} -> ${displayName}`}
                     className="h-3.5 w-3.5 shrink-0 accent-cta"
                   />
-                  <KeyRound className="h-3.5 w-3.5 shrink-0 text-sunset-text" />
+                  <Key className="h-3.5 w-3.5 shrink-0 text-sunset-text" />
                   <span className="min-w-0 flex-1 break-all font-mono text-[11.5px] font-medium text-ink">
                     {displayName}
                   </span>

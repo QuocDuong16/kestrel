@@ -1,4 +1,10 @@
-import { AlertCircle, Check, Copy, RotateCcw, X } from "lucide-react";
+import {
+  WarningCircle,
+  Check,
+  Copy,
+  ArrowCounterClockwise,
+  X,
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { DownloadItem } from "../lib/tauri";
@@ -93,7 +99,7 @@ export function DownloadErrorModal({
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-status-error" />
+            <WarningCircle className="h-4 w-4 shrink-0 text-status-error" />
             <h3
               id="download-error-modal-title"
               className="truncate text-[13.5px] font-semibold text-ink"
@@ -180,7 +186,7 @@ export function DownloadErrorModal({
               onClick={() => void handleRetry()}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <ArrowCounterClockwise className="h-3.5 w-3.5" />
               <span>{retrying ? "Retrying..." : "Retry Download"}</span>
             </button>
           </div>

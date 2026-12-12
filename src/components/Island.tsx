@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ImageDown, Link2 } from "lucide-react";
+import { ImageSquare, Link } from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -1265,9 +1265,9 @@ export function Island() {
                 >
                   <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#8DB9F0]/40 bg-[#8DB9F0]/18 text-[#8DB9F0]">
                     {dragHint === "image" ? (
-                      <ImageDown className="h-5 w-5" />
+                      <ImageSquare className="h-5 w-5" />
                     ) : (
-                      <Link2 className="h-5 w-5" />
+                      <Link className="h-5 w-5" />
                     )}
                   </div>
                   <div className="space-y-0.5">

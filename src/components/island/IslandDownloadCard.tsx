@@ -1,13 +1,13 @@
 import {
-  Download,
+  DownloadSimple,
   FolderOpen,
-  PackageX,
+  Package,
   Paperclip,
   Pause,
-  Pin,
-  PinOff,
+  PushPin,
+  PushPinSlash,
   Play,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 
 import { formatEta, formatSpeed } from "../../lib/format";
 import type {
@@ -128,9 +128,9 @@ export function IslandDownloadCard({
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8]"
           >
             {pinned ? (
-              <PinOff className="h-3.5 w-3.5" />
+              <PushPinSlash className="h-3.5 w-3.5" />
             ) : (
-              <Pin className="h-3.5 w-3.5" />
+              <PushPin className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -190,7 +190,7 @@ export function IslandDownloadCard({
           title="Open Downloads Dashboard"
           className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#8DB9F0]/35 bg-[#8DB9F0]/20 text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/32"
         >
-          <Download className="h-3.5 w-3.5" />
+          <DownloadSimple className="h-3.5 w-3.5" />
         </button>
 
         <button
@@ -203,7 +203,7 @@ export function IslandDownloadCard({
           title="Open Uninstaller"
           className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
         >
-          <PackageX className="h-3.5 w-3.5" />
+          <Package className="h-3.5 w-3.5" />
         </button>
       </div>
 

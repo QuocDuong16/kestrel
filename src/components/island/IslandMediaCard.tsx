@@ -1,16 +1,16 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Disc3,
-  Download,
-  PackageX,
+  VinylRecord,
+  DownloadSimple,
+  Package,
   Paperclip,
   Pause,
-  Pin,
-  PinOff,
+  PushPin,
+  PushPinSlash,
   Play,
   SkipBack,
   SkipForward,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 
 import type {
   DashboardTab,
@@ -97,7 +97,7 @@ export function IslandMediaCard({
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#8DB9F0]/35 via-[#1C1E32] to-[#F5B69E]/30 text-[#E9E8F8]">
-                <Disc3
+                <VinylRecord
                   className={`h-5 w-5 ${
                     media.playbackState === "playing" ? "kestrel-vinyl-spin" : ""
                   }`}
@@ -150,9 +150,9 @@ export function IslandMediaCard({
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.14] hover:text-[#E9E8F8]"
           >
             {pinned ? (
-              <PinOff className="h-3.5 w-3.5" />
+              <PushPinSlash className="h-3.5 w-3.5" />
             ) : (
-              <Pin className="h-3.5 w-3.5" />
+              <PushPin className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -226,7 +226,7 @@ export function IslandMediaCard({
             aria-label="Previous track"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14] disabled:opacity-40"
           >
-            <SkipBack className="h-3.5 w-3.5" />
+            <SkipBack className="h-3.5 w-3.5" weight="fill" />
           </button>
 
           <button
@@ -250,7 +250,7 @@ export function IslandMediaCard({
                   transition={{ duration: 0.12 }}
                   className="flex items-center justify-center"
                 >
-                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <Pause className="h-3.5 w-3.5" weight="fill" />
                 </motion.span>
               ) : (
                 <motion.span
@@ -261,7 +261,7 @@ export function IslandMediaCard({
                   transition={{ duration: 0.12 }}
                   className="flex items-center justify-center"
                 >
-                  <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                  <Play className="ml-0.5 h-3.5 w-3.5" weight="fill" />
                 </motion.span>
               )}
             </AnimatePresence>
@@ -277,7 +277,7 @@ export function IslandMediaCard({
             aria-label="Next track"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14] disabled:opacity-40"
           >
-            <SkipForward className="h-3.5 w-3.5" />
+            <SkipForward className="h-3.5 w-3.5" weight="fill" />
           </button>
         </div>
 
@@ -292,7 +292,7 @@ export function IslandMediaCard({
             title="Open Download Options for this media"
             className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-[#8DB9F0] px-2.5 text-[11.5px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5]"
           >
-            <Download className="h-3.5 w-3.5" />
+            <DownloadSimple className="h-3.5 w-3.5" />
             <span>Download</span>
           </button>
           <button
@@ -304,7 +304,7 @@ export function IslandMediaCard({
             aria-label="Open Uninstaller Dashboard"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
           >
-            <PackageX className="h-3.5 w-3.5" />
+            <Package className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>

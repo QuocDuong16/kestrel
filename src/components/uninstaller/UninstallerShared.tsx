@@ -2,11 +2,11 @@ import {
   Check,
   Copy,
   FolderOpen,
-  History,
-  Search,
-  Trash2,
+  ClockCounterClockwise,
+  MagnifyingGlass,
+  Trash,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 
 import {
   openAppInstallFolder,
@@ -133,7 +133,7 @@ export function ResumePendingBanner({
             <AppIconBadge app={session.app} />
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                <History className="h-3.5 w-3.5 shrink-0 text-sky-text" />
+                <ClockCounterClockwise className="h-3.5 w-3.5 shrink-0 text-sky-text" />
                 <span className="truncate">
                   Resume Leftover Scan — {session.app.displayName}
                 </span>
@@ -203,7 +203,7 @@ export function AppContextMenu({
           }}
           className={MENU_ITEM_CLASS}
         >
-          <Trash2 className="h-3.5 w-3.5 text-sky-text" />
+          <Trash className="h-3.5 w-3.5 text-sky-text" />
           <span>Uninstall (4-Step Wizard)</span>
         </button>
 
@@ -251,7 +251,7 @@ export function AppContextMenu({
           }}
           className={MENU_ITEM_CLASS}
         >
-          <Search className="h-3.5 w-3.5 text-sunset-text" />
+          <MagnifyingGlass className="h-3.5 w-3.5 text-sunset-text" />
           <span>Force Scan Leftovers</span>
         </button>
       </div>

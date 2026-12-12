@@ -1,14 +1,14 @@
 import {
-  AlertTriangle,
-  CheckCircle2,
-  FolderSearch,
-  Loader2,
+  Warning,
+  CheckCircle,
+  MagnifyingGlass,
+  CircleNotch,
   Power,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
+  ArrowsClockwise,
+  ShieldWarning,
+  Sparkle,
+  Trash,
+} from "@phosphor-icons/react";
 import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
@@ -147,7 +147,7 @@ export function DeepCleanupTab({
             disabled={scanning || cleaning || !scanResult}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
-            <Sparkles className="h-3.5 w-3.5 text-sky-text" />
+            <Sparkle className="h-3.5 w-3.5 text-sky-text" />
             <span>Select Safe</span>
           </button>
           <button
@@ -164,7 +164,7 @@ export function DeepCleanupTab({
             disabled={scanning || cleaning}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
-            <RefreshCw
+            <ArrowsClockwise
               className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
             />
             <span>{scanning ? "Scanning..." : "Rescan"}</span>
@@ -177,9 +177,9 @@ export function DeepCleanupTab({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             {cleaning ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash className="h-3.5 w-3.5" />
             )}
             <span>
               {cleaning
@@ -198,7 +198,7 @@ export function DeepCleanupTab({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-ink">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-text" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
               <span>
                 {progress
                   ? progress.phase === "elevating"
@@ -245,7 +245,7 @@ export function DeepCleanupTab({
           className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink"
         >
           <div className="flex items-center gap-2 font-semibold text-status-ready">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle className="h-4 w-4 shrink-0" />
             <span>
               Reclaimed {formatBytes(report.freedBytes)} ({report.deletedFiles}{" "}
               files deleted across {report.clearedTargets.length} targets)
@@ -277,7 +277,7 @@ export function DeepCleanupTab({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-sunset-soft px-4 py-2.5 text-xs">
             <span className="inline-flex items-center gap-2 font-semibold text-ink">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-sunset-text" />
+              <Warning className="h-4 w-4 shrink-0 text-sunset-text" />
               <span>
                 {runningAppsWithCache.length}{" "}
                 {runningAppsWithCache.length === 1 ? "app is" : "apps are"} in
@@ -324,7 +324,7 @@ export function DeepCleanupTab({
                       className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent bg-sunset-soft px-2.5 text-[11.5px] font-semibold text-sunset-text transition-colors hover:bg-sunset-accent/25 disabled:opacity-50"
                     >
                       {isClosingThis ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <CircleNotch className="h-3 w-3 animate-spin" />
                       ) : (
                         <Power className="h-3 w-3" />
                       )}
@@ -343,7 +343,7 @@ export function DeepCleanupTab({
       {/* UAC notice when Windows System Junk is selected */}
       {selectedRequiresUac && (
         <div className="flex items-center gap-2 rounded-lg border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2 text-xs text-ink">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-sunset-text" />
+          <ShieldWarning className="h-3.5 w-3.5 shrink-0 text-sunset-text" />
           <span>
             Windows System Junk targets will request one native Administrator
             (UAC) prompt.
@@ -354,12 +354,12 @@ export function DeepCleanupTab({
       {/* Scanning state / Unified grouped workbench container */}
       {scanning && !scanResult ? (
         <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <Loader2 className="h-5 w-5 animate-spin text-sky-accent" />
+          <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
           <span>Measuring temporary files, app caches, and dev stores...</span>
         </div>
       ) : grouped.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
-          <FolderSearch className="h-5 w-5 opacity-70" />
+          <MagnifyingGlass className="h-5 w-5 opacity-70" />
           <span>No reclaimable cache targets detected.</span>
         </div>
       ) : (
@@ -418,13 +418,13 @@ export function DeepCleanupTab({
                               )}
                               {isCleaningNow && (
                                 <span className="inline-flex items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[11px] font-semibold text-sky-text">
-                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <CircleNotch className="h-3 w-3 animate-spin" />
                                   <span>Cleaning...</span>
                                 </span>
                               )}
                               {isCleanedNow && (
                                 <span className="inline-flex items-center gap-1 rounded bg-status-ready-soft px-1.5 py-0.5 text-[11px] font-semibold text-status-ready">
-                                  <CheckCircle2 className="h-3 w-3" />
+                                  <CheckCircle className="h-3 w-3" />
                                   <span>Cleaned</span>
                                 </span>
                               )}

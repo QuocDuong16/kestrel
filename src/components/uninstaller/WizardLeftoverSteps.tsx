@@ -1,12 +1,12 @@
 import {
-  CheckCircle2,
+  CheckCircle,
   Database,
   File,
   Folder,
-  Loader2,
+  CircleNotch,
   Shield,
-  Trash2,
-} from "lucide-react";
+  Trash,
+} from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
 import { RegistryTreeView } from "../RegistryTreeView";
@@ -151,7 +151,7 @@ export function WizardRegistryStep({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             {stage.cleaning ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : needsUac ? (
               <Shield className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
@@ -348,11 +348,11 @@ export function WizardFilesStep({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             {stage.cleaning ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : needsUac ? (
               <Shield className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Trash className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             <span>
               {stage.cleaning
@@ -377,7 +377,7 @@ export function WizardDoneSummary({
     <div className="rounded-xl border border-border-subtle bg-panel p-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-2.5">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-ready" />
+          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-ready" />
           <div>
             <h3 className="text-sm font-semibold text-ink">
               Deep cleanup complete — {stage.app.displayName}

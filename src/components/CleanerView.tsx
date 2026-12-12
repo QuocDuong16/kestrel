@@ -1,13 +1,13 @@
 import {
-  AlertCircle,
-  CheckCircle2,
-  FolderCode,
+  WarningCircle,
+  CheckCircle,
+  Code,
   HardDrive,
-  Loader2,
-  MemoryStick,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+  CircleNotch,
+  Memory,
+  Sparkle,
+  Lightning,
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../lib/format";
@@ -393,9 +393,9 @@ export function CleanerView() {
           className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:opacity-60"
         >
           {boosting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Zap className="h-3.5 w-3.5" />
+            <Lightning className="h-3.5 w-3.5" weight="fill" />
           )}
           <span>{boosting ? "Boosting..." : "Boost Now"}</span>
         </button>
@@ -406,7 +406,7 @@ export function CleanerView() {
         <div className="p-4">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <MemoryStick className="h-3.5 w-3.5 text-sky-text" />
+              <Memory className="h-4 w-4 text-sky-text" weight="duotone" />
               <span>Memory (RAM)</span>
             </span>
             <span
@@ -438,7 +438,7 @@ export function CleanerView() {
         <div className="p-4">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <HardDrive className="h-3.5 w-3.5 text-sky-text" />
+              <HardDrive className="h-4 w-4 text-sky-text" weight="duotone" />
               <span>System Drive ({driveInfo?.driveLabel ?? "C:"})</span>
             </span>
             <span
@@ -478,7 +478,7 @@ export function CleanerView() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-status-ready">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <CheckCircle className="h-4 w-4 shrink-0" weight="fill" />
               <span>
                 Freed {formatBytes(boostResult.freedRamBytes)} RAM ·{" "}
                 {formatBytes(boostResult.freedTempBytes)} temp (
@@ -497,7 +497,7 @@ export function CleanerView() {
           role="alert"
           className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-soft px-4 py-2.5 text-xs text-status-error"
         >
-          <AlertCircle className="h-4 w-4 shrink-0" />
+          <WarningCircle className="h-4 w-4 shrink-0" weight="fill" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -519,7 +519,7 @@ export function CleanerView() {
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <Sparkle className="h-3.5 w-3.5" />
           <span>Deep Cleanup</span>
         </button>
 
@@ -534,7 +534,7 @@ export function CleanerView() {
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <FolderCode className="h-3.5 w-3.5" />
+          <Code className="h-3.5 w-3.5" />
           <span>Dev Projects</span>
         </button>
 

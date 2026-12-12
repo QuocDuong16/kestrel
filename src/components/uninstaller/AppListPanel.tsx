@@ -1,4 +1,4 @@
-import { Loader2, MoreVertical, Search } from "lucide-react";
+import { CircleNotch, DotsThreeVertical, MagnifyingGlass } from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 
 import { formatBytes } from "../../lib/format";
@@ -53,7 +53,7 @@ export function AppListPanel({
             Application
           </label>
           <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
-            <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+            <MagnifyingGlass className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
             <input
               type="search"
               value={searchQuery}
@@ -135,7 +135,7 @@ export function AppListPanel({
 
       {loading ? (
         <div className="flex flex-1 flex-col items-center justify-center py-16 text-xs text-ink-muted">
-          <Loader2 className="mb-2 h-4 w-4 animate-spin text-sky-text" />
+          <CircleNotch className="mb-2 h-4 w-4 animate-spin text-sky-text" />
           <span>
             {subTab === "store"
               ? "Reading Microsoft Store (Appx) packages & logos..."
@@ -228,7 +228,7 @@ export function AppListPanel({
                     title="More actions (or right-click)"
                     className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
                   >
-                    <MoreVertical className="h-3.5 w-3.5" />
+                    <DotsThreeVertical className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </li>

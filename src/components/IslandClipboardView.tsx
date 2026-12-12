@@ -1,13 +1,13 @@
 import {
-  ClipboardList,
+  ClipboardText,
   Image as ImageIcon,
   Paperclip,
-  Pin,
-  PinOff,
-  Search,
-  Trash2,
+  PushPin,
+  PushPinSlash,
+  MagnifyingGlass,
+  Trash,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
 import type { ClipboardEntry, SystemGlance } from "../lib/tauri";
@@ -74,7 +74,7 @@ export function IslandClipboardView({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#F5B69E]/35 bg-[#F5B69E]/16 text-[#F5B69E]">
-            <ClipboardList className="h-3 w-3" />
+            <ClipboardText className="h-3.5 w-3.5" weight="duotone" />
           </span>
           <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
             Clipboard
@@ -133,7 +133,7 @@ export function IslandClipboardView({
               title="Clear unpinned items (keeps pinned)"
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash className="h-3 w-3" />
             </button>
           )}
           <button
@@ -146,7 +146,7 @@ export function IslandClipboardView({
             title={pinned ? "Unpin and collapse" : "Pin open"}
             className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
           >
-            {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+            {pinned ? <PushPinSlash className="h-3 w-3" /> : <PushPin className="h-3 w-3" />}
           </button>
         </div>
       </div>
@@ -157,7 +157,7 @@ export function IslandClipboardView({
           onClick={(event) => event.stopPropagation()}
           className="flex h-7 items-center gap-1.5 rounded-lg border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.04] px-2 focus-within:border-[#8DB9F0]/60"
         >
-          <Search className="h-3 w-3 shrink-0 text-[#7C7FA4]" />
+          <MagnifyingGlass className="h-3 w-3 shrink-0 text-[#7C7FA4]" />
           <input
             type="text"
             value={query}
@@ -254,7 +254,11 @@ export function IslandClipboardView({
                         : "border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] hover:border-[#F5B69E]/45 hover:text-[#F5B69E]"
                     }`}
                   >
-                    <Pin className="h-3 w-3" />
+                    {entry.pinned ? (
+                      <PushPin className="h-3 w-3" weight="fill" />
+                    ) : (
+                      <PushPin className="h-3 w-3" />
+                    )}
                   </button>
                   <button
                     type="button"

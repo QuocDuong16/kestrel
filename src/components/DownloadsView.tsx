@@ -1,22 +1,22 @@
 import {
-  Activity,
-  AlertCircle,
+  Pulse,
+  WarningCircle,
   Check,
   Clock,
   Copy,
-  Download,
-  ExternalLink,
-  Film,
+  DownloadSimple,
+  ArrowSquareOut,
+  FilmStrip,
   FolderOpen,
-  Link2,
-  Loader2,
-  MoreVertical,
+  Link,
+  CircleNotch,
+  DotsThreeVertical,
   Pause,
   Play,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+  ArrowsClockwise,
+  ArrowCounterClockwise,
+  Trash,
+} from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -243,7 +243,7 @@ export function DownloadsView({
                 {ffmpeg?.state === "downloading" ||
                 ffmpeg?.state === "extracting" ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                     <span className="tabular-nums">
                       {ffmpeg.state === "extracting"
                         ? "Extracting FFmpeg..."
@@ -254,7 +254,7 @@ export function DownloadsView({
                   </>
                 ) : (
                   <>
-                    <Film className="h-3.5 w-3.5 text-sunset-text" />
+                    <FilmStrip className="h-3.5 w-3.5 text-sunset-text" />
                     <span>Download FFmpeg (for 1080p/4K)</span>
                   </>
                 )}
@@ -318,7 +318,7 @@ export function DownloadsView({
           role="alert"
           className="flex items-center gap-2 rounded-lg border border-status-error-border bg-status-error-soft px-3 py-2 text-xs text-status-error"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <WarningCircle className="h-3.5 w-3.5 shrink-0" />
           <span>{actionError ?? downloads.aria2Error}</span>
         </div>
       )}
@@ -350,7 +350,7 @@ export function DownloadsView({
                 data-testid="downloads-live-streams"
                 className="inline-flex items-center gap-1.5 rounded-full border border-sky-accent/35 bg-sky-accent/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-sky-text tabular-nums"
               >
-                <Activity className="h-3 w-3" />
+                <Pulse className="h-3 w-3" />
                 <span>
                   {downloads.items
                     .filter((i) => i.status === "active")
@@ -528,7 +528,7 @@ export function DownloadsView({
                               title="Open file"
                               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                             >
-                              <ExternalLink className="h-3.5 w-3.5" />
+                              <ArrowSquareOut className="h-3.5 w-3.5" />
                             </button>
                           )}
 
@@ -548,7 +548,7 @@ export function DownloadsView({
                                 : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
                             }`}
                           >
-                            <Activity className="h-3.5 w-3.5" />
+                            <Pulse className="h-3.5 w-3.5" />
                           </button>
 
                           <button
@@ -568,7 +568,7 @@ export function DownloadsView({
                             title={isComplete ? "Remove from list" : "Cancel"}
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-status-error-soft hover:text-status-error"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash className="h-3.5 w-3.5" />
                           </button>
 
                           <button
@@ -578,7 +578,7 @@ export function DownloadsView({
                             title="More actions (or right-click row)"
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
                           >
-                            <MoreVertical className="h-3.5 w-3.5" />
+                            <DotsThreeVertical className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
@@ -614,7 +614,7 @@ export function DownloadsView({
                             <>
                               {isMerging ? (
                                 <span className="inline-flex items-center gap-1 font-medium text-sunset-text">
-                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <CircleNotch className="h-3 w-3 animate-spin" />
                                   <span>Merging with FFmpeg...</span>
                                 </span>
                               ) : (
@@ -648,7 +648,7 @@ export function DownloadsView({
                               aria-label={`View error details for ${item.filename}`}
                               className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
                             >
-                              <AlertCircle className="h-3 w-3 shrink-0" />
+                              <WarningCircle className="h-3 w-3 shrink-0" />
                               <span>View error details</span>
                             </button>
                           )}
@@ -685,7 +685,7 @@ export function DownloadsView({
             title="Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions"
             className={COMPACT_BTN_CLASS}
           >
-            <Download className="h-3 w-3 text-sky-text" />
+            <DownloadSimple className="h-3 w-3 text-sky-text" />
             <span>Get Extension (.zip)</span>
           </button>
 
@@ -731,7 +731,7 @@ export function DownloadsView({
             title="Generate a new secret token and revoke the previous one"
             className={COMPACT_BTN_CLASS}
           >
-            <RefreshCw
+            <ArrowsClockwise
               className={`h-3 w-3 text-ink-secondary ${regeneratingToken ? "animate-spin" : ""}`}
             />
             <span>Regenerate</span>
@@ -764,7 +764,7 @@ export function DownloadsView({
                 }}
                 className={MENU_ITEM_CLASS}
               >
-                <ExternalLink className="h-3.5 w-3.5 text-sky-text" />
+                <ArrowSquareOut className="h-3.5 w-3.5 text-sky-text" />
                 <span>Open File</span>
               </button>
             )}
@@ -781,7 +781,7 @@ export function DownloadsView({
               }}
               className={MENU_ITEM_CLASS}
             >
-              <Activity className="h-3.5 w-3.5 text-sky-text" />
+              <Pulse className="h-3.5 w-3.5 text-sky-text" />
               <span>
                 {expandedDetailsId === contextMenu.item.id
                   ? "Hide Transfer Details"
@@ -844,7 +844,7 @@ export function DownloadsView({
               }}
               className={MENU_ITEM_CLASS}
             >
-              <RotateCcw className="h-3.5 w-3.5 text-ink-secondary" />
+              <ArrowCounterClockwise className="h-3.5 w-3.5 text-ink-secondary" />
               <span>
                 {contextMenu.item.status === "error"
                   ? "Retry Download"
@@ -863,7 +863,7 @@ export function DownloadsView({
                 }}
                 className={MENU_ITEM_CLASS}
               >
-                <AlertCircle className="h-3.5 w-3.5 text-status-error" />
+                <WarningCircle className="h-3.5 w-3.5 text-status-error" />
                 <span>View Error Details</span>
               </button>
             )}
@@ -880,7 +880,7 @@ export function DownloadsView({
               }}
               className={MENU_ITEM_CLASS}
             >
-              <Link2 className="h-3.5 w-3.5 text-ink-secondary" />
+              <Link className="h-3.5 w-3.5 text-ink-secondary" />
               <span>Copy Download URL</span>
             </button>
 
@@ -910,7 +910,7 @@ export function DownloadsView({
               }}
               className={MENU_ITEM_CLASS}
             >
-              <Trash2 className="h-3.5 w-3.5 text-ink-secondary" />
+              <Trash className="h-3.5 w-3.5 text-ink-secondary" />
               <span>
                 {contextMenu.item.status === "complete" ||
                 contextMenu.item.status === "error"
@@ -930,7 +930,7 @@ export function DownloadsView({
                 }}
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-status-error transition-colors hover:bg-status-error-soft"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash className="h-3.5 w-3.5" />
                 <span>Delete File (Recycle Bin)</span>
               </button>
             )}

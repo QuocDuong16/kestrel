@@ -1,11 +1,11 @@
 import {
-  ClipboardList,
-  Download,
-  PackageX,
+  ClipboardText,
+  DownloadSimple,
+  Package,
   Paperclip,
-  Pin,
-  PinOff,
-} from "lucide-react";
+  PushPin,
+  PushPinSlash,
+} from "@phosphor-icons/react";
 
 import type { DashboardTab, SystemGlance, SystemStatus } from "../../lib/tauri";
 import { KestrelMark } from "../KestrelMark";
@@ -101,7 +101,7 @@ export function IslandIdleCard({
             title="Clipboard History (Alt+V)"
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/15 hover:text-[#F5B69E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
           >
-            <ClipboardList className="h-3.5 w-3.5" />
+            <ClipboardText className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -116,9 +116,9 @@ export function IslandIdleCard({
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
           >
             {pinned ? (
-              <PinOff className="h-3.5 w-3.5" />
+              <PushPinSlash className="h-3.5 w-3.5" />
             ) : (
-              <Pin className="h-3.5 w-3.5" />
+              <PushPin className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -134,7 +134,7 @@ export function IslandIdleCard({
           className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#8DB9F0]/18 text-[#8DB9F0] transition-colors group-hover:bg-[#8DB9F0]/28">
-            <Download className="h-3.5 w-3.5" />
+            <DownloadSimple className="h-4 w-4" weight="duotone" />
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">
@@ -155,7 +155,7 @@ export function IslandIdleCard({
           className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-3 py-2 text-left transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5B69E]"
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#F5B69E]/18 text-[#F5B69E] transition-colors group-hover:bg-[#F5B69E]/28">
-            <PackageX className="h-3.5 w-3.5" />
+            <Package className="h-4 w-4" weight="duotone" />
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[12.5px] font-medium text-[#E9E8F8]">

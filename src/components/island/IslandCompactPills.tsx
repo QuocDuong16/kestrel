@@ -1,12 +1,12 @@
 import { motion } from "framer-motion";
 import {
-  AlertCircle,
-  CheckCircle2,
-  Disc3,
+  WarningCircle,
+  CheckCircle,
+  VinylRecord,
   FolderOpen,
-  Link2,
+  Link,
   Paperclip,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 
 import { formatSpeed } from "../../lib/format";
 import type {
@@ -63,7 +63,7 @@ export function IslandCompactPills({
         transition={{ duration: 0.14, ease: "easeOut" }}
         className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-[#8DB9F0]"
       >
-        <Link2 className="h-3.5 w-3.5 shrink-0" />
+        <Link className="h-3.5 w-3.5 shrink-0" />
         <span>Drop link to download</span>
       </motion.div>
     );
@@ -157,9 +157,9 @@ export function IslandCompactPills({
       >
         <div className="flex min-w-0 items-center gap-2">
           {toast.kind === "error" ? (
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <WarningCircle className="h-4 w-4 shrink-0 text-rose-400" />
           ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle className="h-4 w-4 shrink-0 text-emerald-400" />
           )}
           <span
             className={`truncate text-[12px] font-medium ${
@@ -206,7 +206,7 @@ export function IslandCompactPills({
                   : "opacity-65"
               }`}
             >
-              <Disc3 className="h-3.5 w-3.5" />
+              <VinylRecord className="h-3.5 w-3.5" />
             </span>
           )}
           <span className="truncate text-[12px] font-medium text-[#E9E8F8]">

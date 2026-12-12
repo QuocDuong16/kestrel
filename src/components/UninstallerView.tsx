@@ -1,11 +1,11 @@
 import {
-  AlertCircle,
-  Link2Off,
+  WarningCircle,
+  LinkBreak,
   Monitor,
-  RefreshCw,
+  ArrowsClockwise,
   ShieldCheck,
   ShoppingBag,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -767,7 +767,7 @@ export function UninstallerView() {
             disabled={activeLoading}
             className={SUBTLE_BTN_CLASS}
           >
-            <RefreshCw
+            <ArrowsClockwise
               className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
             />
             <span>Refresh</span>
@@ -843,7 +843,7 @@ export function UninstallerView() {
                 : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
             }`}
           >
-            <Link2Off className="h-3.5 w-3.5" />
+            <LinkBreak className="h-3.5 w-3.5" />
             <span>Broken Shortcuts</span>
           </button>
         </div>
@@ -854,7 +854,7 @@ export function UninstallerView() {
           role="alert"
           className="flex items-center gap-2 rounded-lg border border-status-error-border bg-status-error-soft px-3 py-2 text-xs text-status-error"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <WarningCircle className="h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}

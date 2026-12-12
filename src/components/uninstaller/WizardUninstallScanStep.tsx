@@ -1,10 +1,10 @@
 import {
-  AlertTriangle,
+  Warning,
   ArrowLeft,
-  CheckCircle2,
-  Loader2,
-  Search,
-} from "lucide-react";
+  CheckCircle,
+  CircleNotch,
+  MagnifyingGlass,
+} from "@phosphor-icons/react";
 
 import type { ScanMode } from "../../lib/tauri";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
@@ -54,14 +54,14 @@ export function WizardUninstallScanStep({
 
         <ul className="space-y-2 rounded-lg border border-border-subtle bg-recessed p-3.5 text-xs">
           <li className="flex items-center gap-2 text-ink">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-status-ready" />
+            <CheckCircle className="h-4 w-4 shrink-0 text-status-ready" />
             <span>
               Reboot-safe session recorded — leftover scan stays recoverable
               after restart.
             </span>
           </li>
           <li className="flex items-center gap-2 text-ink">
-            <CheckCircle2
+            <CheckCircle
               className={`h-4 w-4 shrink-0 ${
                 stage.restorePointCreated
                   ? "text-status-ready"
@@ -72,9 +72,9 @@ export function WizardUninstallScanStep({
           </li>
           <li className="flex items-center gap-2 text-ink">
             {stage.nativeResult?.brokenMsiDetected ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-sunset-text" />
+              <Warning className="h-4 w-4 shrink-0 text-sunset-text" />
             ) : (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-status-ready" />
+              <CheckCircle className="h-4 w-4 shrink-0 text-status-ready" />
             )}
             <span>
               {stage.nativeResult
@@ -142,9 +142,9 @@ export function WizardUninstallScanStep({
           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-55"
         >
           {stage.scanning ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Search className="h-3.5 w-3.5" />
+            <MagnifyingGlass className="h-3.5 w-3.5" />
           )}
           <span>{stage.scanning ? "Scanning..." : "Scan"}</span>
         </button>

@@ -1,12 +1,12 @@
 import {
-  Activity,
-  CheckCircle2,
+  Pulse,
+  CheckCircle,
   Cpu,
-  Layers,
-  Loader2,
-  Radio,
-  Zap,
-} from "lucide-react";
+  Stack,
+  CircleNotch,
+  Broadcast,
+  Lightning,
+} from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
 import { formatBytes, formatSpeed } from "../lib/format";
@@ -112,7 +112,7 @@ export function DownloadTransferInspector({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-[11.5px]">
           <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-            <Activity className="h-3.5 w-3.5 text-sky-text" />
+            <Pulse className="h-3.5 w-3.5 text-sky-text" />
             <span>{phaseLabel}</span>
           </span>
 
@@ -121,7 +121,7 @@ export function DownloadTransferInspector({
               data-testid="inspector-connection-count"
               className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-secondary tabular-nums"
             >
-              <Zap className="h-3 w-3 text-sunset-text" />
+              <Lightning className="h-3 w-3 text-sunset-text" />
               <span>
                 {item.status === "complete"
                   ? `${maxConnections} max threads`
@@ -132,7 +132,7 @@ export function DownloadTransferInspector({
         </div>
 
         <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
-          <Layers className="h-3 w-3 shrink-0 text-sky-text" />
+          <Stack className="h-3 w-3 shrink-0 text-sky-text" />
           <span>{assemblyMode}</span>
         </span>
       </div>
@@ -215,7 +215,7 @@ export function DownloadTransferInspector({
             </div>
           ) : (
             <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-              <Radio className="h-3.5 w-3.5 shrink-0 text-sky-text" />
+              <Broadcast className="h-3.5 w-3.5 shrink-0 text-sky-text" />
               <span>
                 {item.status === "complete"
                   ? "Segments assembled directly at final offsets — ready without rebuild wait."
@@ -254,9 +254,9 @@ export function DownloadTransferInspector({
                   }`}
                 >
                   {state === "done" ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-status-ready" />
+                    <CheckCircle className="h-3.5 w-3.5 shrink-0 text-status-ready" />
                   ) : state === "active" ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-text" />
+                    <CircleNotch className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-text" />
                   ) : (
                     <Cpu className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                   )}

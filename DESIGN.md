@@ -146,7 +146,16 @@ Kestrel is a dual-theme Windows desktop utility built around a distinctive three
 
 ### Named Rules
 - **The Tabular Data Rule.** Every dynamic numeric readout (clock, download speed, percentage, ETA, byte size, item count, PID, version) MUST use `tabular-nums`.
-- **The Offline Font Rule.** Never link external font CDNs; keep `Be Vietnam Pro` bundled locally to honor Kestrel's strict CSP.
+- **The Offline Font Rule.** Never link external font CDNs; keep `Be Vietnam Pro` bundled locally inside both the desktop app (`@fontsource/be-vietnam-pro`) and Chrome Extension (`extension/fonts/*.woff2`) to honor Kestrel's strict offline CSP.
+
+## Iconography
+
+**Icon Library:** **Phosphor Icons** (`@phosphor-icons/react`, MIT open-source; matching Phosphor duotone SVG paths in `extension/popup.html`), with `<IconContext.Provider value={{ weight: "regular" }}>` as the workbench baseline.
+
+### Semantic Weight Grammar
+- **`regular`**: Default toolbar buttons, transfer/app row controls, menus, and secondary inline indicators.
+- **`duotone`**: Active `NavRail` icons, `FileTypeBadge` file-category thumbnails, Cleaner Health Strip (`Memory`, `HardDrive`), Theme switchers (`Sun`, `Moon`), and Dynamic Island drawer/modal header badges.
+- **`fill`**: Media playback controls (`Play`, `Pause`, `SkipBack`, `SkipForward`), active pinned indicators (`PushPin`), Lightning Boost (`Lightning`), and status checkmarks/alerts (`CheckCircle`, `WarningCircle`).
 
 ## Layout & Elevation
 

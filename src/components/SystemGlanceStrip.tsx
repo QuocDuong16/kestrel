@@ -1,4 +1,11 @@
-import { ArrowDown, ArrowUp, Cpu, Loader2, MemoryStick, Zap } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Cpu,
+  CircleNotch,
+  Memory,
+  Lightning,
+} from "@phosphor-icons/react";
 
 import { formatSpeed } from "../lib/format";
 import type { SystemGlance } from "../lib/tauri";
@@ -46,7 +53,7 @@ export function SystemGlanceStrip({
           }`}
           title={`Memory usage: ${glance.memoryPercent.toFixed(1)}%`}
         >
-          <MemoryStick className="h-3 w-3 shrink-0 opacity-75" />
+          <Memory className="h-3 w-3 shrink-0 opacity-75" />
           <span>RAM {ram}%</span>
         </span>
 
@@ -67,9 +74,9 @@ export function SystemGlanceStrip({
             }`}
           >
             {boosting ? (
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              <CircleNotch className="h-2.5 w-2.5 animate-spin" />
             ) : (
-              <Zap className="h-2.5 w-2.5" />
+              <Lightning className="h-2.5 w-2.5" weight="fill" />
             )}
             <span>{boosting ? "Boosting" : "Boost"}</span>
           </button>

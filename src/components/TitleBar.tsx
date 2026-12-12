@@ -1,13 +1,13 @@
 import {
   Copy,
-  Loader2,
+  CircleNotch,
   Minus,
   Moon,
-  Settings,
+  GearSix,
   Square,
   Sun,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 
 import { formatSpeed } from "../lib/format";
@@ -176,7 +176,7 @@ export function TitleBar({
         >
           {checkingUpdate ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <CircleNotch className="h-3 w-3 animate-spin" />
               <span>Checking...</span>
             </>
           ) : (
@@ -194,9 +194,9 @@ export function TitleBar({
           className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
         >
           {isDark ? (
-            <Sun className="h-3.5 w-3.5 text-sunset-accent" />
+            <Sun className="h-3.5 w-3.5 text-sunset-accent" weight="duotone" />
           ) : (
-            <Moon className="h-3.5 w-3.5 text-cta" />
+            <Moon className="h-3.5 w-3.5 text-cta" weight="duotone" />
           )}
         </button>
 
@@ -214,7 +214,7 @@ export function TitleBar({
               : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
           }`}
         >
-          <Settings className="h-3.5 w-3.5" />
+          <GearSix className="h-3.5 w-3.5" />
         </button>
 
         {/* Frameless window controls (Windows 11 proportions) */}

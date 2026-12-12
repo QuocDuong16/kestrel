@@ -1,4 +1,4 @@
-import { Download, PackageX, Settings, Zap } from "lucide-react";
+import { DownloadSimple, Package, GearSix, Lightning } from "@phosphor-icons/react";
 
 import type { DashboardTab } from "../lib/tauri";
 
@@ -16,31 +16,31 @@ export function NavRail({
   const topItems: {
     id: DashboardTab;
     label: string;
-    icon: typeof Download;
+    icon: typeof DownloadSimple;
     badge?: number;
   }[] = [
     {
       id: "downloads",
       label: "Downloads",
-      icon: Download,
+      icon: DownloadSimple,
       badge: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     {
       id: "uninstaller",
       label: "Uninstaller",
-      icon: PackageX,
+      icon: Package,
     },
     {
       id: "cleaner",
       label: "Cleaner",
-      icon: Zap,
+      icon: Lightning,
     },
   ];
 
   const renderTile = (
     id: DashboardTab,
     label: string,
-    Icon: typeof Download,
+    Icon: typeof DownloadSimple,
     badge?: number,
   ) => {
     const isActive = activeTab === id;
@@ -63,7 +63,10 @@ export function NavRail({
           />
         )}
         <span className="relative">
-          <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          <Icon
+            className="h-[19px] w-[19px]"
+            weight={isActive ? "duotone" : "regular"}
+          />
           {badge !== undefined && (
             <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cta px-1 text-[11px] font-semibold text-cta-ink tabular-nums">
               {badge}
@@ -84,7 +87,7 @@ export function NavRail({
       </nav>
 
       <div className="border-t border-border-subtle pt-2">
-        {renderTile("settings", "Settings", Settings)}
+        {renderTile("settings", "Settings", GearSix)}
       </div>
     </aside>
   );

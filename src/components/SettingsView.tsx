@@ -1,4 +1,4 @@
-import { FolderOpen, Loader2, Moon, Sun } from "lucide-react";
+import { FolderOpen, CircleNotch, Moon, Sun } from "@phosphor-icons/react";
 
 import type {
   AppSettings,
@@ -124,7 +124,7 @@ export function SettingsView({
           >
             <span className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D8D6EE] bg-[#E9E8F8] text-[#2B2956]">
-                <Sun className="h-4 w-4" />
+                <Sun className="h-4 w-4" weight="duotone" />
               </span>
               <span>
                 <span className="block text-xs font-semibold text-ink">
@@ -154,7 +154,7 @@ export function SettingsView({
           >
             <span className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2A2C40] bg-[#12131E] text-[#8DB9F0]">
-                <Moon className="h-4 w-4" />
+                <Moon className="h-4 w-4" weight="duotone" />
               </span>
               <span>
                 <span className="block text-xs font-semibold text-ink">
@@ -291,7 +291,7 @@ export function SettingsView({
               {ffmpeg?.state === "downloading" ||
               ffmpeg?.state === "extracting" ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                   <span>Installing...</span>
                 </>
               ) : (
@@ -322,7 +322,7 @@ export function SettingsView({
           >
             {checkingUpdate ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                 <span>Checking...</span>
               </>
             ) : (

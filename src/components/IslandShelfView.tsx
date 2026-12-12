@@ -2,7 +2,7 @@ import {
   Archive,
   Check,
   Copy,
-  Download,
+  DownloadSimple,
   File,
   FileAudio,
   FileImage,
@@ -10,14 +10,14 @@ import {
   FileVideo,
   Folder,
   FolderOpen,
-  GripVertical,
-  Loader2,
+  DotsSixVertical,
+  CircleNotch,
   Paperclip,
-  Pin,
-  PinOff,
-  Trash2,
+  PushPin,
+  PushPinSlash,
+  Trash,
   X,
-} from "lucide-react";
+} from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
 import { formatBytes } from "../lib/format";
@@ -163,7 +163,7 @@ export function IslandShelfView({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#8DB9F0]/30 bg-[#8DB9F0]/15 text-[#8DB9F0]">
-            <Paperclip className="h-3 w-3" />
+            <Paperclip className="h-3.5 w-3.5" weight="duotone" />
           </span>
           <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
             File Shelf
@@ -196,7 +196,7 @@ export function IslandShelfView({
               title="Drag all shelf files into another app"
               className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-[#8DB9F0]/35 bg-[#8DB9F0]/16 px-2 text-[11px] font-semibold text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/26 active:cursor-grabbing"
             >
-              <GripVertical className="h-3 w-3" />
+              <DotsSixVertical className="h-3 w-3" />
               <span>Drag All</span>
             </button>
           )}
@@ -211,7 +211,7 @@ export function IslandShelfView({
               title="Clear all items from Shelf"
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash className="h-3 w-3" />
             </button>
           )}
           <button
@@ -224,7 +224,7 @@ export function IslandShelfView({
             title={pinned ? "Unpin and collapse" : "Pin open"}
             className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
           >
-            {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+            {pinned ? <PushPinSlash className="h-3 w-3" /> : <PushPin className="h-3 w-3" />}
           </button>
         </div>
       </div>
@@ -257,7 +257,7 @@ export function IslandShelfView({
                 className="group flex cursor-grab items-center justify-between gap-2 rounded-xl border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.045] px-2 py-1.5 transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/[0.09] active:cursor-grabbing"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <GripVertical className="h-3 w-3 shrink-0 text-[#686B8F] group-hover:text-[#8DB9F0]" />
+                  <DotsSixVertical className="h-3 w-3 shrink-0 text-[#686B8F] group-hover:text-[#8DB9F0]" />
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#E9E8F8]/[0.07]">
                     <ShelfKindIcon kind={item.kind} />
                   </span>
@@ -333,7 +333,7 @@ export function IslandShelfView({
         >
           <div className="flex items-center justify-between text-[11px] font-medium text-[#E9E8F8]">
             <span className="inline-flex items-center gap-1.5 truncate">
-              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#8DB9F0]" />
+              <CircleNotch className="h-3 w-3 shrink-0 animate-spin text-[#8DB9F0]" />
               <span className="truncate">{convertProgress.label}</span>
             </span>
             <span className="tabular-nums text-[#8DB9F0]">
@@ -362,9 +362,9 @@ export function IslandShelfView({
             className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#8DB9F0] px-2 py-1 text-[11px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-60"
           >
             {installingFfmpeg ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <CircleNotch className="h-3 w-3 animate-spin" />
             ) : (
-              <Download className="h-3 w-3" />
+              <DownloadSimple className="h-3 w-3" />
             )}
             <span>{installingFfmpeg ? "Installing…" : "Install FFmpeg"}</span>
           </button>

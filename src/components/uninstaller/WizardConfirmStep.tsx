@@ -1,4 +1,10 @@
-import { AlertCircle, AlertTriangle, Loader2, Shield, Wrench } from "lucide-react";
+import {
+  WarningCircle,
+  Warning,
+  CircleNotch,
+  Shield,
+  Wrench,
+} from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
@@ -88,14 +94,14 @@ export function WizardConfirmStep({
 
         {stage.checkingProcesses ? (
           <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-3 py-2 text-xs text-ink-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-text" />
+            <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
             <span>Checking for running application processes...</span>
           </div>
         ) : (
           stage.processes.length > 0 && (
             <div className="rounded-lg border border-sunset-accent/50 bg-sunset-soft p-3.5 text-xs">
               <div className="flex items-start gap-2.5">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
+                <WarningCircle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-ink">
                     {stage.app.displayName} is currently running (
@@ -134,7 +140,7 @@ export function WizardConfirmStep({
             className="rounded-lg border border-sunset-accent/60 bg-sunset-soft p-3.5 text-xs"
           >
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
+              <Warning className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-ink">
                   Broken MSI installer source auto-detected
@@ -183,7 +189,7 @@ export function WizardConfirmStep({
 
         {stage.busy && (
           <div className="flex items-center gap-2.5 rounded-lg border border-sky-accent/50 bg-sky-soft px-3.5 py-2.5 text-xs text-ink">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-text" />
+            <CircleNotch className="h-4 w-4 shrink-0 animate-spin text-sky-text" />
             <span>{stage.busyLabel}</span>
           </div>
         )}
@@ -207,7 +213,7 @@ export function WizardConfirmStep({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent bg-sunset-soft px-3.5 text-xs font-semibold text-sunset-text transition-colors hover:bg-sunset-accent/25 disabled:opacity-55"
           >
             {stage.busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
             )}
@@ -221,7 +227,7 @@ export function WizardConfirmStep({
           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-55"
         >
           {stage.busy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : stage.createRestorePoint ? (
             <Shield className="h-3.5 w-3.5" aria-hidden="true" />
           ) : null}

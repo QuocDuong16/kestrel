@@ -1,15 +1,15 @@
 import {
   AppWindow,
-  Disc3,
+  VinylRecord,
   File,
-  FileArchive,
-  FileCode2,
+  FileZip,
+  FileCode,
   FileImage,
-  FileSpreadsheet,
+  FileXls,
   FileText,
-  Film,
-  Music,
-} from "lucide-react";
+  FilmStrip,
+  MusicNotes,
+} from "@phosphor-icons/react";
 
 import { extractFileExtension } from "../lib/format";
 import type { DownloadEngine } from "../lib/tauri";
@@ -122,19 +122,19 @@ function getCategoryVisual(category: FileCategory) {
   switch (category) {
     case "video":
       return {
-        icon: Film,
+        icon: FilmStrip,
         boxClass: "border-sky-accent/35 bg-sky-soft text-sky-text",
         tagClass: "bg-sky-accent/25 text-sky-text",
       };
     case "audio":
       return {
-        icon: Music,
+        icon: MusicNotes,
         boxClass: "border-sunset-accent/40 bg-sunset-soft text-sunset-text",
         tagClass: "bg-sunset-accent/30 text-sunset-text",
       };
     case "archive":
       return {
-        icon: FileArchive,
+        icon: FileZip,
         boxClass: "border-sunset-accent/40 bg-sunset-soft text-sunset-text",
         tagClass: "bg-sunset-accent/30 text-sunset-text",
       };
@@ -146,7 +146,7 @@ function getCategoryVisual(category: FileCategory) {
       };
     case "disk":
       return {
-        icon: Disc3,
+        icon: VinylRecord,
         boxClass: "border-border-strong bg-recessed text-ink-secondary",
         tagClass: "bg-subtle text-ink-secondary",
       };
@@ -158,7 +158,7 @@ function getCategoryVisual(category: FileCategory) {
       };
     case "spreadsheet":
       return {
-        icon: FileSpreadsheet,
+        icon: FileXls,
         boxClass: "border-status-ready/30 bg-status-ready-soft text-status-ready",
         tagClass: "bg-status-ready-soft text-status-ready",
       };
@@ -170,7 +170,7 @@ function getCategoryVisual(category: FileCategory) {
       };
     case "code":
       return {
-        icon: FileCode2,
+        icon: FileCode,
         boxClass: "border-border-strong bg-recessed text-ink-secondary",
         tagClass: "bg-subtle text-ink-secondary",
       };
@@ -196,7 +196,7 @@ export function FileTypeBadge({ filename, engine }: FileTypeBadgeProps) {
       aria-hidden="true"
       className={`flex h-10 w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border ${boxClass}`}
     >
-      <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
+      <Icon className="h-4 w-4" weight="duotone" />
       <span
         className={`rounded px-1 font-mono text-[11px] font-semibold leading-none tracking-tight ${tagClass}`}
       >
