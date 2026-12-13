@@ -30,9 +30,9 @@ backend = "cargo:cargo-deny"
 specifiers = ["0.22.3"]
 
 [[tools."cargo:cargo-llvm-cov"]]
-version = "0.9.3"
+version = "0.9.4"
 backend = "cargo:cargo-llvm-cov"
-specifiers = ["0.9.3"]
+specifiers = ["0.9.4"]
 
 [[tools."cargo:cargo-machete"]]
 version = "0.10.1"
@@ -40,33 +40,33 @@ backend = "cargo:cargo-machete"
 specifiers = ["0.10.1"]
 
 [[tools.node]]
-version = "26.14.0"
+version = "26.15.0"
 backend = "core:node"
-specifiers = ["26.14.0"]
+specifiers = ["26.15.0"]
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz"
+checksum = "sha256:a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz"
 
 [tools.node."platforms.windows-x64"]
-checksum = "sha256:3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip"
+checksum = "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 
 [[tools.pnpm]]
-version = "12.26.0"
+version = "12.29.0"
 backend = "github:pnpm/pnpm"
-specifiers = ["12.26.0"]
+specifiers = ["12.29.0"]
 
 [tools.pnpm."platforms.linux-x64"]
-checksum = "sha256:1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/819897768"
+checksum = "sha256:a53b536f534d100d1b1d7e7409495910bd52b2014a73156ae1dd463db8b61eaf"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795063"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.windows-x64"]
-checksum = "sha256:a69c7aad32dd39eef8f1dbb0cc06d81d12e58cd77ba9aae8f2f45ebd8895bd7d"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-win32-x64.zip"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/819897770"
+checksum = "sha256:0b8b9573e705d006127853a4cc4f8214d549e112600ad07d0ac2041e2a197adb"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.29.0/pnpm-win32-x64.zip"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/857795075"
 provenance = "github-attestations"
 
 [[tools.rust]]
