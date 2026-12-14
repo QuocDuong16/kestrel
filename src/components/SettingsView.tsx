@@ -26,6 +26,7 @@ interface SettingsViewProps {
     thresholdPercent: number,
   ) => Promise<void>;
   onUpdateDownloadConnections: (connections: number) => Promise<void>;
+  onToggleAutoCategorize: () => Promise<void>;
   onPickDownloadFolder: () => Promise<void>;
   onInstallFfmpeg: () => Promise<void>;
   onCheckForUpdates: () => Promise<void>;
@@ -76,6 +77,7 @@ export function SettingsView({
   onToggleAutoHide,
   onUpdateSmartBoost,
   onUpdateDownloadConnections,
+  onToggleAutoCategorize,
   onPickDownloadFolder,
   onInstallFfmpeg,
   onCheckForUpdates,
@@ -83,6 +85,7 @@ export function SettingsView({
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   const downloadConnections = appSettings?.downloadConnections ?? 16;
+  const autoCategorize = appSettings?.autoCategorizeDownloads ?? true;
   return (
     <section
       aria-labelledby="settings-heading"
@@ -264,6 +267,13 @@ export function SettingsView({
             <span>Change Folder</span>
           </button>
         </div>
+
+        <SwitchRow
+          title="Auto-sort downloads into category folders (IDM style)"
+          description="Automatically save files into Compressed, Programs, Documents, Music, Video, Images, or Other subfolders inside your download folder."
+          checked={autoCategorize}
+          onChange={() => void onToggleAutoCategorize()}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">

@@ -90,6 +90,7 @@ describe("CleanerView", () => {
       });
 
     render(<CleanerView />);
+    fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
 
     expect(
       await screen.findByText("Windows Update Download Cache"),
@@ -167,6 +168,7 @@ describe("CleanerView", () => {
       });
 
     render(<CleanerView />);
+    fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
     await screen.findByText("User Temporary Files");
 
     // Switch to Dev Projects tab
@@ -238,6 +240,7 @@ describe("CleanerView", () => {
       });
 
     render(<CleanerView />);
+    fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
 
     const card = await screen.findByTestId("in-use-apps-card");
     expect(card).toHaveTextContent(/1 app is in use/i);
@@ -250,5 +253,84 @@ describe("CleanerView", () => {
     expect(await screen.findByTestId("deep-clean-report")).toHaveTextContent(
       /3820 files deleted/i,
     );
+  });
+
+  it("runs guided Health Check, toggles reversible Startup Apps, and executes 1-click Optimize", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 18,
+      memoryPercent: 82,
+      memoryUsedBytes: 13_400_000_000,
+      memoryTotalBytes: 16_384_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+    vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue(SAMPLE_SCAN);
+
+    const toggleSpy = vi
+      .spyOn(tauriBridge, "toggleStartupApp")
+      .mockResolvedValue({
+        id: "hkcu:Discord",
+        name: "Discord",
+        command: "C:\\Users\\dev\\Discord.exe",
+        scope: "HKCU",
+        registryValueName: "Discord",
+        enabled: false,
+        protected: false,
+        impact: "high",
+        toggleable: true,
+      });
+
+    const optimizeSpy = vi
+      .spyOn(tauriBridge, "executeHealthOptimize")
+      .mockResolvedValue({
+        freedRamBytes: 1_200_000_000,
+        trimmedProcesses: 12,
+        dnsFlushed: false,
+        cleanupFreedBytes: 1_100_000_000,
+        cleanupDeletedFiles: 400,
+        disabledStartupCount: 0,
+        removedShortcutsCount: 1,
+        errors: [],
+      });
+
+    render(<CleanerView />);
+
+    // Starts on Health Check idle screen with Start Health Check button
+    expect(screen.getByTestId("health-idle-view")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("health-start-btn"));
+
+    // Renders report view with Health Score and Startup Apps (unchecked by default)
+    expect(await screen.findByTestId("health-report-view")).toBeInTheDocument();
+    expect(screen.getByTestId("health-score-value")).toHaveTextContent("79");
+    expect(
+      screen.getByRole("checkbox", { name: "Disable Discord on optimize" }),
+    ).not.toBeChecked();
+
+    // Reversible inline toggle for Startup Apps
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Toggle Discord startup" }),
+    );
+    await waitFor(() => {
+      expect(toggleSpy).toHaveBeenCalledWith("hkcu:Discord", false);
+    });
+
+    // Execute 1-click Optimize Selected
+    fireEvent.click(screen.getByTestId("health-optimize-btn"));
+    await waitFor(() => {
+      expect(optimizeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runRamBoost: true,
+          flushDns: false,
+          cleanupTargetIds: ["user_temp", "browser_caches"],
+          disableStartupIds: [],
+        }),
+      );
+    });
+    expect(
+      await screen.findByTestId("health-optimize-banner"),
+    ).toHaveTextContent(/Optimization complete/i);
   });
 });

@@ -34,6 +34,7 @@ export interface AppSettings {
   smartBoostEnabled: boolean;
   smartBoostThresholdPercent: number;
   downloadConnections?: number;
+  autoCategorizeDownloads?: boolean;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -528,6 +529,7 @@ export async function getAppSettings(): Promise<AppSettings> {
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
       downloadConnections: 16,
+      autoCategorizeDownloads: true,
     };
   }
   return invoke<AppSettings>("get_app_settings");
@@ -545,6 +547,7 @@ export async function setAutoHideWhenIdle(
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
       downloadConnections: 16,
+      autoCategorizeDownloads: true,
     };
   }
   return invoke<AppSettings>("set_auto_hide_when_idle", { enabled });
@@ -560,6 +563,7 @@ export async function setAppTheme(theme: KestrelTheme): Promise<AppSettings> {
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
       downloadConnections: 16,
+      autoCategorizeDownloads: true,
     };
   }
   return invoke<AppSettings>("set_app_theme", { theme });
@@ -578,6 +582,7 @@ export async function setSmartBoostSettings(
       smartBoostEnabled: enabled,
       smartBoostThresholdPercent: Math.max(70, Math.min(95, thresholdPercent)),
       downloadConnections: 16,
+      autoCategorizeDownloads: true,
     };
   }
   return invoke<AppSettings>("set_smart_boost_settings", {
@@ -599,9 +604,28 @@ export async function setDownloadConnections(
       smartBoostEnabled: false,
       smartBoostThresholdPercent: 85,
       downloadConnections: normalized,
+      autoCategorizeDownloads: true,
     };
   }
   return invoke<AppSettings>("set_download_connections", { connections });
+}
+
+export async function setAutoCategorizeDownloads(
+  enabled: boolean,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: enabled,
+    };
+  }
+  return invoke<AppSettings>("set_auto_categorize_downloads", { enabled });
 }
 
 export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
@@ -1792,6 +1816,299 @@ export async function onDeepCleanProgress(
     return () => {};
   }
   return listen<DeepCleanProgressEvent>("cleaner:progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Guided PC Health Check
+// ---------------------------------------------------------------------------
+
+export type HealthStatus = "normal" | "attention" | "warning";
+
+export type HealthStageId =
+  | "pcInfo"
+  | "network"
+  | "spaceCleanup"
+  | "startupApps"
+  | "brokenShortcuts"
+  | "security";
+
+export interface HealthProgressEvent {
+  currentStage: HealthStageId;
+  currentLabel: string;
+  detail: string;
+  completedStages: HealthStageId[];
+  stageBadges: Partial<Record<HealthStageId, string>>;
+  percent: number;
+}
+
+export interface PcHealthSummary {
+  osName: string;
+  uptimeSeconds: number;
+  memoryPercent: number;
+  memoryUsedBytes: number;
+  memoryTotalBytes: number;
+  driveLetter: string;
+  driveUsedPercent: number;
+  driveFreeBytes: number;
+  driveTotalBytes: number;
+  pendingReboot: boolean;
+  recommendRamBoost: boolean;
+  status: HealthStatus;
+}
+
+export interface NetworkHealthSummary {
+  connected: boolean;
+  latencyMs: number | null;
+  dnsOk: boolean;
+  proxyEnabled: boolean;
+  proxyServer: string | null;
+  summary: string;
+  recommendDnsFlush: boolean;
+  status: HealthStatus;
+}
+
+export type StartupImpact = "high" | "medium" | "low";
+
+export interface StartupAppItem {
+  id: string;
+  name: string;
+  command: string;
+  scope: string;
+  registryValueName: string;
+  enabled: boolean;
+  protected: boolean;
+  impact: StartupImpact;
+  toggleable: boolean;
+}
+
+export interface SecurityHealthSummary {
+  defenderRealtimeEnabled: boolean | null;
+  firewallEnabled: boolean | null;
+  summary: string;
+  status: HealthStatus;
+}
+
+export interface HealthCheckReport {
+  checkedAtMs: number;
+  score: number;
+  pc: PcHealthSummary;
+  network: NetworkHealthSummary;
+  spaceCleanup: DeepCleanScanResult;
+  startupApps: StartupAppItem[];
+  brokenShortcuts: BrokenShortcutScanResult;
+  security: SecurityHealthSummary;
+  cancelled: boolean;
+}
+
+export interface HealthOptimizeRequest {
+  runRamBoost: boolean;
+  flushDns: boolean;
+  cleanupTargetIds: string[];
+  disableStartupIds: string[];
+  brokenShortcuts: BrokenShortcutItem[];
+}
+
+export interface HealthOptimizeReport {
+  freedRamBytes: number;
+  trimmedProcesses: number;
+  dnsFlushed: boolean;
+  cleanupFreedBytes: number;
+  cleanupDeletedFiles: number;
+  disabledStartupCount: number;
+  removedShortcutsCount: number;
+  errors: string[];
+}
+
+const PREVIEW_HEALTH_REPORT: HealthCheckReport = {
+  checkedAtMs: Date.now(),
+  score: 79,
+  pc: {
+    osName: "Windows 11 Pro (24H2)",
+    uptimeSeconds: 18_420,
+    memoryPercent: 82.4,
+    memoryUsedBytes: 13_400_000_000,
+    memoryTotalBytes: 16_384_000_000,
+    driveLetter: "C:",
+    driveUsedPercent: 78.5,
+    driveFreeBytes: 54_000_000_000,
+    driveTotalBytes: 256_000_000_000,
+    pendingReboot: false,
+    recommendRamBoost: true,
+    status: "attention",
+  },
+  network: {
+    connected: true,
+    latencyMs: 16,
+    dnsOk: true,
+    proxyEnabled: false,
+    proxyServer: null,
+    summary: "Online · DNS healthy · 16 ms",
+    recommendDnsFlush: false,
+    status: "normal",
+  },
+  spaceCleanup: {
+    targets: [
+      {
+        id: "user_temp",
+        category: "safeTemp",
+        title: "User Temp Files",
+        description: "Temporary installer and app scratch files.",
+        path: "%TEMP%",
+        sizeBytes: 620 * 1024 * 1024,
+        fileCount: 412,
+        requiresElevation: false,
+        recommendedChecked: true,
+      },
+      {
+        id: "browser_caches",
+        category: "appCache",
+        title: "Browser Caches",
+        description: "Chrome/Edge HTTP & GPU caches (cookies untouched).",
+        path: "%LocalAppData%\\Google\\Chrome\\User Data\\Default\\Cache",
+        sizeBytes: 480 * 1024 * 1024,
+        fileCount: 1890,
+        requiresElevation: false,
+        recommendedChecked: true,
+      },
+    ],
+    totalReclaimableBytes: 1_100 * 1024 * 1024,
+    driveInfo: {
+      driveLabel: "C:",
+      totalBytes: 256_000_000_000,
+      freeBytes: 54_000_000_000,
+      usedBytes: 202_000_000_000,
+      usedPercent: 78.5,
+    },
+  },
+  startupApps: [
+    {
+      id: "hkcu:Discord",
+      name: "Discord",
+      command: "C:\\Users\\dev\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe",
+      scope: "HKCU",
+      registryValueName: "Discord",
+      enabled: true,
+      protected: false,
+      impact: "high",
+      toggleable: true,
+    },
+    {
+      id: "hkcu:Steam",
+      name: "Steam Client Bootstrapper",
+      command: "C:\\Program Files (x86)\\Steam\\steam.exe -silent",
+      scope: "HKCU",
+      registryValueName: "Steam",
+      enabled: true,
+      protected: false,
+      impact: "high",
+      toggleable: true,
+    },
+    {
+      id: "hklm:SecurityHealth",
+      name: "Windows Security Notification",
+      command: "%windir%\\system32\\SecurityHealthSystray.exe",
+      scope: "HKLM",
+      registryValueName: "SecurityHealth",
+      enabled: true,
+      protected: true,
+      impact: "low",
+      toggleable: false,
+    },
+  ],
+  brokenShortcuts: {
+    items: [
+      {
+        id: "shortcut-1",
+        name: "Old App.lnk",
+        shortcutPath: "C:\\Users\\dev\\Desktop\\Old App.lnk",
+        targetPath: "C:\\Program Files\\OldApp\\old.exe",
+        locationLabel: "Desktop",
+        sizeBytes: 2048,
+        modifiedAtMs: 1_700_000_000_000,
+        requiresElevation: false,
+      },
+    ],
+    scannedCount: 24,
+    skippedCount: 0,
+  },
+  security: {
+    defenderRealtimeEnabled: true,
+    firewallEnabled: true,
+    summary: "Windows Defender & Firewall active",
+    status: "normal",
+  },
+  cancelled: false,
+};
+
+export async function getLastHealthReport(): Promise<HealthCheckReport | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<HealthCheckReport | null>("get_last_health_report");
+}
+
+export async function runHealthCheck(): Promise<HealthCheckReport> {
+  if (!isTauriRuntime()) {
+    return { ...PREVIEW_HEALTH_REPORT, checkedAtMs: Date.now() };
+  }
+  return invoke<HealthCheckReport>("run_health_check");
+}
+
+export async function cancelHealthCheck(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("cancel_health_check");
+}
+
+export async function executeHealthOptimize(
+  request: HealthOptimizeRequest,
+): Promise<HealthOptimizeReport> {
+  if (!isTauriRuntime()) {
+    return {
+      freedRamBytes: request.runRamBoost ? 1_200 * 1024 * 1024 : 0,
+      trimmedProcesses: request.runRamBoost ? 18 : 0,
+      dnsFlushed: request.flushDns,
+      cleanupFreedBytes:
+        request.cleanupTargetIds.length > 0 ? 1_100 * 1024 * 1024 : 0,
+      cleanupDeletedFiles: request.cleanupTargetIds.length * 400,
+      disabledStartupCount: request.disableStartupIds.length,
+      removedShortcutsCount: request.brokenShortcuts.length,
+      errors: [],
+    };
+  }
+  return invoke<HealthOptimizeReport>("execute_health_optimize", { request });
+}
+
+export async function toggleStartupApp(
+  id: string,
+  enabled: boolean,
+): Promise<StartupAppItem> {
+  if (!isTauriRuntime()) {
+    const base =
+      PREVIEW_HEALTH_REPORT.startupApps.find((s) => s.id === id) ??
+      PREVIEW_HEALTH_REPORT.startupApps[0];
+    return { ...base, enabled };
+  }
+  return invoke<StartupAppItem>("toggle_startup_app", { id, enabled });
+}
+
+export async function openWindowsSecurity(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_windows_security");
+}
+
+export async function onHealthProgress(
+  handler: (event: HealthProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<HealthProgressEvent>("health:progress", (event) => {
     handler(event.payload);
   });
 }

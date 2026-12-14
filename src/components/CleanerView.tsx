@@ -3,6 +3,7 @@ import {
   CheckCircle,
   Code,
   HardDrive,
+  Heartbeat,
   CircleNotch,
   Memory,
   Sparkle,
@@ -12,17 +13,24 @@ import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../lib/format";
 import {
+  cancelHealthCheck,
   closeAndCleanTarget,
   executeDeepCleanup,
+  executeHealthOptimize,
+  getLastHealthReport,
   getSystemDriveInfo,
   getSystemGlance,
   onDeepCleanProgress,
+  onHealthProgress,
+  openWindowsSecurity,
   pickWorkspaceFolder,
   revealCleanerPath,
+  runHealthCheck,
   runPcBoost,
   scanDeepCleanup,
   scanDevProjects,
   scanLargeFiles,
+  toggleStartupApp,
   trashCleanerPaths,
   type BoostResult,
   type DeepCleanProgressEvent,
@@ -30,14 +38,19 @@ import {
   type DeepCleanScanResult,
   type DevProjectArtifact,
   type DriveSpaceInfo,
+  type HealthCheckReport,
+  type HealthOptimizeReport,
+  type HealthOptimizeRequest,
+  type HealthProgressEvent,
   type LargeFileItem,
   type SystemGlance,
 } from "../lib/tauri";
 import { DeepCleanupTab } from "./cleaner/DeepCleanupTab";
 import { DevProjectsTab } from "./cleaner/DevProjectsTab";
+import { HealthCheckTab } from "./cleaner/HealthCheckTab";
 import { LargeFilesTab } from "./cleaner/LargeFilesTab";
 
-type CleanerSubTab = "deep" | "dev" | "large";
+type CleanerSubTab = "health" | "deep" | "dev" | "large";
 
 const DEV_ROOTS_STORAGE_KEY = "kestrel:cleaner-dev-roots";
 
@@ -64,12 +77,26 @@ function saveDevRoots(roots: string[]) {
 }
 
 export function CleanerView() {
-  const [subTab, setSubTab] = useState<CleanerSubTab>("deep");
+  const [subTab, setSubTab] = useState<CleanerSubTab>("health");
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [driveInfo, setDriveInfo] = useState<DriveSpaceInfo | null>(null);
   const [boosting, setBoosting] = useState(false);
   const [boostResult, setBoostResult] = useState<BoostResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Health Check state
+  const [healthReport, setHealthReport] = useState<HealthCheckReport | null>(
+    null,
+  );
+  const [healthScanning, setHealthScanning] = useState(false);
+  const [healthOptimizing, setHealthOptimizing] = useState(false);
+  const [healthProgress, setHealthProgress] =
+    useState<HealthProgressEvent | null>(null);
+  const [healthOptimizeReport, setHealthOptimizeReport] =
+    useState<HealthOptimizeReport | null>(null);
+  const [togglingStartupId, setTogglingStartupId] = useState<string | null>(
+    null,
+  );
 
   // Deep Cleanup state
   const [deepScan, setDeepScan] = useState<DeepCleanScanResult | null>(null);
@@ -143,10 +170,14 @@ export function CleanerView() {
     void Promise.all([
       getSystemGlance().catch(() => null),
       getSystemDriveInfo().catch(() => null),
-    ]).then(([g, d]) => {
+      getLastHealthReport().catch(() => null),
+    ]).then(([g, d, lastHealth]) => {
       if (!active) return;
       if (g) setGlance(g);
       if (d) setDriveInfo(d);
+      if (lastHealth && !lastHealth.cancelled) {
+        setHealthReport(lastHealth);
+      }
     });
 
     void scanDeepCleanup()
@@ -182,10 +213,105 @@ export function CleanerView() {
       unlistenProgress = fn;
     });
 
+    let unlistenHealth: (() => void) | null = null;
+    void onHealthProgress((evt) => {
+      if (active) {
+        setHealthProgress(evt);
+      }
+    }).then((fn) => {
+      unlistenHealth = fn;
+    });
+
     return () => {
       active = false;
       if (unlistenProgress) unlistenProgress();
+      if (unlistenHealth) unlistenHealth();
     };
+  }, []);
+
+  const handleStartHealthCheck = useCallback(async () => {
+    setHealthScanning(true);
+    setHealthProgress(null);
+    setHealthOptimizeReport(null);
+    setErrorMsg(null);
+    try {
+      const next = await runHealthCheck();
+      if (!next.cancelled) {
+        setHealthReport(next);
+        setDeepScan(next.spaceCleanup);
+        if (next.spaceCleanup.driveInfo) {
+          setDriveInfo(next.spaceCleanup.driveInfo);
+        }
+      }
+      await refreshHealth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHealthScanning(false);
+    }
+  }, [refreshHealth]);
+
+  const handleCancelHealthCheck = useCallback(async () => {
+    try {
+      await cancelHealthCheck();
+    } catch {
+      // Ignore cancel errors if scan already ended.
+    }
+  }, []);
+
+  const handleOptimizeHealth = useCallback(
+    async (request: HealthOptimizeRequest) => {
+      setHealthOptimizing(true);
+      setErrorMsg(null);
+      try {
+        const result = await executeHealthOptimize(request);
+        setHealthOptimizeReport(result);
+        const refreshed = await runHealthCheck();
+        if (!refreshed.cancelled) {
+          setHealthReport(refreshed);
+          setDeepScan(refreshed.spaceCleanup);
+        }
+        await refreshHealth();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setHealthOptimizing(false);
+      }
+    },
+    [refreshHealth],
+  );
+
+  const handleToggleStartupApp = useCallback(
+    async (id: string, enabled: boolean) => {
+      setTogglingStartupId(id);
+      setErrorMsg(null);
+      try {
+        const updated = await toggleStartupApp(id, enabled);
+        setHealthReport((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            startupApps: prev.startupApps.map((item) =>
+              item.id === updated.id ? { ...item, enabled: updated.enabled } : item,
+            ),
+          };
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setTogglingStartupId(null);
+      }
+    },
+    [],
+  );
+
+  const handleOpenWindowsSecurity = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      await openWindowsSecurity();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
   }, []);
 
   const handleBoostNow = useCallback(async () => {
@@ -511,6 +637,21 @@ export function CleanerView() {
         <button
           type="button"
           role="tab"
+          aria-selected={subTab === "health"}
+          onClick={() => handleSelectSubTab("health")}
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            subTab === "health"
+              ? "border-sky-accent text-ink"
+              : "border-transparent text-ink-muted hover:text-ink"
+          }`}
+        >
+          <Heartbeat className="h-3.5 w-3.5" weight="duotone" />
+          <span>Health Check</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={subTab === "deep"}
           onClick={() => handleSelectSubTab("deep")}
           className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
@@ -555,7 +696,21 @@ export function CleanerView() {
       </div>
 
       {/* Active sub-tab content */}
-      {subTab === "deep" ? (
+      {subTab === "health" ? (
+        <HealthCheckTab
+          report={healthReport}
+          scanning={healthScanning}
+          optimizing={healthOptimizing}
+          progress={healthProgress}
+          optimizeReport={healthOptimizeReport}
+          togglingStartupId={togglingStartupId}
+          onStartScan={handleStartHealthCheck}
+          onCancelScan={handleCancelHealthCheck}
+          onOptimize={handleOptimizeHealth}
+          onToggleStartupApp={handleToggleStartupApp}
+          onOpenWindowsSecurity={handleOpenWindowsSecurity}
+        />
+      ) : subTab === "deep" ? (
         <DeepCleanupTab
           scanResult={deepScan}
           scanning={deepScanning}

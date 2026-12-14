@@ -633,6 +633,27 @@ describe("Dashboard", () => {
         "true",
       );
     });
+
+    const autoSortSpy = vi
+      .spyOn(tauriBridge, "setAutoCategorizeDownloads")
+      .mockResolvedValue({
+        autoHideWhenIdle: false,
+        defaultDownloadDir: null,
+        globalShortcut: "Alt+K",
+        theme: "light",
+        smartBoostEnabled: false,
+        smartBoostThresholdPercent: 85,
+        downloadConnections: 8,
+        autoCategorizeDownloads: false,
+      });
+    const autoSortToggle = screen.getByLabelText(
+      /Auto-sort downloads into category folders/i,
+    );
+    expect(autoSortToggle).toBeChecked();
+    fireEvent.click(autoSortToggle);
+    await waitFor(() => {
+      expect(autoSortSpy).toHaveBeenCalledWith(false);
+    });
   });
 
   it("opens Refresh Expired URL modal for failed downloads and submits fresh link or arms Chrome capture", async () => {

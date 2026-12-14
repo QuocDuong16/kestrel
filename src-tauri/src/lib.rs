@@ -3,6 +3,7 @@ mod clipboard;
 mod commands;
 mod dashboard;
 mod download;
+mod health;
 mod island;
 mod island_drop;
 mod media;
@@ -23,6 +24,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::clipboard::ClipboardStore;
 use crate::download::DownloadManager;
+use crate::health::HealthCheckState;
 use crate::settings::SettingsStore;
 use crate::shelf::ShelfStore;
 use crate::state::AppState;
@@ -68,6 +70,7 @@ pub fn run() {
     let download_manager = match DownloadManager::new(
         initial_settings.default_download_dir.as_deref(),
         initial_settings.download_connections,
+        initial_settings.auto_categorize_downloads,
     ) {
         Ok(manager) => manager,
         Err(err) => {
@@ -109,6 +112,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
+        .manage(HealthCheckState::default())
         .manage(ShelfStore::default())
         .manage(clipboard_store)
         .manage(UpdaterState::default())
@@ -207,6 +211,13 @@ pub fn run() {
             commands::pick_workspace_folder,
             commands::set_smart_boost_settings,
             commands::set_download_connections,
+            commands::set_auto_categorize_downloads,
+            commands::get_last_health_report,
+            commands::run_health_check,
+            commands::cancel_health_check,
+            commands::execute_health_optimize,
+            commands::toggle_startup_app,
+            commands::open_windows_security,
         ])
         .setup(move |app| {
             let handle = app.handle();

@@ -10,7 +10,9 @@ use tokio::sync::{Notify, broadcast};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::settings::{DEFAULT_DOWNLOAD_CONNECTIONS, normalize_download_connections};
+use crate::settings::{
+    DEFAULT_AUTO_CATEGORIZE_DOWNLOADS, DEFAULT_DOWNLOAD_CONNECTIONS, normalize_download_connections,
+};
 use crate::state::AppState;
 use crate::{island, platform};
 
@@ -18,7 +20,8 @@ use super::aria2::{Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
 use super::routing::{
-    infer_filename_from_url, is_video_platform_url, sanitize_filename, validate_download_url,
+    infer_filename_from_url, is_video_platform_url, resolve_target_save_dir, sanitize_filename,
+    validate_download_url,
 };
 use super::types::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
@@ -56,6 +59,7 @@ struct ManagerInner {
     aria2_args: Vec<String>,
     default_download_dir: RwLock<PathBuf>,
     max_connections: RwLock<u32>,
+    auto_categorize: RwLock<bool>,
     history_path: PathBuf,
     history_items: RwLock<HashMap<String, DownloadItem>>,
     bridge_token_path: PathBuf,
@@ -141,6 +145,7 @@ impl DownloadManager {
     pub fn new(
         configured_download_dir: Option<&str>,
         configured_max_connections: u32,
+        auto_categorize: bool,
     ) -> Result<Self, String> {
         let max_connections = normalize_download_connections(configured_max_connections);
         let default_download_dir = configured_download_dir
@@ -175,6 +180,7 @@ impl DownloadManager {
                 aria2_args,
                 default_download_dir: RwLock::new(default_download_dir),
                 max_connections: RwLock::new(max_connections),
+                auto_categorize: RwLock::new(auto_categorize),
                 history_path,
                 history_items: RwLock::new(history_map),
                 bridge_token_path,
@@ -223,6 +229,24 @@ impl DownloadManager {
             .read()
             .map(|v| *v)
             .unwrap_or(DEFAULT_DOWNLOAD_CONNECTIONS)
+    }
+
+    pub fn auto_categorize(&self) -> bool {
+        self.inner
+            .auto_categorize
+            .read()
+            .map(|v| *v)
+            .unwrap_or(DEFAULT_AUTO_CATEGORIZE_DOWNLOADS)
+    }
+
+    pub fn set_auto_categorize(&self, enabled: bool) {
+        if let Ok(mut guard) = self.inner.auto_categorize.write() {
+            *guard = enabled;
+        }
+        info!(
+            auto_categorize = enabled,
+            "updated automatic download folder categorization"
+        );
     }
 
     /// Updates the configured parallel stream limit and applies it live to the running `aria2c` RPC
@@ -494,13 +518,6 @@ impl DownloadManager {
 
     pub async fn add_download(&self, req: AddDownloadRequest) -> Result<DownloadItem, String> {
         let parsed_url = validate_download_url(&req.url)?;
-        let save_dir = req
-            .save_dir
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.default_download_dir());
 
         let sanitized_name = req.filename.as_deref().and_then(sanitize_filename);
         let fallback_name = sanitized_name
@@ -514,6 +531,25 @@ impl DownloadManager {
                 DownloadEngine::Aria2
             }
         });
+
+        let save_dir = match req
+            .save_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            Some(explicit) => PathBuf::from(explicit),
+            None => resolve_target_save_dir(
+                &self.default_download_dir(),
+                self.auto_categorize(),
+                &fallback_name,
+                engine,
+                req.quality_preset.as_deref(),
+            ),
+        };
+        if let Err(err) = fs::create_dir_all(&save_dir) {
+            warn!(dir = %save_dir.display(), error = %err, "failed to create download destination directory");
+        }
 
         let item = match engine {
             DownloadEngine::Aria2 => {
@@ -1290,6 +1326,13 @@ impl DownloadManager {
             DownloadEngine::Aria2
         };
 
+        let target_save_dir = resolve_target_save_dir(
+            &self.default_download_dir(),
+            self.auto_categorize(),
+            &filename,
+            engine,
+            None,
+        );
         let intercept = PendingIntercept {
             id: format!("icpt-{}", Uuid::new_v4().simple()),
             url: parsed_url.to_string(),
@@ -1297,7 +1340,7 @@ impl DownloadManager {
             host,
             file_size_bytes: req.file_size_bytes.filter(|&size| size > 0),
             engine,
-            save_dir: self.default_download_dir().display().to_string(),
+            save_dir: target_save_dir.display().to_string(),
             source: req
                 .source
                 .map(|s| s.trim().to_string())
@@ -1552,7 +1595,8 @@ mod tests {
 
     #[test]
     fn arms_and_cancels_pending_url_refresh_for_incomplete_items() {
-        let manager = super::DownloadManager::new(None, 16).unwrap_or_else(|_| unreachable!());
+        let manager =
+            super::DownloadManager::new(None, 16, true).unwrap_or_else(|_| unreachable!());
         let snap = build_snapshot(
             vec![
                 sample_item("gid-err", DownloadStatus::Error, 1000, 750, 0),

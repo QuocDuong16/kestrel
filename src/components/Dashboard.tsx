@@ -31,6 +31,7 @@ import {
   pickDownloadFolder,
   regenerateBridgeToken,
   resumeDownload,
+  setAutoCategorizeDownloads,
   setAutoHideWhenIdle,
   setAutostartEnabled,
   setDownloadConnections,
@@ -355,6 +356,17 @@ export function Dashboard({ initialTab }: DashboardProps) {
     [],
   );
 
+  const handleToggleAutoCategorize = useCallback(async () => {
+    setActionError(null);
+    const current = appSettings?.autoCategorizeDownloads ?? true;
+    try {
+      const updated = await setAutoCategorizeDownloads(!current);
+      setAppSettings(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, [appSettings]);
+
   const handlePickDownloadFolder = useCallback(async () => {
     setActionError(null);
     try {
@@ -610,6 +622,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onToggleAutoHide={handleToggleAutoHide}
               onUpdateSmartBoost={handleUpdateSmartBoost}
               onUpdateDownloadConnections={handleUpdateDownloadConnections}
+              onToggleAutoCategorize={handleToggleAutoCategorize}
               onPickDownloadFolder={handlePickDownloadFolder}
               onInstallFfmpeg={handleInstallFfmpeg}
               onCheckForUpdates={handleCheckForUpdates}
@@ -624,6 +637,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
           bridge={bridge}
           ffmpeg={ffmpeg}
           maxConnections={appSettings?.downloadConnections ?? 16}
+          autoCategorize={appSettings?.autoCategorizeDownloads ?? true}
           onClose={() => setDownloadPrefill(null)}
           onPickFolder={handlePickDownloadFolder}
           onConfirm={handleConfirmPrefillDownload}

@@ -14,6 +14,10 @@ use crate::download::{
     PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest, current_ffmpeg_status,
     install_ffmpeg_on_demand, ytdlp,
 };
+use crate::health::{
+    HealthCheckReport, HealthCheckState, HealthOptimizeReport, HealthOptimizeRequest,
+    StartupAppItem,
+};
 use crate::media::{
     MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
     query_media_session,
@@ -31,7 +35,7 @@ use crate::uninstaller::{
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
 use crate::{
-    cleaner, clipboard, dashboard, island, platform, shelf, telemetry, uninstaller, updater,
+    cleaner, clipboard, dashboard, health, island, platform, shelf, telemetry, uninstaller, updater,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -933,6 +937,79 @@ pub async fn set_download_connections(
     })?;
     let _ = manager.set_max_connections(normalized).await?;
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_auto_categorize_downloads(
+    settings: State<'_, SettingsStore>,
+    manager: State<'_, DownloadManager>,
+    enabled: bool,
+) -> Result<AppSettings, String> {
+    let updated = settings.update(|s| {
+        s.auto_categorize_downloads = enabled;
+    })?;
+    manager.set_auto_categorize(enabled);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn get_last_health_report(
+    health_state: State<'_, HealthCheckState>,
+) -> Option<HealthCheckReport> {
+    health_state.last_report()
+}
+
+#[tauri::command]
+pub async fn run_health_check(
+    app: AppHandle,
+    health_state: State<'_, HealthCheckState>,
+) -> Result<HealthCheckReport, String> {
+    let cancel_flag = health_state.reset_cancel();
+    let app_clone = app.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        health::run_health_check_sync(&app_clone, &cancel_flag)
+    })
+    .await
+    .map_err(|err| format!("health check worker failed: {err}"))??;
+    if !report.cancelled {
+        health_state.set_last_report(report.clone());
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn cancel_health_check(health_state: State<'_, HealthCheckState>) {
+    health_state.request_cancel();
+}
+
+#[tauri::command]
+pub async fn execute_health_optimize(
+    app: AppHandle,
+    request: HealthOptimizeRequest,
+) -> Result<HealthOptimizeReport, String> {
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || health::execute_health_optimize_sync(&app_clone, request))
+        .await
+        .map_err(|err| format!("health optimize worker failed: {err}"))
+}
+
+#[tauri::command]
+pub async fn toggle_startup_app(
+    health_state: State<'_, HealthCheckState>,
+    id: String,
+    enabled: bool,
+) -> Result<StartupAppItem, String> {
+    let updated =
+        tokio::task::spawn_blocking(move || health::set_startup_app_enabled(&id, enabled))
+            .await
+            .map_err(|err| format!("startup toggle worker failed: {err}"))??;
+    health_state.sync_startup_toggle(&updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn open_windows_security() -> Result<(), String> {
+    health::open_windows_security()
 }
 
 #[cfg(test)]

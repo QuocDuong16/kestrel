@@ -4,6 +4,22 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-14
+
+### Added
+- **Guided One-Click PC Health Check (Cleaner → Health Check)**:
+  - Added a dedicated `src-tauri/src/health/` backend module (`win.rs` for Windows 10/11 + `mock.rs` for Linux dev/test) executing a 6-stage guided system check with live `health:progress` events and mid-scan **Cancel** support:
+    1. **PC & Memory Health**: checks physical RAM pressure (recommends selective PC Boost when ≥ 75%), system drive free space, Windows version/uptime (`GetTickCount64`), and pending Windows Update/CBS reboots.
+    2. **Network Check**: probes DNS resolution, TCP latency (`1.1.1.1` / `8.8.8.8`), and active Windows System Proxy status, with an optional silent **Flush DNS Cache** (`ipconfig /flushdns` with `CREATE_NO_WINDOW`).
+    3. **Space Cleanup**: integrates Kestrel's dry-run `scan_deep_cleanup` engine to report safe reclaimable caches and temp files.
+    4. **Startup Apps Manager (Reversible)**: enumerates `HKCU\...\Run` and `HKLM\...\Run` alongside Windows Task Manager's `StartupApproved\Run` binary flags, classifies `High` / `Medium` / `Low` boot impact, protects core Windows security/driver entries and Kestrel itself, and lets users toggle startup apps off or back on reversibly without ever deleting original registry keys (always unchecked by default).
+    5. **Broken Shortcuts**: reuses Kestrel's Desktop & Start Menu broken `.lnk` scanner and safely moves dead shortcuts to the Recycle Bin.
+    6. **Windows Security (Read-Only)**: checks Windows Defender real-time protection and Firewall status with a direct shortcut to open Windows Security (`windowsdefender://`), never mutating security settings.
+  - Added `HealthCheckHero.tsx` (custom Twilight Light / Midnight Dark isometric hardware vector illustration with Framer Motion scan sweep and live floating status callout pills) and `HealthCheckTab.tsx` (idle screen, live 6-step scanning progress list, radial `0–100` Health Score summary, and 1-click **Optimize Selected** confirmation workbench) as the first sub-tab inside **Cleaner**.
+- **IDM-Style Automatic Download Folder Categorization**:
+  - Automatically routes downloaded files into clean category subfolders (`Compressed`, `Programs`, `Documents`, `Music`, `Video`, `Images`, and `Other` for unrecognized extensions) inside your configured Downloads directory (created lazily on demand). `yt-dlp` video downloads save into `Video` and Audio-Only MP3 downloads save into `Music`.
+  - Previews the exact destination subfolder live on Dynamic Island's Quick Download Card and in the Dashboard Download Options modal, with a persistent **Auto-sort downloads into category folders (IDM style)** toggle under **Settings → Downloads & Media** (enabled by default).
+
 ## [0.3.9] - 2026-12-12
 
 ### Fixed

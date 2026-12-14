@@ -9,6 +9,7 @@ pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
 pub const DEFAULT_THEME: &str = "light";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
 pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
+pub const DEFAULT_AUTO_CATEGORIZE_DOWNLOADS: bool = true;
 
 pub fn normalize_download_connections(raw: u32) -> u32 {
     match raw {
@@ -56,6 +57,8 @@ pub struct AppSettings {
     pub smart_boost_threshold_percent: u8,
     #[serde(default = "default_download_connections")]
     pub download_connections: u32,
+    #[serde(default = "default_auto_categorize_downloads")]
+    pub auto_categorize_downloads: bool,
 }
 
 fn default_shortcut() -> String {
@@ -74,6 +77,10 @@ fn default_download_connections() -> u32 {
     DEFAULT_DOWNLOAD_CONNECTIONS
 }
 
+fn default_auto_categorize_downloads() -> bool {
+    DEFAULT_AUTO_CATEGORIZE_DOWNLOADS
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -86,6 +93,7 @@ impl Default for AppSettings {
             smart_boost_enabled: false,
             smart_boost_threshold_percent: DEFAULT_SMART_BOOST_THRESHOLD,
             download_connections: DEFAULT_DOWNLOAD_CONNECTIONS,
+            auto_categorize_downloads: DEFAULT_AUTO_CATEGORIZE_DOWNLOADS,
         }
     }
 }
@@ -191,6 +199,7 @@ mod tests {
             store.get().download_connections,
             DEFAULT_DOWNLOAD_CONNECTIONS
         );
+        assert!(store.get().auto_categorize_downloads);
 
         let updated = store
             .update(|s| {
@@ -200,12 +209,14 @@ mod tests {
                 s.smart_boost_enabled = true;
                 s.smart_boost_threshold_percent = 80;
                 s.download_connections = normalize_download_connections(8);
+                s.auto_categorize_downloads = false;
             })
             .unwrap_or_else(|_| unreachable!());
         assert!(updated.auto_hide_when_idle);
         assert!(updated.smart_boost_enabled);
         assert_eq!(updated.smart_boost_threshold_percent, 80);
         assert_eq!(updated.download_connections, 8);
+        assert!(!updated.auto_categorize_downloads);
         assert_eq!(updated.theme, "dark");
         assert_eq!(normalize_theme("anything-else"), "light");
         assert_eq!(normalize_download_connections(2), 4);

@@ -1,4 +1,104 @@
+use std::path::{Path, PathBuf};
+
 use url::Url;
+
+use super::types::DownloadEngine;
+
+const COMPRESSED_EXTENSIONS: &[&str] = &[
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cab", "iso", "img",
+];
+
+const PROGRAM_EXTENSIONS: &[&str] = &[
+    "exe",
+    "msi",
+    "msix",
+    "msixbundle",
+    "appx",
+    "appxbundle",
+    "dmg",
+    "pkg",
+    "deb",
+    "rpm",
+    "appimage",
+    "apk",
+    "xapk",
+    "apkm",
+    "vsix",
+    "bat",
+    "cmd",
+    "ps1",
+    "sh",
+];
+
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "epub", "rtf", "odt",
+    "ods", "odp", "pages", "numbers",
+];
+
+const MUSIC_EXTENSIONS: &[&str] = &[
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff",
+];
+
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "mkv", "webm", "mov", "avi", "m4v", "flv", "wmv", "mpg", "mpeg", "3gp", "m3u8", "mpd",
+];
+
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp", "ico", "tif", "tiff",
+];
+
+/// Maps a filename and download engine/preset into IDM-style category subfolders
+/// (`Compressed`, `Programs`, `Documents`, `Music`, `Video`, `Images`, `Other`).
+pub fn resolve_category_subfolder(
+    filename: &str,
+    engine: DownloadEngine,
+    quality_preset: Option<&str>,
+) -> &'static str {
+    if engine == DownloadEngine::YtDlp {
+        if quality_preset.is_some_and(|p| p.trim().eq_ignore_ascii_case("audio")) {
+            return "Music";
+        }
+        return "Video";
+    }
+
+    let Some(ext) = Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+    else {
+        return "Other";
+    };
+
+    if COMPRESSED_EXTENSIONS.contains(&ext.as_str()) {
+        "Compressed"
+    } else if PROGRAM_EXTENSIONS.contains(&ext.as_str()) {
+        "Programs"
+    } else if DOCUMENT_EXTENSIONS.contains(&ext.as_str()) {
+        "Documents"
+    } else if MUSIC_EXTENSIONS.contains(&ext.as_str()) {
+        "Music"
+    } else if VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+        "Video"
+    } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        "Images"
+    } else {
+        "Other"
+    }
+}
+
+/// Resolves the final save directory, appending an IDM-style category subfolder when enabled.
+pub fn resolve_target_save_dir(
+    base_dir: &Path,
+    auto_categorize: bool,
+    filename: &str,
+    engine: DownloadEngine,
+    quality_preset: Option<&str>,
+) -> PathBuf {
+    if !auto_categorize {
+        return base_dir.to_path_buf();
+    }
+    base_dir.join(resolve_category_subfolder(filename, engine, quality_preset))
+}
 
 const DIRECT_FILE_EXTENSIONS: &[&str] = &[
     ".zip",
@@ -245,5 +345,72 @@ mod tests {
         assert_eq!(compute_eta_seconds(1000, 200, 100), Some(8));
         assert_eq!(compute_eta_seconds(1000, 1000, 100), None);
         assert_eq!(compute_eta_seconds(1000, 200, 0), None);
+    }
+
+    #[test]
+    fn categorizes_downloads_into_idm_subfolders_when_enabled() {
+        use std::path::Path;
+
+        use super::{resolve_category_subfolder, resolve_target_save_dir};
+        use crate::download::types::DownloadEngine;
+
+        assert_eq!(
+            resolve_category_subfolder("ubuntu-26.04.iso", DownloadEngine::Aria2, None),
+            "Compressed"
+        );
+        assert_eq!(
+            resolve_category_subfolder("kestrel-ext.zip", DownloadEngine::Aria2, None),
+            "Compressed"
+        );
+        assert_eq!(
+            resolve_category_subfolder("SpotifySetup.exe", DownloadEngine::Aria2, None),
+            "Programs"
+        );
+        assert_eq!(
+            resolve_category_subfolder("report.pdf", DownloadEngine::Aria2, None),
+            "Documents"
+        );
+        assert_eq!(
+            resolve_category_subfolder("track.flac", DownloadEngine::Aria2, None),
+            "Music"
+        );
+        assert_eq!(
+            resolve_category_subfolder("movie.mp4", DownloadEngine::Aria2, None),
+            "Video"
+        );
+        assert_eq!(
+            resolve_category_subfolder("wallpaper.png", DownloadEngine::Aria2, None),
+            "Images"
+        );
+        assert_eq!(
+            resolve_category_subfolder("youtube-clip", DownloadEngine::YtDlp, Some("1080p")),
+            "Video"
+        );
+        assert_eq!(
+            resolve_category_subfolder("youtube-song", DownloadEngine::YtDlp, Some("audio")),
+            "Music"
+        );
+        assert_eq!(
+            resolve_category_subfolder("unknown.dat", DownloadEngine::Aria2, None),
+            "Other"
+        );
+        assert_eq!(
+            resolve_category_subfolder("README", DownloadEngine::Aria2, None),
+            "Other"
+        );
+
+        let base = Path::new("/Users/dev/Downloads");
+        assert_eq!(
+            resolve_target_save_dir(base, true, "setup.msi", DownloadEngine::Aria2, None),
+            Path::new("/Users/dev/Downloads/Programs")
+        );
+        assert_eq!(
+            resolve_target_save_dir(base, true, "custom.bin", DownloadEngine::Aria2, None),
+            Path::new("/Users/dev/Downloads/Other")
+        );
+        assert_eq!(
+            resolve_target_save_dir(base, false, "setup.msi", DownloadEngine::Aria2, None),
+            base
+        );
     }
 }

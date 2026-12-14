@@ -30,9 +30,101 @@ interface DownloadOptionsModalProps {
   bridge: BridgeInfo | null;
   ffmpeg: FfmpegStatus | null;
   maxConnections?: number;
+  autoCategorize?: boolean;
   onClose: () => void;
   onPickFolder: () => Promise<void>;
   onConfirm: (input: AddDownloadInput) => Promise<void>;
+}
+
+function previewCategorySubfolder(
+  nameOrUrl: string,
+  isDirectFile: boolean,
+  qualityPreset: DownloadQualityPreset,
+): string {
+  if (!isDirectFile) {
+    return qualityPreset === "audio" ? "Music" : "Video";
+  }
+  const clean = nameOrUrl.split(/[?#]/)[0] ?? "";
+  const dot = clean.lastIndexOf(".");
+  if (dot <= 0 || dot === clean.length - 1) return "Other";
+  const ext = clean.slice(dot + 1).toLowerCase();
+  if (
+    ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cab", "iso", "img"].includes(
+      ext,
+    )
+  ) {
+    return "Compressed";
+  }
+  if (
+    [
+      "exe",
+      "msi",
+      "msix",
+      "msixbundle",
+      "appx",
+      "appxbundle",
+      "dmg",
+      "pkg",
+      "deb",
+      "rpm",
+      "appimage",
+      "apk",
+      "xapk",
+      "apkm",
+      "vsix",
+      "bat",
+      "cmd",
+      "ps1",
+      "sh",
+    ].includes(ext)
+  ) {
+    return "Programs";
+  }
+  if (
+    [
+      "pdf",
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "ppt",
+      "pptx",
+      "txt",
+      "md",
+      "csv",
+      "epub",
+      "rtf",
+      "odt",
+      "ods",
+      "odp",
+      "pages",
+      "numbers",
+    ].includes(ext)
+  ) {
+    return "Documents";
+  }
+  if (
+    ["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff"].includes(
+      ext,
+    )
+  ) {
+    return "Music";
+  }
+  if (
+    ["mp4", "mkv", "webm", "mov", "avi", "m4v", "flv", "wmv", "mpg", "mpeg", "3gp", "m3u8", "mpd"].includes(
+      ext,
+    )
+  ) {
+    return "Video";
+  }
+  if (
+    ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp", "ico", "tif", "tiff"].includes(
+      ext,
+    )
+  ) {
+    return "Images";
+  }
+  return "Other";
 }
 
 const QUALITY_OPTIONS: {
@@ -77,6 +169,7 @@ export function DownloadOptionsModal({
   bridge,
   ffmpeg,
   maxConnections = 16,
+  autoCategorize = true,
   onClose,
   onPickFolder,
   onConfirm,
@@ -386,15 +479,29 @@ export function DownloadOptionsModal({
                     Change
                   </button>
                 </div>
-                <div
-                  title={bridge?.defaultDownloadDir ?? "~/Downloads"}
-                  className="flex h-9 items-center gap-1.5 rounded-lg border border-border-subtle bg-recessed px-2.5 font-mono text-[11px] text-ink-secondary"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                  <span className="truncate">
-                    {bridge?.defaultDownloadDir ?? "~/Downloads"}
-                  </span>
-                </div>
+                {(() => {
+                  const baseDir = bridge?.defaultDownloadDir ?? "~/Downloads";
+                  const sub = autoCategorize
+                    ? previewCategorySubfolder(
+                        filename.trim() || prefill.title || url,
+                        isDirectFile,
+                        qualityPreset,
+                      )
+                    : null;
+                  const sep = baseDir.includes("\\") ? "\\" : "/";
+                  const displayDir = sub
+                    ? `${baseDir.replace(/[\\/]+$/, "")}${sep}${sub}`
+                    : baseDir;
+                  return (
+                    <div
+                      title={displayDir}
+                      className="flex h-9 items-center gap-1.5 rounded-lg border border-border-subtle bg-recessed px-2.5 font-mono text-[11px] text-ink-secondary"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                      <span className="truncate">{displayDir}</span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
