@@ -10,6 +10,7 @@ function mockCanvas2dContext() {
     save: vi.fn(),
     restore: vi.fn(),
     scale: vi.fn(),
+    setTransform: vi.fn(),
     clearRect: vi.fn(),
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
@@ -185,5 +186,32 @@ describe("ScreenshotOverlay (Kestrel Capture)", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(cancelSpy).toHaveBeenCalled();
+  });
+
+  it("places inline Text input on click, stays open across mouseup, commits text on Enter, and supports Undo", async () => {
+    render(<ScreenshotOverlay />);
+
+    const canvas = screen.getByTestId("screenshot-canvas");
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 80, clientY: 80 });
+    fireEvent.mouseMove(canvas, { clientX: 480, clientY: 360 });
+    fireEvent.mouseUp(canvas);
+
+    await screen.findByTestId("capture-annotation-toolbar");
+
+    // Switch to Text tool and click inside selection.
+    fireEvent.click(screen.getByTestId("capture-tool-text"));
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 160, clientY: 160 });
+    fireEvent.mouseUp(canvas);
+
+    const input = await screen.findByTestId("capture-text-input");
+    // Immediate focus bounce right after mouseup must NOT dismiss the input.
+    fireEvent.blur(input);
+    expect(screen.getByTestId("capture-text-input")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Hello Kestrel" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(screen.queryByTestId("capture-text-input")).not.toBeInTheDocument();
+    expect(screen.getByTestId("capture-undo-btn")).not.toBeDisabled();
   });
 });

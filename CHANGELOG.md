@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-14
+
+### Fixed
+- **Fixed Inline Text Annotation Input in Kestrel Capture**:
+  - Prevented canvas `mousedown` focus stealing (`event.preventDefault()`), added a 180ms mouseup blur guard, isolated input `onMouseDown`/`onKeyDown` from single-key tool shortcuts, enabled `select-text`, and guarded `Enter` with `!isComposing` for seamless Vietnamese IME (UniKey) typing.
+
+### Improved
+- **Silky 144 FPS Selection & Drawing in Kestrel Capture**:
+  - Refactored `ScreenshotOverlay.tsx` into a two-layer GPU-composited architecture: a static frozen `<img>` base layer (zero redraws during drag) underneath an overlay `<canvas>` sized once per viewport (eliminating per-pixel VRAM texture reallocation).
+  - Switched selection dragging, resizing, and live annotation strokes to imperative `requestAnimationFrame` painting with 4-strip scrim rectangles and direct `W × H` badge updates (zero React re-renders per mouse move), temporarily hiding floating toolbars during active selection drags.
+
 ## [0.5.2] - 2026-12-14
 
 ### Fixed
