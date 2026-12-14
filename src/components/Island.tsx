@@ -251,6 +251,9 @@ export function Island() {
     void onIslandDragPreview((preview) => {
       setDraggingWindow(preview.dragging);
       setDragCandidateDock(preview.dragging ? preview.candidateDock : null);
+      if (!preview.dragging) {
+        setPinned(false);
+      }
     }).then((fn) => {
       unlistenDragPreview = fn;
     });

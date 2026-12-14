@@ -52,8 +52,8 @@ pub const EDGE_MARGIN_LOGICAL: f64 = 4.0;
 pub const MONITOR_CLAMP_PADDING_LOGICAL: f64 = 6.0;
 
 /// Magnetic snap thresholds (logical pixels) when releasing or dragging the Island near an edge.
-pub const EDGE_SNAP_THRESHOLD_LOGICAL: f64 = 76.0;
-pub const TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL: f64 = 148.0;
+pub const EDGE_SNAP_THRESHOLD_LOGICAL: f64 = 84.0;
+pub const TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL: f64 = 160.0;
 
 /// 120Hz interval for the Rust-driven cursor-tracking drag loop with live Ghost Snap Preview.
 pub const DRAG_POLL_INTERVAL: Duration = Duration::from_millis(8);
@@ -269,15 +269,15 @@ pub fn snap_position_from_window_rect(
         .sanitized();
     }
 
-    // 4. Otherwise keep as a Floating Island at the user's chosen relative position.
+    // 4. Otherwise keep as a Floating Island at the exact relative position where the user dropped it.
     let anchor_y_permille = if center_y_logical / mon_h_logical.max(1.0) >= 0.68 {
         (((rel_top_logical + win_h_logical) / mon_h_logical.max(1.0)) * 1000.0)
             .round()
-            .clamp(680.0, 960.0) as u16
+            .clamp(680.0, 1000.0) as u16
     } else {
         ((rel_top_logical / mon_h_logical.max(1.0)) * 1000.0)
             .round()
-            .clamp(20.0, 940.0) as u16
+            .clamp(0.0, 679.0) as u16
     };
 
     IslandPosition {
@@ -1282,6 +1282,21 @@ mod tests {
         let floating = snap_position_from_window_rect(420, 360, 428, 238, 0, 0, 1920, 1080, 1.0);
         assert_eq!(floating.dock, IslandDock::Floating);
         assert!(compute_snap_ghost_rect(0, 0, 1920, 1080, floating, 1.0).is_none());
+
+        // Floating near top-right stays flush at the top edge instead of jumping downward.
+        let top_right_float =
+            snap_position_from_window_rect(1240, 6, 428, 238, 0, 0, 1920, 1080, 1.0);
+        assert_eq!(top_right_float.dock, IslandDock::Floating);
+        let (_, float_y) = compute_island_window_position(
+            0,
+            0,
+            1920,
+            1080,
+            IslandMode::Expanded,
+            top_right_float,
+            1.0,
+        );
+        assert_eq!(float_y, 6);
 
         // Ghost preview rects exist for Left, Right, and Top magnetic snap zones
         let left_ghost = compute_snap_ghost_rect(0, 0, 1920, 1080, left, 1.0);

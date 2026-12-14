@@ -55,10 +55,27 @@ impl Default for IslandPosition {
 
 impl IslandPosition {
     pub fn sanitized(self) -> Self {
-        Self {
-            dock: self.dock,
-            x_permille: self.x_permille.clamp(40, 960),
-            y_permille: self.y_permille.clamp(60, 940),
+        match self.dock {
+            IslandDock::Top => Self {
+                dock: IslandDock::Top,
+                x_permille: 500,
+                y_permille: 0,
+            },
+            IslandDock::Left => Self {
+                dock: IslandDock::Left,
+                x_permille: 0,
+                y_permille: self.y_permille.clamp(80, 920),
+            },
+            IslandDock::Right => Self {
+                dock: IslandDock::Right,
+                x_permille: 1000,
+                y_permille: self.y_permille.clamp(80, 920),
+            },
+            IslandDock::Floating => Self {
+                dock: IslandDock::Floating,
+                x_permille: self.x_permille.clamp(0, 1000),
+                y_permille: self.y_permille.clamp(0, 1000),
+            },
         }
     }
 }

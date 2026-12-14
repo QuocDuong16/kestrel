@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.5] - 2026-12-14
+
+### Fixed
+- **Eliminated Downward Jump When Dropping Floating Island Near Top Edge**:
+  - Updated `IslandPosition::sanitized()` (`src-tauri/src/settings.rs`) and `snap_position_from_window_rect` (`src-tauri/src/island.rs`) so `Floating` positions permit full `0..=1000` vertical anchor precision instead of clamping to `60..=940` (which previously pushed near-top floating drops ~65–90px downward).
+  - Widened magnetic edge snap thresholds (`84px` side edge, `160px` top-center) and automatically unpinned the Island on drag release (`Island.tsx`) so moving the cursor away after snapping immediately collapses into the vertical Side Notch.
+
 ## [0.4.4] - 2026-12-14
 
 ### Added
