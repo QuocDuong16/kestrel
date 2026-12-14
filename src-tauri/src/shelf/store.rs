@@ -287,6 +287,46 @@ impl ShelfStore {
         Ok((item, items))
     }
 
+    pub fn add_captured_png(
+        &self,
+        png_bytes: &[u8],
+        file_name: &str,
+    ) -> Result<(ShelfItem, Vec<ShelfItem>), String> {
+        if png_bytes.is_empty() || png_bytes.len() > MAX_PASTED_IMAGE_BYTES {
+            return Err("Captured image is empty or exceeds 25 MB limit".to_string());
+        }
+
+        let dir = shelf_temp_dir();
+        fs::create_dir_all(&dir)
+            .map_err(|err| format!("failed to create shelf temp directory: {err}"))?;
+
+        let ts = now_ms();
+        let safe_name = file_name.trim().trim_matches(|c| c == '/' || c == '\\');
+        let final_name = if safe_name.is_empty() {
+            format!("screenshot-{ts}.png")
+        } else {
+            safe_name.to_string()
+        };
+        let file_path = dir.join(&final_name);
+        fs::write(&file_path, png_bytes)
+            .map_err(|err| format!("failed to save captured image to shelf: {err}"))?;
+
+        let item = ShelfItem {
+            id: Uuid::new_v4().to_string(),
+            name: final_name,
+            path: file_path.display().to_string(),
+            kind: ShelfItemKind::Image,
+            extension: "png".to_string(),
+            size_bytes: png_bytes.len() as u64,
+            is_temp: true,
+            text_preview: None,
+            added_at_ms: ts,
+        };
+
+        let items = self.insert_items(vec![item.clone()]);
+        Ok((item, items))
+    }
+
     pub fn remove(&self, id: &str) -> Vec<ShelfItem> {
         if let Ok(mut guard) = self.items.lock() {
             if let Some(pos) = guard.iter().position(|item| item.id == id) {

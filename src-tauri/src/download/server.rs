@@ -4,7 +4,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
-    AUTHORIZATION, ORIGIN,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, ORIGIN,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
@@ -18,9 +18,16 @@ use tracing::{error, info, warn};
 
 use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager};
 use super::types::{AddDownloadRequest, InterceptDownloadRequest, MediaTabReport};
+use crate::capture::CaptureSessionState;
 
 #[derive(Debug, Deserialize)]
 struct WsQuery {
+    token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CaptureFrameQuery {
+    id: String,
     token: Option<String>,
 }
 
@@ -64,6 +71,8 @@ fn is_allowed_origin(origin: &str) -> bool {
         || origin.starts_with("http://localhost:")
         || origin == "http://127.0.0.1"
         || origin == "http://localhost"
+        || origin == "http://tauri.localhost"
+        || origin == "https://tauri.localhost"
 }
 
 async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response {
@@ -261,7 +270,30 @@ async fn handle_ws_connection(mut socket: WebSocket, manager: DownloadManager) {
     }
 }
 
-pub fn build_router(manager: DownloadManager) -> Router {
+async fn capture_frame_handler(
+    State(manager): State<DownloadManager>,
+    axum::Extension(capture_state): axum::Extension<CaptureSessionState>,
+    headers: HeaderMap,
+    Query(query): Query<CaptureFrameQuery>,
+) -> Response {
+    if !is_authorized(&manager.bridge_token(), &headers, query.token.as_deref()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(bmp_bytes) = capture_state.frame_bmp_if_id(&query.id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        StatusCode::OK,
+        [
+            (CONTENT_TYPE, HeaderValue::from_static("image/bmp")),
+            (CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        bmp_bytes,
+    )
+        .into_response()
+}
+
+pub fn build_router(manager: DownloadManager, capture_state: CaptureSessionState) -> Router {
     Router::new()
         .route("/health", get(health_handler))
         .route(
@@ -270,13 +302,16 @@ pub fn build_router(manager: DownloadManager) -> Router {
         )
         .route("/api/v1/intercept", post(intercept_download_handler))
         .route("/api/v1/media-tab", post(media_tab_handler))
+        .route("/api/v1/capture/frame", get(capture_frame_handler))
         .route("/ws", get(ws_handler))
+        .layer(axum::Extension(capture_state))
         .layer(middleware::from_fn(cors_middleware))
         .with_state(manager)
 }
 
-/// Spawns the local `127.0.0.1` HTTP + WebSocket bridge server for Chrome Extension integration.
-pub fn spawn_bridge_server(manager: DownloadManager) {
+/// Spawns the local `127.0.0.1` HTTP + WebSocket bridge server for Chrome Extension integration
+/// and instant local screenshot frame streaming.
+pub fn spawn_bridge_server(manager: DownloadManager, capture_state: CaptureSessionState) {
     tauri::async_runtime::spawn(async move {
         let primary_addr = SocketAddr::from(([127, 0, 0, 1], DEFAULT_BRIDGE_PORT));
         let listener = match TcpListener::bind(primary_addr).await {
@@ -305,7 +340,7 @@ pub fn spawn_bridge_server(manager: DownloadManager) {
             );
         }
 
-        let app = build_router(manager);
+        let app = build_router(manager, capture_state);
         if let Err(err) = axum::serve(listener, app).await {
             error!(error = %err, "local bridge server stopped with error");
         }

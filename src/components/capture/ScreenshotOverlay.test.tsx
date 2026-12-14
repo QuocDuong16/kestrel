@@ -1,0 +1,189 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as tauriBridge from "../../lib/tauri";
+import { clampSelection, normalizeRect } from "./renderer";
+import { ScreenshotOverlay } from "./ScreenshotOverlay";
+
+function mockCanvas2dContext() {
+  const ctxMock = {
+    save: vi.fn(),
+    restore: vi.fn(),
+    scale: vi.fn(),
+    clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    drawImage: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    rect: vi.fn(),
+    roundRect: vi.fn(),
+    clip: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    fillText: vi.fn(),
+    strokeText: vi.fn(),
+    getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
+      data: new Uint8ClampedArray(Math.max(4, w * h * 4)),
+    })),
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    lineCap: "butt",
+    lineJoin: "miter",
+    globalAlpha: 1,
+    font: "",
+    textBaseline: "alphabetic",
+    imageSmoothingEnabled: true,
+  };
+
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    ctxMock as unknown as CanvasRenderingContext2D,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+    "data:image/png;base64,iVBORw0KGgo=",
+  );
+  return ctxMock;
+}
+
+describe("ScreenshotOverlay (Kestrel Capture)", () => {
+  beforeEach(() => {
+    mockCanvas2dContext();
+    vi.spyOn(tauriBridge, "getActiveCaptureFrame").mockResolvedValue({
+      id: "cap-test",
+      width: window.innerWidth || 1280,
+      height: window.innerHeight || 720,
+      virtualX: 0,
+      virtualY: 0,
+      frameUrl: "",
+      defaultSaveDir: "/Pictures/Kestrel Screenshots",
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("normalizes and clamps selection rectangles accurately", () => {
+    expect(normalizeRect(300, 200, 100, 50)).toEqual({
+      x: 100,
+      y: 50,
+      w: 200,
+      h: 150,
+    });
+    expect(clampSelection({ x: -20, y: 10, w: 2000, h: 900 }, 1280, 720)).toEqual({
+      x: 0,
+      y: 10,
+      w: 1280,
+      h: 710,
+    });
+  });
+
+  it("drags a selection region, draws Arrow & Blur annotations with Undo/Redo, and copies to clipboard", async () => {
+    const copySpy = vi
+      .spyOn(tauriBridge, "copyCaptureToClipboard")
+      .mockResolvedValue({
+        action: "copy",
+        width: 300,
+        height: 200,
+        filePath: null,
+        message: "Copied screenshot (300×200)",
+      });
+
+    render(<ScreenshotOverlay />);
+    expect(screen.getByTestId("capture-hint-pill")).toBeInTheDocument();
+
+    const canvas = screen.getByTestId("screenshot-canvas");
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 100, clientY: 120 });
+    fireEvent.mouseMove(canvas, { clientX: 400, clientY: 320 });
+    fireEvent.mouseUp(canvas);
+
+    expect(await screen.findByTestId("capture-dimensions-badge")).toHaveTextContent(
+      "300 × 200",
+    );
+    expect(screen.getByTestId("capture-annotation-toolbar")).toBeInTheDocument();
+    expect(screen.getByTestId("capture-action-toolbar")).toBeInTheDocument();
+
+    // Switch to Arrow tool and draw an arrow.
+    fireEvent.click(screen.getByTestId("capture-tool-arrow"));
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 140, clientY: 160 });
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 260 });
+    fireEvent.mouseUp(canvas);
+
+    // Switch to Mosaic Blur tool and redact an area.
+    fireEvent.click(screen.getByTestId("capture-tool-blur"));
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 150, clientY: 200 });
+    fireEvent.mouseMove(canvas, { clientX: 320, clientY: 240 });
+    fireEvent.mouseUp(canvas);
+
+    const undoBtn = screen.getByTestId("capture-undo-btn");
+    const redoBtn = screen.getByTestId("capture-redo-btn");
+    expect(undoBtn).not.toBeDisabled();
+    expect(redoBtn).toBeDisabled();
+
+    fireEvent.click(undoBtn);
+    expect(redoBtn).not.toBeDisabled();
+    fireEvent.click(redoBtn);
+    expect(redoBtn).toBeDisabled();
+
+    // Copy via button triggers Rust clipboard write.
+    fireEvent.click(screen.getByTestId("capture-copy-btn"));
+    await waitFor(() => {
+      expect(copySpy).toHaveBeenCalledTimes(1);
+    });
+    expect(copySpy.mock.calls[0][0]).toBe(300);
+    expect(copySpy.mock.calls[0][1]).toBe(200);
+  });
+
+  it("supports Ctrl+A full-screen select, Quick Save, Send to Shelf, and Esc cancel", async () => {
+    const saveSpy = vi.spyOn(tauriBridge, "saveCapturePng").mockResolvedValue({
+      action: "save",
+      width: 1280,
+      height: 720,
+      filePath: "/Pictures/Kestrel Screenshots/Kestrel_1.png",
+      message: "Saved Kestrel_1.png",
+    });
+    const shelfSpy = vi
+      .spyOn(tauriBridge, "sendCaptureToShelf")
+      .mockResolvedValue({
+        action: "shelf",
+        width: 1280,
+        height: 720,
+        filePath: "/tmp/Kestrel_1.png",
+        message: "Added to Shelf",
+      });
+    const cancelSpy = vi
+      .spyOn(tauriBridge, "cancelScreenCapture")
+      .mockResolvedValue();
+
+    render(<ScreenshotOverlay />);
+
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    expect(await screen.findByTestId("capture-action-toolbar")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capture-save-btn"));
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Render fresh overlay to test Shelf & Esc.
+    render(<ScreenshotOverlay />);
+    const canvases = screen.getAllByTestId("screenshot-canvas");
+    fireEvent.mouseDown(canvases[1], { button: 0, clientX: 50, clientY: 50 });
+    fireEvent.mouseMove(canvases[1], { clientX: 250, clientY: 200 });
+    fireEvent.mouseUp(canvases[1]);
+
+    const shelfBtns = await screen.findAllByTestId("capture-shelf-btn");
+    fireEvent.click(shelfBtns[shelfBtns.length - 1]);
+    await waitFor(() => {
+      expect(shelfSpy).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(cancelSpy).toHaveBeenCalled();
+  });
+});

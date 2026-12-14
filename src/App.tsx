@@ -2,28 +2,31 @@ import { useEffect } from "react";
 
 import { Dashboard } from "./components/Dashboard";
 import { Island } from "./components/Island";
+import { ScreenshotOverlay } from "./components/capture/ScreenshotOverlay";
 import type { DashboardTab, KestrelTheme } from "./lib/tauri";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 
 declare global {
   interface Window {
-    __KESTREL_WINDOW__?: "island" | "dashboard";
+    __KESTREL_WINDOW__?: "island" | "dashboard" | "screenshot";
     __KESTREL_INITIAL_TAB__?: DashboardTab;
     __KESTREL_THEME__?: KestrelTheme;
   }
 }
 
 function resolveWindowRoute(): {
-  mode: "island" | "dashboard";
+  mode: "island" | "dashboard" | "screenshot";
   tab: DashboardTab;
 } {
   const params = new URLSearchParams(window.location.search);
   const injectedWindow = window.__KESTREL_WINDOW__;
   const injectedTab = window.__KESTREL_INITIAL_TAB__;
   const mode =
-    injectedWindow === "dashboard" || params.get("window") === "dashboard"
-      ? "dashboard"
-      : "island";
+    injectedWindow === "screenshot" || params.get("window") === "screenshot"
+      ? "screenshot"
+      : injectedWindow === "dashboard" || params.get("window") === "dashboard"
+        ? "dashboard"
+        : "island";
   const rawTab = injectedTab ?? params.get("tab");
   const tab: DashboardTab =
     rawTab === "uninstaller" ||
@@ -49,6 +52,10 @@ export function App() {
         : "kestrel-island-window",
     );
   }, [mode]);
+
+  if (mode === "screenshot") {
+    return <ScreenshotOverlay />;
+  }
 
   if (mode === "dashboard") {
     return <Dashboard initialTab={tab} />;

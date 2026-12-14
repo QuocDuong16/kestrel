@@ -29,6 +29,7 @@ import {
   openDownloadFolder,
   openDownloadedFile,
   pauseDownload,
+  pickCaptureSaveFolder,
   pickDownloadFolder,
   regenerateBridgeToken,
   resetIslandPosition,
@@ -36,6 +37,7 @@ import {
   setAutoCategorizeDownloads,
   setAutoHideWhenIdle,
   setAutostartEnabled,
+  setCaptureShortcut,
   setDownloadConnections,
   setIslandPosition,
   setIslandTheme,
@@ -418,6 +420,28 @@ export function Dashboard({ initialTab }: DashboardProps) {
     }
   }, []);
 
+  const handleSelectCaptureShortcut = useCallback(async (shortcut: string) => {
+    setActionError(null);
+    try {
+      const updated = await setCaptureShortcut(shortcut);
+      setAppSettings(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handlePickCaptureSaveFolder = useCallback(async () => {
+    setActionError(null);
+    try {
+      const updated = await pickCaptureSaveFolder();
+      if (updated) {
+        setAppSettings(updated);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const handleToggleAutoCategorize = useCallback(async () => {
     setActionError(null);
     const current = appSettings?.autoCategorizeDownloads ?? true;
@@ -676,6 +700,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onSelectIslandTheme={handleSelectIslandTheme}
               onSelectIslandDock={handleSelectIslandDock}
               onResetIslandPosition={handleResetIslandPosition}
+              onSelectCaptureShortcut={handleSelectCaptureShortcut}
+              onPickCaptureSaveFolder={handlePickCaptureSaveFolder}
               status={status}
               appSettings={appSettings}
               bridge={bridge}

@@ -2,7 +2,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
+use crate::capture::{CaptureActionResult, CaptureFrameMeta};
 use crate::cleaner::{
     BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
     LargeFileItem,
@@ -22,8 +24,8 @@ use crate::media::{
     query_media_session,
 };
 use crate::settings::{
-    AppSettings, IslandPosition, SettingsStore, normalize_download_connections,
-    normalize_island_theme, normalize_theme,
+    AppSettings, IslandPosition, SettingsStore, normalize_capture_shortcut,
+    normalize_download_connections, normalize_island_theme, normalize_theme,
 };
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
@@ -34,7 +36,9 @@ use crate::uninstaller::{
     PendingUninstallSession, RestorePointResult, RunningProcessInfo, ScanMode, UninstallRunResult,
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
-use crate::{cleaner, dashboard, health, island, platform, shelf, telemetry, uninstaller, updater};
+use crate::{
+    capture, cleaner, dashboard, health, island, platform, shelf, telemetry, uninstaller, updater,
+};
 
 pub const APP_THEME_CHANGED_EVENT: &str = "app:theme-changed";
 
@@ -1009,6 +1013,168 @@ pub async fn toggle_startup_app(
 #[tauri::command]
 pub fn open_windows_security() -> Result<(), String> {
     health::open_windows_security()
+}
+
+#[tauri::command]
+pub async fn start_screen_capture(app: AppHandle) -> Result<CaptureFrameMeta, String> {
+    tokio::task::spawn_blocking(move || capture::start_screen_capture(&app))
+        .await
+        .map_err(|err| format!("screen capture task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn get_active_capture_frame(app: AppHandle) -> Option<CaptureFrameMeta> {
+    capture::get_active_capture_frame(&app)
+}
+
+#[tauri::command]
+pub fn cancel_screen_capture(app: AppHandle) {
+    capture::cancel_screen_capture(&app);
+}
+
+#[tauri::command]
+pub async fn copy_capture_to_clipboard(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+    png_base64: String,
+) -> Result<CaptureActionResult, String> {
+    tokio::task::spawn_blocking(move || {
+        capture::copy_capture_to_clipboard(&app, width, height, &rgba_base64, &png_base64)
+    })
+    .await
+    .map_err(|err| format!("copy capture task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn save_capture_png(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    png_base64: String,
+    target_path: Option<String>,
+) -> Result<CaptureActionResult, String> {
+    tokio::task::spawn_blocking(move || {
+        capture::save_capture_png(&app, width, height, &png_base64, target_path.as_deref())
+    })
+    .await
+    .map_err(|err| format!("save capture task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn save_capture_png_as(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    width: u32,
+    height: u32,
+    png_base64: String,
+) -> Result<Option<CaptureActionResult>, String> {
+    let default_dir = capture::resolve_capture_save_dir(settings.get().capture_save_dir.as_deref());
+    let _ = std::fs::create_dir_all(&default_dir);
+    let default_name = capture::generate_capture_filename();
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Save Screenshot As")
+        .set_directory(&default_dir)
+        .set_file_name(&default_name)
+        .add_filter("PNG Image", &["png"])
+        .save_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| "save screenshot dialog closed unexpectedly".to_string())?;
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path_str = file_path
+        .into_path()
+        .map_err(|err| format!("invalid screenshot destination path: {err}"))?
+        .display()
+        .to_string();
+
+    let result = tokio::task::spawn_blocking(move || {
+        capture::save_capture_png(&app, width, height, &png_base64, Some(&path_str))
+    })
+    .await
+    .map_err(|err| format!("save-as capture task failed: {err}"))??;
+    Ok(Some(result))
+}
+
+#[tauri::command]
+pub async fn send_capture_to_shelf(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    png_base64: String,
+) -> Result<CaptureActionResult, String> {
+    tokio::task::spawn_blocking(move || {
+        capture::send_capture_to_shelf(&app, width, height, &png_base64)
+    })
+    .await
+    .map_err(|err| format!("send capture to shelf task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn open_capture_file_location(path: String) -> Result<(), String> {
+    capture::open_capture_file_location(&path)
+}
+
+#[tauri::command]
+pub fn set_capture_shortcut(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    shortcut: String,
+) -> Result<AppSettings, String> {
+    let normalized = normalize_capture_shortcut(&shortcut);
+    let prev = settings.get();
+    if prev.capture_shortcut != normalized {
+        let gs = app.global_shortcut();
+        if prev.capture_shortcut != prev.global_shortcut {
+            let _ = gs.unregister(prev.capture_shortcut.as_str());
+        }
+        gs.register(normalized).map_err(|err| {
+            // Restore old shortcut on failure (e.g. PrintScreen reserved by Windows Snipping Tool).
+            let _ = gs.register(prev.capture_shortcut.as_str());
+            format!(
+                "Could not register '{normalized}' ({err}). On Windows 11, disable 'Use the Print screen key to open screen capture' in Windows Accessibility settings first."
+            )
+        })?;
+    }
+    settings.update(|s| s.capture_shortcut = normalized.to_string())
+}
+
+#[tauri::command]
+pub async fn pick_capture_save_folder(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+) -> Result<Option<AppSettings>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Choose Kestrel Screenshots Folder")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| "folder picker closed unexpectedly".to_string())?;
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let folder_path = folder
+        .into_path()
+        .map_err(|err| format!("invalid screenshots folder path: {err}"))?
+        .display()
+        .to_string();
+
+    let updated = settings.update(|s| s.capture_save_dir = Some(folder_path))?;
+    Ok(Some(updated))
 }
 
 #[cfg(test)]

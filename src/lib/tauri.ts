@@ -54,6 +54,8 @@ export interface AppSettings {
   autoHideWhenIdle: boolean;
   defaultDownloadDir: string | null;
   globalShortcut: string;
+  captureShortcut?: string;
+  captureSaveDir?: string | null;
   theme: KestrelTheme;
   islandTheme?: IslandThemeMode;
   islandPosition?: IslandPosition;
@@ -61,6 +63,33 @@ export interface AppSettings {
   smartBoostThresholdPercent: number;
   downloadConnections?: number;
   autoCategorizeDownloads?: boolean;
+}
+
+export interface CaptureFrameMeta {
+  id: string;
+  width: number;
+  height: number;
+  virtualX: number;
+  virtualY: number;
+  frameUrl: string;
+  defaultSaveDir: string;
+}
+
+export interface CaptureNoticePayload {
+  action: "copy" | "save" | "shelf" | string;
+  title: string;
+  width: number;
+  height: number;
+  filePath: string | null;
+  openShelf: boolean;
+}
+
+export interface CaptureActionResult {
+  action: string;
+  width: number;
+  height: number;
+  filePath: string | null;
+  message: string;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -637,6 +666,8 @@ export async function setIslandTheme(
       autoHideWhenIdle: false,
       defaultDownloadDir: null,
       globalShortcut: "Alt+K",
+      captureShortcut: "Alt+S",
+      captureSaveDir: null,
       theme: "light",
       islandTheme,
       islandPosition: { ...DEFAULT_ISLAND_POSITION },
@@ -647,6 +678,178 @@ export async function setIslandTheme(
     };
   }
   return invoke<AppSettings>("set_island_theme", { islandTheme });
+}
+
+export async function startScreenCapture(): Promise<CaptureFrameMeta> {
+  if (!isTauriRuntime()) {
+    return {
+      id: "mock-cap",
+      width: 1280,
+      height: 720,
+      virtualX: 0,
+      virtualY: 0,
+      frameUrl: "",
+      defaultSaveDir: "/Pictures/Kestrel Screenshots",
+    };
+  }
+  return invoke<CaptureFrameMeta>("start_screen_capture");
+}
+
+export async function getActiveCaptureFrame(): Promise<CaptureFrameMeta | null> {
+  if (!isTauriRuntime()) {
+    return {
+      id: "mock-cap",
+      width: 1280,
+      height: 720,
+      virtualX: 0,
+      virtualY: 0,
+      frameUrl: "",
+      defaultSaveDir: "/Pictures/Kestrel Screenshots",
+    };
+  }
+  return invoke<CaptureFrameMeta | null>("get_active_capture_frame");
+}
+
+export async function cancelScreenCapture(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("cancel_screen_capture");
+}
+
+export async function copyCaptureToClipboard(
+  width: number,
+  height: number,
+  rgbaBase64: string,
+  pngBase64: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "copy",
+      width,
+      height,
+      filePath: null,
+      message: `Copied screenshot (${width}×${height})`,
+    };
+  }
+  return invoke<CaptureActionResult>("copy_capture_to_clipboard", {
+    width,
+    height,
+    rgbaBase64,
+    pngBase64,
+  });
+}
+
+export async function saveCapturePng(
+  width: number,
+  height: number,
+  pngBase64: string,
+  targetPath?: string | null,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "save",
+      width,
+      height,
+      filePath: targetPath ?? "/Pictures/Kestrel Screenshots/Kestrel_mock.png",
+      message: "Saved Kestrel_mock.png",
+    };
+  }
+  return invoke<CaptureActionResult>("save_capture_png", {
+    width,
+    height,
+    pngBase64,
+    targetPath: targetPath ?? null,
+  });
+}
+
+export async function saveCapturePngAs(
+  width: number,
+  height: number,
+  pngBase64: string,
+): Promise<CaptureActionResult | null> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "save",
+      width,
+      height,
+      filePath: "/Pictures/Kestrel Screenshots/Kestrel_custom.png",
+      message: "Saved Kestrel_custom.png",
+    };
+  }
+  return invoke<CaptureActionResult | null>("save_capture_png_as", {
+    width,
+    height,
+    pngBase64,
+  });
+}
+
+export async function sendCaptureToShelf(
+  width: number,
+  height: number,
+  pngBase64: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "shelf",
+      width,
+      height,
+      filePath: "/tmp/Kestrel_mock.png",
+      message: `Added to Shelf (${width}×${height})`,
+    };
+  }
+  return invoke<CaptureActionResult>("send_capture_to_shelf", {
+    width,
+    height,
+    pngBase64,
+  });
+}
+
+export async function openCaptureFileLocation(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("open_capture_file_location", { path });
+}
+
+export async function setCaptureShortcut(
+  shortcut: string,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      captureShortcut: shortcut,
+      captureSaveDir: null,
+      theme: "light",
+      islandTheme: "follow",
+      islandPosition: { ...DEFAULT_ISLAND_POSITION },
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+    };
+  }
+  return invoke<AppSettings>("set_capture_shortcut", { shortcut });
+}
+
+export async function pickCaptureSaveFolder(): Promise<AppSettings | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AppSettings | null>("pick_capture_save_folder");
+}
+
+export async function onIslandCaptureNotice(
+  handler: (notice: CaptureNoticePayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<CaptureNoticePayload>("island:capture-notice", (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function getAppSettings(): Promise<AppSettings> {

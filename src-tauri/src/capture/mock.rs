@@ -1,0 +1,88 @@
+use tauri::{PhysicalPosition, PhysicalSize, Size, WebviewWindow};
+use tracing::debug;
+
+use super::types::RawScreenCapture;
+
+/// Generates a stylized Twilight desktop mockup (`1280×720` BGRA) on non-Windows hosts so
+/// Kestrel Capture selection, annotations, Blur/Mosaic, and export work cleanly on Linux dev/CI.
+pub fn capture_virtual_screen() -> Result<RawScreenCapture, String> {
+    let width = 1280u32;
+    let height = 720u32;
+    let mut bgra = vec![0u8; (width as usize) * (height as usize) * 4];
+
+    for y in 0..height {
+        for x in 0..width {
+            let idx = ((y as usize) * (width as usize) + (x as usize)) * 4;
+            let fx = x as f32 / width as f32;
+            let fy = y as f32 / height as f32;
+
+            // Deep midnight slate gradient with soft Sky Blue & Sunset Peach ambient bands.
+            let mut r = (22.0 + fx * 26.0 + fy * 14.0) as u8;
+            let mut g = (24.0 + fx * 24.0 + fy * 18.0) as u8;
+            let mut b = (42.0 + fx * 38.0 + fy * 22.0) as u8;
+
+            // Subtle mock app card in the center so selection & blur testing is visibly obvious.
+            if (180..=1100).contains(&x) && (110..=610).contains(&y) {
+                r = 34;
+                g = 36;
+                b = 58;
+                if y <= 148 {
+                    r = 44;
+                    g = 48;
+                    b = 76;
+                } else if (220..=540).contains(&x) && (180..=340).contains(&y) {
+                    // Mock Sky Blue highlight panel
+                    r = 141;
+                    g = 185;
+                    b = 240;
+                } else if (580..=1040).contains(&x) && (180..=340).contains(&y) {
+                    // Mock Sunset Peach card
+                    r = 245;
+                    g = 182;
+                    b = 158;
+                }
+            }
+
+            bgra[idx] = b;
+            bgra[idx + 1] = g;
+            bgra[idx + 2] = r;
+            bgra[idx + 3] = 255;
+        }
+    }
+
+    Ok(RawScreenCapture {
+        width,
+        height,
+        virtual_x: 0,
+        virtual_y: 0,
+        bgra,
+    })
+}
+
+pub fn write_image_to_clipboard(
+    width: u32,
+    height: u32,
+    _rgba: &[u8],
+    png_bytes: &[u8],
+) -> Result<(), String> {
+    debug!(
+        width,
+        height,
+        png_len = png_bytes.len(),
+        "capture/mock: simulated clipboard image write on non-Windows host"
+    );
+    Ok(())
+}
+
+pub fn position_capture_overlay_window(
+    window: &WebviewWindow,
+    virtual_x: i32,
+    virtual_y: i32,
+    width: u32,
+    height: u32,
+) {
+    let _ = window.set_size(Size::Physical(PhysicalSize::new(width, height)));
+    let _ = window.set_position(PhysicalPosition::new(virtual_x, virtual_y));
+    let _ = window.show();
+    let _ = window.set_focus();
+}

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
+pub const DEFAULT_CAPTURE_SHORTCUT: &str = "Alt+S";
 pub const DEFAULT_THEME: &str = "light";
 pub const DEFAULT_ISLAND_THEME: &str = "follow";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
@@ -107,6 +108,14 @@ pub fn normalize_island_theme(raw: &str) -> &'static str {
     }
 }
 
+pub fn normalize_capture_shortcut(raw: &str) -> &'static str {
+    match raw.trim() {
+        "Ctrl+Shift+S" | "Control+Shift+S" => "Ctrl+Shift+S",
+        "PrintScreen" | "PrtSc" => "PrintScreen",
+        _ => DEFAULT_CAPTURE_SHORTCUT,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingReleaseNotes {
@@ -124,6 +133,10 @@ pub struct AppSettings {
     pub default_download_dir: Option<String>,
     #[serde(default = "default_shortcut")]
     pub global_shortcut: String,
+    #[serde(default = "default_capture_shortcut")]
+    pub capture_shortcut: String,
+    #[serde(default)]
+    pub capture_save_dir: Option<String>,
     #[serde(default)]
     pub last_seen_version: Option<String>,
     #[serde(default)]
@@ -146,6 +159,10 @@ pub struct AppSettings {
 
 fn default_shortcut() -> String {
     DEFAULT_GLOBAL_SHORTCUT.to_string()
+}
+
+fn default_capture_shortcut() -> String {
+    DEFAULT_CAPTURE_SHORTCUT.to_string()
 }
 
 fn default_theme() -> String {
@@ -174,6 +191,8 @@ impl Default for AppSettings {
             auto_hide_when_idle: false,
             default_download_dir: None,
             global_shortcut: default_shortcut(),
+            capture_shortcut: default_capture_shortcut(),
+            capture_save_dir: None,
             last_seen_version: None,
             pending_release_notes: None,
             theme: default_theme(),

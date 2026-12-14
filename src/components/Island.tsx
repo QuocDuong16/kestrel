@@ -43,6 +43,7 @@ import {
   listShelfItems,
   onAppThemeChanged,
   onDownloadsProgress,
+  onIslandCaptureNotice,
   onIslandDragPreview,
   onIslandInterceptQueue,
   onIslandPositionChanged,
@@ -52,6 +53,7 @@ import {
   onShelfConvertProgress,
   onSmartBoostTriggered,
   onWindowDragDrop,
+  openCaptureFileLocation,
   openDashboard,
   openDownloadFolder,
   openDownloadedFile,
@@ -67,6 +69,7 @@ import {
   setIslandToastActive,
   stageDownloadIntercept,
   startIslandDrag,
+  startScreenCapture,
   startShelfDrag,
   type ConvertAction,
   type ConvertProgressEvent,
@@ -235,6 +238,7 @@ export function Island() {
     let unlistenTheme: (() => void) | null = null;
     let unlistenPos: (() => void) | null = null;
     let unlistenDragPreview: (() => void) | null = null;
+    let unlistenCaptureNotice: (() => void) | null = null;
 
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
@@ -258,11 +262,36 @@ export function Island() {
       unlistenDragPreview = fn;
     });
 
+    void onIslandCaptureNotice((notice) => {
+      if (notice.openShelf) {
+        void listShelfItems()
+          .then((items) => setShelfItems(items))
+          .catch(() => {});
+      }
+      setToast({
+        kind: "success",
+        title: notice.title,
+        saveDir: notice.filePath ?? undefined,
+      });
+      void setIslandToastActive(true);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        void setIslandToastActive(false);
+        toastTimerRef.current = null;
+      }, TOAST_DURATION_MS);
+    }).then((fn) => {
+      unlistenCaptureNotice = fn;
+    });
+
     return () => {
       active = false;
       unlistenTheme?.();
       unlistenPos?.();
       unlistenDragPreview?.();
+      unlistenCaptureNotice?.();
     };
   }, []);
 
@@ -1286,6 +1315,18 @@ export function Island() {
     return () => window.removeEventListener("mouseup", handleMouseUp);
   }, [draggingWindow]);
 
+  const handleStartScreenCapture = useCallback(() => {
+    clearCloseTimer();
+    setPinned(false);
+    setExpanded(false);
+    void startScreenCapture().catch((err) => {
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "Screen capture failed",
+      });
+    });
+  }, [clearCloseTimer, showToast]);
+
   const handleResetIslandPosition = useCallback(async () => {
     clearCloseTimer();
     try {
@@ -1399,6 +1440,17 @@ export function Island() {
             toast.itemId
           ) {
             void handleOpenFolder(toast.itemId);
+            setToast(null);
+            void setIslandToastActive(false);
+            return;
+          }
+          if (
+            !isEffectiveExpanded &&
+            toast?.kind === "success" &&
+            !toast.itemId &&
+            toast.saveDir
+          ) {
+            void openCaptureFileLocation(toast.saveDir);
             setToast(null);
             void setIslandToastActive(false);
             return;
@@ -1714,6 +1766,7 @@ export function Island() {
                   onBoost={() => {
                     void handlePcBoost();
                   }}
+                  onCaptureScreen={handleStartScreenCapture}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenFocus={handleOpenFocusTab}
                   focusActiveLabel={

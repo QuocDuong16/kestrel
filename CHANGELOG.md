@@ -4,6 +4,18 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-14
+
+### Added
+- **Kestrel Capture — Lightshot-Style Screen Capture & Annotation Suite**:
+  - **Instant Multi-Monitor Freeze Frame (~20ms) & Lazy WebView**: Added `src-tauri/src/capture/` (`win.rs` using Win32 GDI `BitBlt(SRCCOPY | CAPTUREBLT)` across the full Virtual Screen + `mock.rs` for Linux dev/CI). Temporarily hides Dynamic Island before freezing the frame, streams an uncompressed 32-bit BMP (`bmp.rs`) via the authenticated local bridge (`/api/v1/capture/frame`) in <10ms, and completely destroys the `screenshot` WebView & frame buffer upon completion to reclaim 100% RAM.
+  - **Full Annotation & Redaction Toolkit**: Added `ScreenshotOverlay.tsx`, `CaptureToolbar.tsx`, and `renderer.ts` with interactive region selection, `W × H` native-resolution readout, 8 corner/edge resize handles, **Move/Resize**, **Freehand Pen**, **Arrow**, **Rectangle**, **Highlighter**, **Mosaic Blur** (pixelation redaction for passwords & sensitive info), **Inline Text**, 7 ink colors, 3 stroke/font sizes (`S / M / L`), and full **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y`).
+  - **One-Click Copy, Quick Save, Save As & File Shelf Drop**:
+    - **Copy (`Ctrl+C` / `Enter` / double-click)**: writes both `CF_DIB` and registered `"PNG"` formats simultaneously to the Windows Clipboard for crisp pasting into Zalo, Discord, Word, Chrome, and Figma.
+    - **Quick Save (`Ctrl+S`) & Save As (`Ctrl+Shift+S`)**: saves directly to `Pictures/Kestrel Screenshots/Kestrel_YYYYMMDD_HHMMSS.png` (customizable in Settings) or via native Save As dialog.
+    - **Send to File Shelf**: drops the annotated capture straight into Dynamic Island's File Shelf for instant drag-out or WebP/JPG compression.
+  - **Global Hotkey, Dynamic Island Button & Settings**: Added `Alt+S` default capture shortcut (switchable to `Ctrl+Shift+S` or `PrintScreen` in **Settings**), a **Camera** quick button on Dynamic Island (`IslandIdleCard`), a System Tray **"Capture Screenshot"** entry, and a customizable quick-save folder.
+
 ## [0.4.5] - 2026-12-14
 
 ### Fixed

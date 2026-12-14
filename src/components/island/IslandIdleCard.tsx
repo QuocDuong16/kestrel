@@ -1,4 +1,5 @@
 import {
+  Camera,
   DownloadSimple,
   Package,
   Paperclip,
@@ -20,6 +21,7 @@ interface IslandIdleCardProps {
   shelfCount: number;
   boosting: boolean;
   onBoost: () => void;
+  onCaptureScreen: () => void;
   onOpenShelf: () => void;
   onOpenFocus: () => void;
   focusActiveLabel?: string | null;
@@ -36,6 +38,7 @@ export function IslandIdleCard({
   shelfCount,
   boosting,
   onBoost,
+  onCaptureScreen,
   onOpenShelf,
   onOpenFocus,
   focusActiveLabel,
@@ -92,6 +95,19 @@ export function IslandIdleCard({
                 {shelfCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            data-testid="island-capture-btn"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCaptureScreen();
+            }}
+            aria-label="Capture screenshot"
+            title="Capture Screenshot (Alt+S)"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
+          >
+            <Camera className="h-3.5 w-3.5" weight="duotone" />
           </button>
           <button
             type="button"

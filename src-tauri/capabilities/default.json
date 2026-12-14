@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Least-privilege runtime capability for Kestrel Island and lazy Dashboard windows.",
-  "windows": ["island", "dashboard"],
+  "windows": ["island", "dashboard", "screenshot"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

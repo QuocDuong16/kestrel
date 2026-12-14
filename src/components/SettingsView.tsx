@@ -23,6 +23,8 @@ interface SettingsViewProps {
   onSelectIslandTheme: (islandTheme: IslandThemeMode) => Promise<void>;
   onSelectIslandDock: (dock: IslandDock) => Promise<void>;
   onResetIslandPosition: () => Promise<void>;
+  onSelectCaptureShortcut: (shortcut: string) => Promise<void>;
+  onPickCaptureSaveFolder: () => Promise<void>;
   status: SystemStatus | null;
   appSettings: AppSettings | null;
   bridge: BridgeInfo | null;
@@ -80,6 +82,8 @@ export function SettingsView({
   onSelectIslandTheme,
   onSelectIslandDock,
   onResetIslandPosition,
+  onSelectCaptureShortcut,
+  onPickCaptureSaveFolder,
   status,
   appSettings,
   bridge,
@@ -102,6 +106,9 @@ export function SettingsView({
   const autoCategorize = appSettings?.autoCategorizeDownloads ?? true;
   const islandTheme: IslandThemeMode = appSettings?.islandTheme ?? "follow";
   const islandDock: IslandDock = appSettings?.islandPosition?.dock ?? "top";
+  const captureShortcut = appSettings?.captureShortcut ?? "Alt+S";
+  const captureSaveDir =
+    appSettings?.captureSaveDir ?? "Pictures/Kestrel Screenshots";
   return (
     <section
       aria-labelledby="settings-heading"
@@ -303,6 +310,56 @@ export function SettingsView({
           <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
             {status?.globalShortcut ?? "Alt+K"}
           </kbd>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium text-ink">
+              Screenshot capture hotkey
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              Freeze the screen for Lightshot-style selection, annotations, Blur/Mosaic, and File Shelf drop.
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(["Alt+S", "Ctrl+Shift+S", "PrintScreen"] as const).map(
+              (combo) => (
+                <button
+                  key={combo}
+                  type="button"
+                  aria-pressed={captureShortcut === combo}
+                  onClick={() => void onSelectCaptureShortcut(combo)}
+                  className={`h-7 cursor-pointer rounded-lg border px-2.5 font-mono text-xs font-medium transition-colors ${
+                    captureShortcut === combo
+                      ? "border-sky-accent bg-sky-soft text-sky-text"
+                      : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                  }`}
+                >
+                  {combo}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-ink">
+              Screenshots quick-save folder
+            </div>
+            <div
+              title={captureSaveDir}
+              className="mt-0.5 truncate font-mono text-xs text-ink-muted"
+            >
+              {captureSaveDir}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void onPickCaptureSaveFolder()}
+            className={ACTION_BTN_CLASS}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>Change Folder</span>
+          </button>
         </div>
       </div>
 

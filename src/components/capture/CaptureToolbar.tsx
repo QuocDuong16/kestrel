@@ -1,0 +1,339 @@
+import {
+  ArrowArcLeft,
+  ArrowArcRight,
+  ArrowUpRight,
+  CircleNotch,
+  Copy,
+  Cursor,
+  FloppyDisk,
+  FolderSimplePlus,
+  GridFour,
+  Highlighter,
+  Paperclip,
+  PencilSimple,
+  Square,
+  TextT,
+  X,
+} from "@phosphor-icons/react";
+import { useState } from "react";
+
+import {
+  CAPTURE_COLORS,
+  STROKE_PRESETS,
+  type CaptureTool,
+  type SelectionRect,
+} from "./types";
+
+interface CaptureToolbarProps {
+  selection: SelectionRect;
+  viewportWidth: number;
+  viewportHeight: number;
+  activeTool: CaptureTool;
+  activeColor: string;
+  activeStrokeWidth: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  busyAction: "copy" | "save" | "save-as" | "shelf" | null;
+  onSelectTool: (tool: CaptureTool) => void;
+  onSelectColor: (hex: string) => void;
+  onSelectStroke: (width: number, fontSize: number) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onCopy: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  onSendToShelf: () => void;
+  onCancel: () => void;
+}
+
+const TOOL_BUTTONS: {
+  id: CaptureTool;
+  label: string;
+  shortcut: string;
+  Icon: typeof Cursor;
+}[] = [
+  { id: "select", label: "Move / Resize", shortcut: "V", Icon: Cursor },
+  { id: "pen", label: "Freehand Pen", shortcut: "P", Icon: PencilSimple },
+  { id: "arrow", label: "Arrow", shortcut: "A", Icon: ArrowUpRight },
+  { id: "rect", label: "Rectangle", shortcut: "R", Icon: Square },
+  { id: "highlight", label: "Highlighter", shortcut: "H", Icon: Highlighter },
+  { id: "blur", label: "Mosaic Blur (Hide secrets)", shortcut: "B", Icon: GridFour },
+  { id: "text", label: "Add Text", shortcut: "T", Icon: TextT },
+];
+
+export function CaptureToolbar({
+  selection,
+  viewportWidth,
+  viewportHeight,
+  activeTool,
+  activeColor,
+  activeStrokeWidth,
+  canUndo,
+  canRedo,
+  busyAction,
+  onSelectTool,
+  onSelectColor,
+  onSelectStroke,
+  onUndo,
+  onRedo,
+  onCopy,
+  onSave,
+  onSaveAs,
+  onSendToShelf,
+  onCancel,
+}: CaptureToolbarProps) {
+  const [styleMenuOpen, setStyleMenuOpen] = useState(false);
+
+  const margin = 10;
+  const actionBarW = 336;
+  const actionBarH = 42;
+  const toolBarW = 44;
+  const toolBarH = 356;
+
+  // Action bar prefers bottom-right outside selection; flips above or inside if near screen edge.
+  let actionLeft = selection.x + selection.w - actionBarW;
+  actionLeft = Math.max(margin, Math.min(actionLeft, viewportWidth - actionBarW - margin));
+
+  let actionTop = selection.y + selection.h + margin;
+  if (actionTop + actionBarH > viewportHeight - margin) {
+    actionTop =
+      selection.y - actionBarH - margin >= margin
+        ? selection.y - actionBarH - margin
+        : Math.max(margin, viewportHeight - actionBarH - margin);
+  }
+
+  // Annotation toolbar prefers right side of selection; flips left or inside if near right edge.
+  let toolLeft = selection.x + selection.w + margin;
+  if (toolLeft + toolBarW > viewportWidth - margin) {
+    toolLeft =
+      selection.x - toolBarW - margin >= margin
+        ? selection.x - toolBarW - margin
+        : Math.max(margin, viewportWidth - toolBarW - margin);
+  }
+
+  let toolTop = selection.y;
+  if (toolTop + toolBarH > viewportHeight - margin) {
+    toolTop = Math.max(margin, viewportHeight - toolBarH - margin);
+  }
+
+  const popoverOnLeft = toolLeft + toolBarW + 216 > viewportWidth - margin;
+
+  return (
+    <>
+      {/* Vertical Lightshot-style Annotation Toolbar */}
+      <div
+        data-testid="capture-annotation-toolbar"
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{ left: toolLeft, top: toolTop }}
+        className="fixed z-30 flex w-11 flex-col items-center gap-1 rounded-2xl border border-[#2E314A] bg-[#131422]/96 p-1.5 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+      >
+        {TOOL_BUTTONS.map(({ id, label, shortcut, Icon }) => {
+          const active = activeTool === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={`capture-tool-${id}`}
+              aria-label={label}
+              aria-pressed={active}
+              title={`${label} (${shortcut})`}
+              onClick={() => onSelectTool(id)}
+              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl transition-colors ${
+                active
+                  ? "bg-[#8DB9F0] text-[#11182B]"
+                  : "text-[#B6B8D6] hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8]"
+              }`}
+            >
+              <Icon className="h-4 w-4" weight={active ? "bold" : "regular"} />
+            </button>
+          );
+        })}
+
+        <div className="my-0.5 h-px w-6 bg-[#E9E8F8]/14" />
+
+        {/* Color & Stroke Picker Trigger */}
+        <div className="relative">
+          <button
+            type="button"
+            data-testid="capture-style-trigger"
+            aria-label="Color and stroke width"
+            title="Color & Stroke size"
+            onClick={() => setStyleMenuOpen((prev) => !prev)}
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] transition-colors hover:border-[#8DB9F0]/60"
+          >
+            <span
+              className="h-4 w-4 rounded-full ring-2 ring-[#E9E8F8]/40"
+              style={{ backgroundColor: activeColor }}
+            />
+          </button>
+
+          {styleMenuOpen && (
+            <div
+              data-testid="capture-style-popover"
+              className={`absolute top-0 z-40 w-52 rounded-2xl border border-[#2E314A] bg-[#131422]/98 p-3 shadow-2xl backdrop-blur-xl ${
+                popoverOnLeft ? "right-11" : "left-11"
+              }`}
+            >
+              <div className="mb-2 text-[11px] font-medium text-[#A2A4C6]">
+                Ink Color
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CAPTURE_COLORS.map((swatch) => {
+                  const selected = swatch.hex === activeColor;
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      aria-label={swatch.label}
+                      title={swatch.label}
+                      onClick={() => onSelectColor(swatch.hex)}
+                      className={`h-6 w-6 cursor-pointer rounded-full transition-transform hover:scale-110 ${
+                        selected
+                          ? "ring-2 ring-[#8DB9F0] ring-offset-2 ring-offset-[#131422]"
+                          : "ring-1 ring-[#E9E8F8]/25"
+                      }`}
+                      style={{ backgroundColor: swatch.hex }}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 mb-1.5 text-[11px] font-medium text-[#A2A4C6]">
+                Stroke &amp; Text Size
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {STROKE_PRESETS.map((preset) => {
+                  const selected = activeStrokeWidth === preset.width;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectStroke(preset.width, preset.fontSize);
+                        setStyleMenuOpen(false);
+                      }}
+                      className={`h-7 cursor-pointer rounded-lg border text-xs font-semibold transition-colors ${
+                        selected
+                          ? "border-[#8DB9F0] bg-[#8DB9F0]/22 text-[#8DB9F0]"
+                          : "border-[#2E314A] bg-[#1B1D30] text-[#B6B8D6] hover:text-[#E9E8F8]"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="capture-undo-btn"
+          disabled={!canUndo}
+          onClick={onUndo}
+          aria-label="Undo annotation"
+          title="Undo (Ctrl+Z)"
+          className="flex h-7 w-8 cursor-pointer items-center justify-center rounded-xl text-[#B6B8D6] transition-colors hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <ArrowArcLeft className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-redo-btn"
+          disabled={!canRedo}
+          onClick={onRedo}
+          aria-label="Redo annotation"
+          title="Redo (Ctrl+Y)"
+          className="flex h-7 w-8 cursor-pointer items-center justify-center rounded-xl text-[#B6B8D6] transition-colors hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8] disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <ArrowArcRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Horizontal Lightshot-style Action Bar */}
+      <div
+        data-testid="capture-action-toolbar"
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{ left: actionLeft, top: actionTop }}
+        className="fixed z-30 flex h-10.5 items-center gap-1.5 rounded-2xl border border-[#2E314A] bg-[#131422]/96 px-2 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+      >
+        <button
+          type="button"
+          data-testid="capture-copy-btn"
+          disabled={busyAction !== null}
+          onClick={onCopy}
+          title="Copy to Clipboard (Ctrl+C / Enter)"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-xs font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-55"
+        >
+          {busyAction === "copy" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" weight="bold" />
+          )}
+          <span>Copy</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-save-btn"
+          disabled={busyAction !== null}
+          onClick={onSave}
+          title="Quick Save PNG to Screenshots folder (Ctrl+S)"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/16 disabled:opacity-55"
+        >
+          {busyAction === "save" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <FloppyDisk className="h-3.5 w-3.5 text-[#8DB9F0]" />
+          )}
+          <span>Save</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-save-as-btn"
+          disabled={busyAction !== null}
+          onClick={onSaveAs}
+          aria-label="Save Screenshot As"
+          title="Save As… (Ctrl+Shift+S)"
+          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#B6B8D6] transition-colors hover:border-[#8DB9F0]/55 hover:text-[#E9E8F8] disabled:opacity-55"
+        >
+          {busyAction === "save-as" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <FolderSimplePlus className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-shelf-btn"
+          disabled={busyAction !== null}
+          onClick={onSendToShelf}
+          title="Send straight to Dynamic Island File Shelf"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#F5B69E]/35 bg-[#F5B69E]/15 px-2.5 text-xs font-medium text-[#F5B69E] transition-colors hover:border-[#F5B69E]/70 hover:bg-[#F5B69E]/25 disabled:opacity-55"
+        >
+          {busyAction === "shelf" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Paperclip className="h-3.5 w-3.5" weight="duotone" />
+          )}
+          <span>Shelf</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-cancel-btn"
+          onClick={onCancel}
+          aria-label="Cancel capture"
+          title="Cancel (Esc)"
+          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A2A4C6] transition-colors hover:border-rose-400/50 hover:text-rose-300"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </>
+  );
+}

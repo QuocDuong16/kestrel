@@ -1,3 +1,4 @@
+mod capture;
 mod cleaner;
 mod commands;
 mod dashboard;
@@ -17,10 +18,11 @@ mod updater;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
+use crate::capture::CaptureSessionState;
 use crate::download::DownloadManager;
 use crate::health::HealthCheckState;
 use crate::settings::SettingsStore;
@@ -78,7 +80,10 @@ pub fn run() {
     };
 
     let manager_for_setup = download_manager.clone();
+    let capture_state = CaptureSessionState::default();
+    let capture_state_for_setup = capture_state.clone();
     let shortcut_combo = initial_settings.global_shortcut.clone();
+    let capture_shortcut_combo = initial_settings.capture_shortcut.clone();
     let initial_auto_hide = initial_settings.auto_hide_when_idle;
     let initial_island_position = initial_settings.island_position;
 
@@ -97,14 +102,23 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        island::trigger_global_shortcut_toggle(app);
+                        let capture_combo = app.state::<SettingsStore>().get().capture_shortcut;
+                        let is_capture = capture_combo
+                            .parse::<Shortcut>()
+                            .is_ok_and(|parsed| parsed == *shortcut);
+                        if is_capture {
+                            capture::start_screen_capture_async(app.clone());
+                        } else {
+                            island::trigger_global_shortcut_toggle(app);
+                        }
                     }
                 })
                 .build(),
         )
         .manage(AppState::default())
+        .manage(capture_state)
         .manage(HealthCheckState::default())
         .manage(ShelfStore::default())
         .manage(UpdaterState::default())
@@ -211,6 +225,16 @@ pub fn run() {
             commands::execute_health_optimize,
             commands::toggle_startup_app,
             commands::open_windows_security,
+            commands::start_screen_capture,
+            commands::get_active_capture_frame,
+            commands::cancel_screen_capture,
+            commands::copy_capture_to_clipboard,
+            commands::save_capture_png,
+            commands::save_capture_png_as,
+            commands::send_capture_to_shelf,
+            commands::open_capture_file_location,
+            commands::set_capture_shortcut,
+            commands::pick_capture_save_folder,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -239,7 +263,22 @@ pub fn run() {
                 info!(shortcut = %shortcut_combo, "registered global shortcut for Dynamic Island");
             }
 
-            download::server::spawn_bridge_server(manager_for_setup.clone());
+            if capture_shortcut_combo != shortcut_combo {
+                if let Err(err) = handle
+                    .global_shortcut()
+                    .register(capture_shortcut_combo.as_str())
+                {
+                    warn!(
+                        shortcut = %capture_shortcut_combo,
+                        error = %err,
+                        "could not register screen capture shortcut; continuing without hotkey"
+                    );
+                } else {
+                    info!(shortcut = %capture_shortcut_combo, "registered global shortcut for Kestrel Capture");
+                }
+            }
+
+            download::server::spawn_bridge_server(manager_for_setup.clone(), capture_state_for_setup);
             manager_for_setup.start_services(handle.clone());
             updater::spawn_startup_update_check(handle.clone());
 

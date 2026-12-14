@@ -11,11 +11,12 @@ use tracing::warn;
 
 use crate::settings::SettingsStore;
 use crate::uninstaller::PendingUninstallSession;
-use crate::{dashboard, island};
+use crate::{capture, dashboard, island};
 
 const TRAY_ID: &str = "kestrel-tray";
 const MENU_UPDATE_AVAILABLE: &str = "update_available";
 const MENU_RESUME_UNINSTALL: &str = "resume_uninstall";
+const MENU_CAPTURE_SCREENSHOT: &str = "capture_screenshot";
 const MENU_TOGGLE_ISLAND: &str = "toggle_island";
 const MENU_RESET_ISLAND_POSITION: &str = "reset_island_position";
 const MENU_OPEN_DASHBOARD: &str = "open_dashboard";
@@ -94,6 +95,15 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     } else {
         "Hide Island"
     };
+    let capture_label = format!("Capture Screenshot ({})", settings.capture_shortcut);
+    let capture_item = MenuItem::with_id(
+        app,
+        MENU_CAPTURE_SCREENSHOT,
+        &capture_label,
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| format!("failed to create capture tray item: {err}"))?;
     let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ISLAND, toggle_label, true, None::<&str>)
         .map_err(|err| format!("failed to create toggle tray item: {err}"))?;
     let reset_position_item = MenuItem::with_id(
@@ -140,6 +150,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     let menu = Menu::with_items(
         app,
         &[
+            &capture_item,
             &toggle_item,
             &reset_position_item,
             &open_dashboard_item,
@@ -173,6 +184,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
             }
             MENU_RESUME_UNINSTALL => {
                 dashboard::open_dashboard_async(app_handle.clone(), Some("uninstaller"));
+            }
+            MENU_CAPTURE_SCREENSHOT => {
+                capture::start_screen_capture_async(app_handle.clone());
             }
             MENU_TOGGLE_ISLAND => match island::toggle_island_visibility(app_handle) {
                 Ok(visible) => {
