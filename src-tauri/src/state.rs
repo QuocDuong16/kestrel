@@ -40,6 +40,7 @@ impl IslandMode {
 pub struct AppState {
     user_hidden: AtomicBool,
     fullscreen_hidden: AtomicBool,
+    capture_hidden: AtomicBool,
     auto_hide_when_idle: AtomicBool,
     auto_hidden: AtomicBool,
     has_active_media: AtomicBool,
@@ -69,6 +70,14 @@ impl AppState {
 
     pub fn set_fullscreen_hidden(&self, hidden: bool) {
         self.fullscreen_hidden.store(hidden, Ordering::Relaxed);
+    }
+
+    pub fn is_capture_hidden(&self) -> bool {
+        self.capture_hidden.load(Ordering::Relaxed)
+    }
+
+    pub fn set_capture_hidden(&self, hidden: bool) {
+        self.capture_hidden.store(hidden, Ordering::Relaxed);
     }
 
     pub fn auto_hide_when_idle(&self) -> bool {
@@ -192,9 +201,12 @@ impl AppState {
         }
     }
 
-    /// Island is effectively visible unless hidden by the user, fullscreen app, or idle auto-hide.
+    /// Island is effectively visible unless hidden by the user, fullscreen app, active capture, or idle auto-hide.
     pub fn is_island_visible(&self) -> bool {
-        !self.is_user_hidden() && !self.is_fullscreen_hidden() && !self.is_auto_hidden()
+        !self.is_user_hidden()
+            && !self.is_fullscreen_hidden()
+            && !self.is_capture_hidden()
+            && !self.is_auto_hidden()
     }
 
     pub fn set_pending_download_prefill(&self, prefill: Option<DownloadPrefill>) {

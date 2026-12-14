@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.4] - 2026-12-15
+
+### Fixed
+- **Prevented Dynamic Island from Appearing in or Over Kestrel Capture Screenshots**:
+  - Added an atomic `capture_hidden` state guard (`src-tauri/src/state.rs`, `src-tauri/src/island.rs`) that pauses `spawn_fullscreen_watcher` (`ensure_island_topmost`), `set_island_mode`, and `spawn_cursor_interaction_watcher` throughout an active Kestrel Capture session so Dynamic Island never pops back on top of the capture overlay.
+  - Applied synchronous Win32 DWM exclusion (`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` + `ShowWindow(SW_HIDE)` + dual `DwmFlush()`) on the main UI thread before `BitBlt` (`src-tauri/src/capture/win.rs`, `src-tauri/src/capture/mod.rs`), with clean `WDA_NONE` and Island visibility restoration once capture completes or is canceled.
+
 ## [0.5.3] - 2026-12-14
 
 ### Fixed

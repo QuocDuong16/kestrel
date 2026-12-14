@@ -118,14 +118,18 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
 }
 
 fn restore_island_after_capture(app: &AppHandle, was_visible: bool) {
-    if !was_visible {
-        return;
-    }
     let state = app.state::<AppState>();
-    if state.is_user_hidden() || state.is_fullscreen_hidden() {
-        return;
-    }
+    state.set_capture_hidden(false);
+
     if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        #[cfg(target_os = "windows")]
+        win::restore_window_after_capture(&window);
+        #[cfg(not(target_os = "windows"))]
+        mock::restore_window_after_capture(&window);
+
+        if !was_visible || state.is_user_hidden() || state.is_fullscreen_hidden() {
+            return;
+        }
         let _ = platform::configure_island_window(&window);
         let _ =
             island::position_island_window(&window, state.island_mode(), state.island_position());
@@ -161,11 +165,25 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         }
     }
 
-    let island_was_visible = app.state::<AppState>().is_island_visible();
-    if island_was_visible && let Some(island_win) = app.get_webview_window(ISLAND_LABEL) {
-        let _ = island_win.hide();
-        // Give Windows DWM one composition frame (~35ms) so Dynamic Island does not appear in the capture.
-        std::thread::sleep(Duration::from_millis(35));
+    let state = app.state::<AppState>();
+    let island_was_visible = state.is_island_visible();
+    // Suppress all background Island watchers (fullscreen topmost re-assert, cursor watcher,
+    // mode transitions) BEFORE hiding Island so it can never reappear in or over the capture.
+    state.set_capture_hidden(true);
+
+    if let Some(island_win) = app.get_webview_window(ISLAND_LABEL) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let win_clone = island_win.clone();
+        let _ = app.run_on_main_thread(move || {
+            #[cfg(target_os = "windows")]
+            win::hide_window_for_capture(&win_clone);
+            #[cfg(not(target_os = "windows"))]
+            mock::hide_window_for_capture(&win_clone);
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(Duration::from_millis(250));
+        // Brief safety margin after DwmFlush so the compositor frame is guaranteed Island-free.
+        std::thread::sleep(Duration::from_millis(50));
     }
 
     let raw_capture = {

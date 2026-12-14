@@ -2,6 +2,7 @@ use std::mem::size_of;
 
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY, SelectObject,
@@ -15,13 +16,42 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Ole::CF_DIB;
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetSystemMetrics, HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetWindowPos, ShowWindow,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 use windows::core::w;
 
 use super::bmp::rgba_to_cf_dib;
 use super::types::RawScreenCapture;
+
+/// Excludes Dynamic Island from Windows screen capture (`WDA_EXCLUDEFROMCAPTURE`), hides it
+/// synchronously, and flushes DWM twice so `BitBlt` never captures a ghost frame of the Island.
+/// Must be called on the UI/main thread.
+pub fn hide_window_for_capture(window: &WebviewWindow) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level Tauri window handle owned by this process.
+        unsafe {
+            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+    }
+    let _ = window.hide();
+}
+
+/// Restores normal display affinity (`WDA_NONE`) on Dynamic Island after capture finishes.
+pub fn restore_window_after_capture(window: &WebviewWindow) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level Tauri window handle owned by this process.
+        unsafe {
+            let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
+        }
+    }
+}
 
 /// Captures the entire Windows Virtual Screen (all connected monitors) into a top-down 32-bit BGRA
 /// framebuffer in ~15–30ms via Win32 GDI `BitBlt(SRCCOPY | CAPTUREBLT)`.

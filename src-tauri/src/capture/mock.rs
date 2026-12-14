@@ -3,6 +3,12 @@ use tracing::debug;
 
 use super::types::RawScreenCapture;
 
+pub fn hide_window_for_capture(window: &WebviewWindow) {
+    let _ = window.hide();
+}
+
+pub fn restore_window_after_capture(_window: &WebviewWindow) {}
+
 /// Generates a stylized Twilight desktop mockup (`1280×720` BGRA) on non-Windows hosts so
 /// Kestrel Capture selection, annotations, Blur/Mosaic, and export work cleanly on Linux dev/CI.
 pub fn capture_virtual_screen() -> Result<RawScreenCapture, String> {

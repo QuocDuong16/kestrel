@@ -582,7 +582,7 @@ pub fn set_island_mode(app: &AppHandle, mode: IslandMode) -> Result<(), String> 
     let state = app.state::<AppState>();
     state.set_island_mode(mode);
 
-    if state.is_island_dragging() {
+    if state.is_island_dragging() || state.is_capture_hidden() {
         return Ok(());
     }
 
@@ -640,7 +640,7 @@ fn monitor_at_point(window: &WebviewWindow, cx: i32, cy: i32) -> Option<tauri::M
 /// is released.
 pub fn start_island_drag(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    if state.is_island_dragging() {
+    if state.is_island_dragging() || state.is_capture_hidden() {
         return Ok(());
     }
 
@@ -995,7 +995,7 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
             };
 
             let state = app.state::<AppState>();
-            if state.is_user_hidden() || state.is_island_dragging() {
+            if state.is_user_hidden() || state.is_island_dragging() || state.is_capture_hidden() {
                 continue;
             }
 
@@ -1053,7 +1053,10 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
             };
 
             let state = app.state::<AppState>();
-            if state.is_user_hidden() || state.is_fullscreen_hidden() || state.is_island_dragging()
+            if state.is_user_hidden()
+                || state.is_fullscreen_hidden()
+                || state.is_capture_hidden()
+                || state.is_island_dragging()
             {
                 continue;
             }
