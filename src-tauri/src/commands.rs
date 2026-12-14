@@ -1037,6 +1037,11 @@ pub fn get_capture_frame_bytes(app: AppHandle) -> Result<tauri::ipc::Response, S
 }
 
 #[tauri::command]
+pub fn reveal_capture_overlay(app: AppHandle) {
+    capture::reveal_capture_overlay(&app);
+}
+
+#[tauri::command]
 pub fn cancel_screen_capture(app: AppHandle) {
     capture::cancel_screen_capture(&app);
 }

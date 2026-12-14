@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-14
+
+### Fixed
+- **Eliminated 1–2s Black Flash When Launching Kestrel Capture**:
+  - Kept the lazy `screenshot` overlay hidden (`prepare_capture_overlay_bounds` with `SWP_NOACTIVATE`) while WebView2 initializes and paints the frozen desktop frame, revealing it atomically via `reveal_capture_overlay()` only after the first painted `<canvas>` frame (`requestAnimationFrame`), with a 3-second safety fallback.
+  - Injected `window.__KESTREL_CAPTURE_META__` directly in `initialization_script` and prioritized zero-copy loopback `<img>` streaming into WebView2's native C++ BMP decoder (with binary IPC `get_capture_frame_bytes` fallback) to eliminate multi-megabyte JS heap copies and make capture appear seamlessly in a single frame.
+
 ## [0.5.1] - 2026-12-14
 
 ### Fixed

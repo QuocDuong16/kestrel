@@ -15,8 +15,8 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Ole::CF_DIB;
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetSystemMetrics, HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SWP_SHOWWINDOW, SetForegroundWindow,
-    SetWindowPos, ShowWindow,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetWindowPos, ShowWindow,
 };
 use windows::core::w;
 
@@ -191,9 +191,35 @@ pub fn write_image_to_clipboard(
     Ok(())
 }
 
-/// Positions the borderless `screenshot` overlay window across the exact physical Virtual Screen
-/// rect (spanning all connected monitors) and brings it topmost with keyboard focus.
-pub fn position_capture_overlay_window(
+/// Sets the borderless `screenshot` overlay bounds across the full Virtual Screen while keeping
+/// it hidden so WebView2 can decode and paint the frozen frame before any pixel appears on screen.
+pub fn prepare_capture_overlay_bounds(
+    window: &WebviewWindow,
+    virtual_x: i32,
+    virtual_y: i32,
+    width: u32,
+    height: u32,
+) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level WebviewWindow handle owned by Tauri.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                virtual_x,
+                virtual_y,
+                width as i32,
+                height as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
+}
+
+/// Reveals the already-painted `screenshot` overlay window across the full Virtual Screen
+/// with zero black-screen flash, bringing it topmost with keyboard focus.
+pub fn reveal_capture_overlay_window(
     window: &WebviewWindow,
     virtual_x: i32,
     virtual_y: i32,

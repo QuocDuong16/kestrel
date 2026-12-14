@@ -717,6 +717,13 @@ export async function getCaptureFrameBytes(): Promise<ArrayBuffer | null> {
   return invoke<ArrayBuffer>("get_capture_frame_bytes");
 }
 
+export async function revealCaptureOverlay(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("reveal_capture_overlay");
+}
+
 export async function cancelScreenCapture(): Promise<void> {
   if (!isTauriRuntime()) {
     return;

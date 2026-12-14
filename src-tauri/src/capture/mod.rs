@@ -224,8 +224,9 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
             island_was_visible,
         });
 
+    let meta_json = serde_json::to_string(&meta).unwrap_or_else(|_| "null".to_string());
     let init_script = format!(
-        "window.__KESTREL_WINDOW__ = 'screenshot'; window.__KESTREL_THEME__ = '{saved_theme}'; document.documentElement.dataset.theme = '{saved_theme}';"
+        "window.__KESTREL_WINDOW__ = 'screenshot'; window.__KESTREL_THEME__ = '{saved_theme}'; window.__KESTREL_CAPTURE_META__ = {meta_json}; document.documentElement.dataset.theme = '{saved_theme}';"
     );
 
     let window_result = WebviewWindowBuilder::new(
@@ -269,7 +270,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
     });
 
     #[cfg(target_os = "windows")]
-    win::position_capture_overlay_window(
+    win::prepare_capture_overlay_bounds(
         &window,
         raw.virtual_x,
         raw.virtual_y,
@@ -277,7 +278,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         raw.height,
     );
     #[cfg(not(target_os = "windows"))]
-    mock::position_capture_overlay_window(
+    mock::prepare_capture_overlay_bounds(
         &window,
         raw.virtual_x,
         raw.virtual_y,
@@ -285,15 +286,60 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         raw.height,
     );
 
+    // Safety net: if the frontend hasn't signaled reveal within 3 seconds, reveal anyway so the
+    // overlay can never remain invisibly stuck.
+    let app_for_fallback = app.clone();
+    let expected_frame_id = meta.id.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let still_same_frame = app_for_fallback
+            .state::<CaptureSessionState>()
+            .current_meta()
+            .is_some_and(|m| m.id == expected_frame_id);
+        if still_same_frame
+            && let Some(win) = app_for_fallback.get_webview_window(SCREENSHOT_WINDOW_LABEL)
+            && !win.is_visible().unwrap_or(true)
+        {
+            reveal_capture_overlay(&app_for_fallback);
+        }
+    });
+
     info!(
         width = raw.width,
         height = raw.height,
         virtual_x = raw.virtual_x,
         virtual_y = raw.virtual_y,
-        "opened lazy Kestrel Capture overlay"
+        "prepared hidden lazy Kestrel Capture overlay; waiting for painted canvas reveal"
     );
 
     Ok(meta)
+}
+
+/// Reveals the hidden `screenshot` overlay once React has decoded and painted the frozen frame
+/// onto the HTML5 `<canvas>`, eliminating the black WebView2 startup flash completely.
+pub fn reveal_capture_overlay(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(SCREENSHOT_WINDOW_LABEL) else {
+        return;
+    };
+    let Some(meta) = app.state::<CaptureSessionState>().current_meta() else {
+        return;
+    };
+    #[cfg(target_os = "windows")]
+    win::reveal_capture_overlay_window(
+        &window,
+        meta.virtual_x,
+        meta.virtual_y,
+        meta.width,
+        meta.height,
+    );
+    #[cfg(not(target_os = "windows"))]
+    mock::reveal_capture_overlay_window(
+        &window,
+        meta.virtual_x,
+        meta.virtual_y,
+        meta.width,
+        meta.height,
+    );
 }
 
 /// Spawns `start_screen_capture` off the main UI thread so global hotkeys and tray callbacks

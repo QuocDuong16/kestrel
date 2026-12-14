@@ -74,7 +74,18 @@ pub fn write_image_to_clipboard(
     Ok(())
 }
 
-pub fn position_capture_overlay_window(
+pub fn prepare_capture_overlay_bounds(
+    window: &WebviewWindow,
+    virtual_x: i32,
+    virtual_y: i32,
+    width: u32,
+    height: u32,
+) {
+    let _ = window.set_size(Size::Physical(PhysicalSize::new(width, height)));
+    let _ = window.set_position(PhysicalPosition::new(virtual_x, virtual_y));
+}
+
+pub fn reveal_capture_overlay_window(
     window: &WebviewWindow,
     virtual_x: i32,
     virtual_y: i32,

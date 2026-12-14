@@ -11,6 +11,7 @@ import {
   copyCaptureToClipboard,
   getActiveCaptureFrame,
   getCaptureFrameBytes,
+  revealCaptureOverlay,
   saveCapturePng,
   saveCapturePngAs,
   sendCaptureToShelf,
@@ -164,6 +165,7 @@ export function ScreenshotOverlay() {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
+  const revealedRef = useRef(false);
 
   useEffect(() => {
     const onResize = () => {
@@ -173,16 +175,13 @@ export function ScreenshotOverlay() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Load frozen capture frame metadata and decode the raw BMP directly via Tauri binary IPC
-  // (zero CORS/CSP network dependency), falling back to the authenticated loopback frameUrl.
+  // Load frozen capture frame immediately using injected `__KESTREL_CAPTURE_META__` (zero IPC
+  // wait) + zero-copy loopback `<img>` streaming, falling back to binary IPC `getCaptureFrameBytes`.
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
 
-    const loadImageFromUrl = (
-      src: string,
-      onFail?: () => void,
-    ) => {
+    const loadImageFromUrl = (src: string, onFail?: () => void) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => {
@@ -202,36 +201,36 @@ export function ScreenshotOverlay() {
       img.src = src;
     };
 
+    const loadViaBinaryIpc = async () => {
+      const rawBytes = await getCaptureFrameBytes().catch(() => null);
+      if (!active) return;
+      if (rawBytes && rawBytes.byteLength > 54) {
+        const blob = new Blob([rawBytes], { type: "image/bmp" });
+        objectUrl = URL.createObjectURL(blob);
+        loadImageFromUrl(objectUrl);
+      } else {
+        setImageReady(true);
+      }
+    };
+
     void (async () => {
       try {
-        const meta = await getActiveCaptureFrame();
+        const meta =
+          window.__KESTREL_CAPTURE_META__ ?? (await getActiveCaptureFrame());
         if (!active || !meta) {
           if (active) setImageReady(true);
           return;
         }
         setFrameMeta(meta);
 
-        const rawBytes = await getCaptureFrameBytes().catch(() => null);
-        if (!active) return;
-
-        if (rawBytes && rawBytes.byteLength > 54) {
-          const blob = new Blob([rawBytes], { type: "image/bmp" });
-          objectUrl = URL.createObjectURL(blob);
-          loadImageFromUrl(objectUrl, () => {
-            if (meta.frameUrl) {
-              loadImageFromUrl(meta.frameUrl);
-            } else {
-              setImageReady(true);
-            }
+        if (meta.frameUrl) {
+          loadImageFromUrl(meta.frameUrl, () => {
+            void loadViaBinaryIpc();
           });
           return;
         }
 
-        if (meta.frameUrl) {
-          loadImageFromUrl(meta.frameUrl);
-        } else {
-          setImageReady(true);
-        }
+        await loadViaBinaryIpc();
       } catch {
         if (active) setImageReady(true);
       }
@@ -364,6 +363,17 @@ export function ScreenshotOverlay() {
     }
 
     ctx.restore();
+
+    // Once the decoded desktop frame has been painted onto the canvas, reveal the hidden
+    // overlay window on the next compositor frame so there is ZERO black-screen flash.
+    if (imageReady && !revealedRef.current) {
+      revealedRef.current = true;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          void revealCaptureOverlay();
+        });
+      });
+    }
   }, [
     activeTool,
     annotations,

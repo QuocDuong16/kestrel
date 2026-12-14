@@ -3,7 +3,11 @@ import { useEffect } from "react";
 import { Dashboard } from "./components/Dashboard";
 import { Island } from "./components/Island";
 import { ScreenshotOverlay } from "./components/capture/ScreenshotOverlay";
-import type { DashboardTab, KestrelTheme } from "./lib/tauri";
+import type {
+  CaptureFrameMeta,
+  DashboardTab,
+  KestrelTheme,
+} from "./lib/tauri";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 
 declare global {
@@ -11,6 +15,7 @@ declare global {
     __KESTREL_WINDOW__?: "island" | "dashboard" | "screenshot";
     __KESTREL_INITIAL_TAB__?: DashboardTab;
     __KESTREL_THEME__?: KestrelTheme;
+    __KESTREL_CAPTURE_META__?: CaptureFrameMeta | null;
   }
 }
 

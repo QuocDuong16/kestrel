@@ -228,6 +228,7 @@ pub fn run() {
             commands::start_screen_capture,
             commands::get_active_capture_frame,
             commands::get_capture_frame_bytes,
+            commands::reveal_capture_overlay,
             commands::cancel_screen_capture,
             commands::copy_capture_to_clipboard,
             commands::save_capture_png,
