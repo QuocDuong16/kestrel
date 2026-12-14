@@ -1,10 +1,10 @@
 import {
-  ClipboardText,
   DownloadSimple,
   Package,
   Paperclip,
   PushPin,
   PushPinSlash,
+  Timer,
 } from "@phosphor-icons/react";
 
 import type { DashboardTab, SystemGlance, SystemStatus } from "../../lib/tauri";
@@ -21,7 +21,8 @@ interface IslandIdleCardProps {
   boosting: boolean;
   onBoost: () => void;
   onOpenShelf: () => void;
-  onOpenClipboard: () => void;
+  onOpenFocus: () => void;
+  focusActiveLabel?: string | null;
   onTogglePin: () => void;
   onOpenDashboard: (tab: DashboardTab) => void;
 }
@@ -36,7 +37,8 @@ export function IslandIdleCard({
   boosting,
   onBoost,
   onOpenShelf,
-  onOpenClipboard,
+  onOpenFocus,
+  focusActiveLabel,
   onTogglePin,
   onOpenDashboard,
 }: IslandIdleCardProps) {
@@ -95,13 +97,18 @@ export function IslandIdleCard({
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              onOpenClipboard();
+              onOpenFocus();
             }}
-            aria-label="Open Clipboard History"
-            title="Clipboard History (Alt+V)"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#F5B69E]/50 hover:bg-[#F5B69E]/15 hover:text-[#F5B69E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0]"
+            aria-label="Open Focus Timer"
+            title="Focus / Pomodoro Timer"
+            className={`flex h-7 cursor-pointer items-center justify-center gap-1 rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8DB9F0] ${
+              focusActiveLabel
+                ? "border-[#8DB9F0]/50 bg-[#8DB9F0]/15 px-2 text-[11px] font-semibold tabular-nums text-[#8DB9F0]"
+                : "w-7 border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/15 hover:text-[#8DB9F0]"
+            }`}
           >
-            <ClipboardText className="h-3.5 w-3.5" />
+            <Timer className="h-3.5 w-3.5 shrink-0" weight={focusActiveLabel ? "duotone" : "regular"} />
+            {focusActiveLabel && <span>{focusActiveLabel}</span>}
           </button>
           <button
             type="button"

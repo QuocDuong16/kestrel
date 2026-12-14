@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { useClock } from "../hooks/useClock";
+import { useFocusTimer, type FocusPhase } from "../hooks/useFocusTimer";
 import { formatBytes } from "../lib/format";
 import {
   EMPTY_DOWNLOADS_SNAPSHOT,
@@ -16,14 +17,12 @@ import {
   addShelfImage,
   addShelfPaths,
   addShelfText,
-  clearClipboardHistory,
   clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
   controlMediaPlayPause,
   controlMediaPrevious,
   convertShelfItems,
-  copyClipboardEntry,
   copyShelfItems,
   dismissInterceptDownload,
   getDownloadsSnapshot,
@@ -32,12 +31,9 @@ import {
   getSystemGlance,
   getSystemStatus,
   installFfmpeg,
-  listClipboardHistory,
   listShelfItems,
-  onClipboardUpdated,
   onDownloadsProgress,
   onIslandInterceptQueue,
-  onIslandOpenClipboard,
   onIslandToggleExpand,
   onIslandUnifiedDrop,
   onMediaStatus,
@@ -51,17 +47,13 @@ import {
   openMediaDownloadOptions,
   openShelfItemFolder,
   pauseDownload,
-  removeClipboardEntry,
   removeShelfItem,
   resumeDownload,
   runPcBoost,
-  sendClipboardEntryToShelf,
   setIslandMode,
   setIslandToastActive,
   stageDownloadIntercept,
   startShelfDrag,
-  toggleClipboardPin,
-  type ClipboardEntry,
   type ConvertAction,
   type ConvertProgressEvent,
   type DashboardTab,
@@ -75,7 +67,6 @@ import {
   type SystemGlance,
   type SystemStatus,
 } from "../lib/tauri";
-import { IslandClipboardView } from "./IslandClipboardView";
 import { IslandShelfView } from "./IslandShelfView";
 import {
   IslandCompactPills,
@@ -83,6 +74,7 @@ import {
 } from "./island/IslandCompactPills";
 import { IslandCompletedCard } from "./island/IslandCompletedCard";
 import { IslandDownloadCard } from "./island/IslandDownloadCard";
+import { IslandFocusCard } from "./island/IslandFocusCard";
 import { IslandIdleCard } from "./island/IslandIdleCard";
 import { IslandInterceptCard } from "./island/IslandInterceptCard";
 import { IslandMediaCard } from "./island/IslandMediaCard";
@@ -143,7 +135,7 @@ export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [islandTab, setIslandTab] = useState<"main" | "shelf" | "clipboard">(
+  const [islandTab, setIslandTab] = useState<"main" | "shelf" | "focus">(
     "main",
   );
   const [dragActive, setDragActive] = useState(false);
@@ -152,9 +144,6 @@ export function Island() {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
-  const [clipboardEntries, setClipboardEntries] = useState<ClipboardEntry[]>(
-    [],
-  );
   const [convertProgress, setConvertProgress] =
     useState<ConvertProgressEvent | null>(null);
   const [ffmpegMissing, setFfmpegMissing] = useState(false);
@@ -179,11 +168,42 @@ export function Island() {
   const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
   const mediaOptimisticLockUntilRef = useRef<number>(0);
 
+  const handleFocusComplete = useCallback((finishedPhase: FocusPhase) => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIslandTab("focus");
+    void setIslandMode("expanded");
+    setExpanded(true);
+    setPinned(true);
+    void setIslandToastActive(true);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({
+      kind: "success",
+      title:
+        finishedPhase === "focus"
+          ? "Focus complete — take a 5m break"
+          : "Break complete — ready to focus",
+    });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      void setIslandToastActive(false);
+      toastTimerRef.current = null;
+    }, COMPLETED_TOAST_DURATION_MS);
+  }, []);
+
+  const focusTimer = useFocusTimer(handleFocusComplete);
+
   const primaryItem = downloads.primaryItem;
   const activeIntercept = pendingIntercepts[0] ?? null;
   const hasLiveDownload =
     downloads.activeCount > 0 ||
     (primaryItem !== null && primaryItem.status === "paused");
+  const hasActiveFocus =
+    focusTimer.status === "running" || focusTimer.status === "paused";
   const hasMedia = media.active;
   const hasShelfItems = shelfItems.length > 0;
   const hasCompactBanner =
@@ -191,6 +211,7 @@ export function Island() {
     fileDragActive ||
     hasLiveDownload ||
     toast !== null ||
+    hasActiveFocus ||
     hasMedia ||
     hasShelfItems;
 
@@ -198,12 +219,12 @@ export function Island() {
     expanded || activeIntercept !== null || fileDragActive || dragActive;
   const showingShelfView =
     !activeIntercept && !dragActive && (islandTab === "shelf" || fileDragActive);
-  const showingClipboardView =
+  const showingFocusView =
     !activeIntercept &&
     !dragActive &&
     !fileDragActive &&
-    islandTab === "clipboard";
-  const showingTallDrawer = showingShelfView || showingClipboardView;
+    islandTab === "focus";
+  const showingTallDrawer = showingShelfView;
 
   const visualMode: IslandMode = isEffectiveExpanded
     ? showingTallDrawer
@@ -261,20 +282,30 @@ export function Island() {
       toastTimerRef.current = null;
     }
     if (!expanded) {
+      const openFocusDirectly =
+        hasActiveFocus &&
+        !hasLiveDownload &&
+        !activeIntercept &&
+        !(toast?.kind === "success" && toast.itemId);
       const openShelfDirectly =
         hasShelfItems &&
         !hasLiveDownload &&
+        !hasActiveFocus &&
         !hasMedia &&
         !activeIntercept &&
         !(toast?.kind === "success" && toast.itemId);
-      const nextTab = openShelfDirectly ? "shelf" : islandTab;
-      if (openShelfDirectly) {
+      const nextTab = openFocusDirectly
+        ? "focus"
+        : openShelfDirectly
+          ? "shelf"
+          : islandTab;
+      if (openFocusDirectly) {
+        setIslandTab("focus");
+      } else if (openShelfDirectly) {
         setIslandTab("shelf");
       }
       void setIslandMode(
-        (nextTab === "shelf" || nextTab === "clipboard") && !activeIntercept
-          ? "shelf"
-          : "expanded",
+        nextTab === "shelf" && !activeIntercept ? "shelf" : "expanded",
       );
       setExpanded(true);
     }
@@ -282,6 +313,7 @@ export function Island() {
     activeIntercept,
     clearCloseTimer,
     expanded,
+    hasActiveFocus,
     hasLiveDownload,
     hasMedia,
     hasShelfItems,
@@ -330,70 +362,13 @@ export function Island() {
     setExpanded(true);
   }, [clearCloseTimer]);
 
-  const handleOpenClipboardTab = useCallback(() => {
+  const handleOpenFocusTab = useCallback(() => {
     clearCloseTimer();
-    setIslandTab("clipboard");
-    void setIslandMode("shelf");
+    setIslandTab("focus");
+    void setIslandMode("expanded");
     setExpanded(true);
-    void listClipboardHistory().then((entries) => {
-      setClipboardEntries(entries);
-    });
+    setPinned(true);
   }, [clearCloseTimer]);
-
-  const handleSelectClipboardEntry = useCallback(
-    async (entry: ClipboardEntry) => {
-      clearCloseTimer();
-      try {
-        await copyClipboardEntry(entry.id);
-        setPinned(false);
-        setExpanded(false);
-        setIslandTab("main");
-        showToast({
-          kind: "queued",
-          title: "Copied — press Ctrl+V",
-        });
-      } catch (err) {
-        showToast({
-          kind: "error",
-          title: err instanceof Error ? err.message : "Could not copy clip",
-        });
-      }
-    },
-    [clearCloseTimer, showToast],
-  );
-
-  const handleTogglePinClipboardEntry = useCallback(async (id: string) => {
-    const next = await toggleClipboardPin(id);
-    setClipboardEntries(next);
-  }, []);
-
-  const handleRemoveClipboardEntry = useCallback(async (id: string) => {
-    const next = await removeClipboardEntry(id);
-    setClipboardEntries(next);
-  }, []);
-
-  const handleClearClipboardHistory = useCallback(async () => {
-    const next = await clearClipboardHistory();
-    setClipboardEntries(next);
-  }, []);
-
-  const handleSendClipboardToShelf = useCallback(
-    async (id: string) => {
-      try {
-        const items = await sendClipboardEntryToShelf(id);
-        setShelfItems(items);
-        setIslandTab("shelf");
-        void setIslandMode("shelf");
-      } catch (err) {
-        showToast({
-          kind: "error",
-          title:
-            err instanceof Error ? err.message : "Could not move clip to Shelf",
-        });
-      }
-    },
-    [showToast],
-  );
 
   const handleSwitchToMainTab = useCallback(() => {
     clearCloseTimer();
@@ -799,9 +774,6 @@ export function Island() {
     void listShelfItems().then((items) => {
       if (active) setShelfItems(items);
     });
-    void listClipboardHistory().then((entries) => {
-      if (active) setClipboardEntries(entries);
-    });
     void getPendingIntercepts().then((queue) => {
       if (active && queue.length > 0) {
         setPendingIntercepts(queue);
@@ -815,8 +787,6 @@ export function Island() {
     let unlistenDownloads: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
     let unlistenHotkey: (() => void) | null = null;
-    let unlistenClipboardHotkey: (() => void) | null = null;
-    let unlistenClipboardUpdated: (() => void) | null = null;
     let unlistenIntercept: (() => void) | null = null;
     let unlistenConvert: (() => void) | null = null;
     let unlistenDragDrop: (() => void) | null = null;
@@ -863,26 +833,6 @@ export function Island() {
       });
     }).then((fn) => {
       unlistenHotkey = fn;
-    });
-
-    void onIslandOpenClipboard(() => {
-      if (!active) return;
-      clearCloseTimer();
-      setIslandTab("clipboard");
-      void setIslandMode("shelf");
-      setExpanded(true);
-      setPinned(true);
-      void listClipboardHistory().then((entries) => {
-        if (active) setClipboardEntries(entries);
-      });
-    }).then((fn) => {
-      unlistenClipboardHotkey = fn;
-    });
-
-    void onClipboardUpdated((entries) => {
-      if (active) setClipboardEntries(entries);
-    }).then((fn) => {
-      unlistenClipboardUpdated = fn;
     });
 
     void onShelfConvertProgress((event) => {
@@ -1016,8 +966,6 @@ export function Island() {
       if (unlistenDownloads) unlistenDownloads();
       if (unlistenMedia) unlistenMedia();
       if (unlistenHotkey) unlistenHotkey();
-      if (unlistenClipboardHotkey) unlistenClipboardHotkey();
-      if (unlistenClipboardUpdated) unlistenClipboardUpdated();
       if (unlistenIntercept) unlistenIntercept();
       if (unlistenConvert) unlistenConvert();
       if (unlistenDragDrop) unlistenDragDrop();
@@ -1307,6 +1255,7 @@ export function Island() {
               media={media}
               hasShelfItems={hasShelfItems}
               shelfItems={shelfItems}
+              focusTimer={focusTimer}
               onToastOpenFile={(id) => {
                 void handleOpenCompletedFile(id);
               }}
@@ -1363,33 +1312,17 @@ export function Island() {
                     </div>
                   </div>
                 </div>
-              ) : showingClipboardView ? (
-                <IslandClipboardView
-                  entries={clipboardEntries}
+              ) : showingFocusView ? (
+                <IslandFocusCard
+                  timer={focusTimer}
                   pinned={pinned}
-                  hasOtherActivity={hasLiveDownload || hasMedia}
                   glance={glance}
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
                   }}
-                  onSwitchToMain={handleSwitchToMainTab}
-                  onTogglePinIsland={handleTogglePin}
-                  onSelectEntry={(entry) => {
-                    void handleSelectClipboardEntry(entry);
-                  }}
-                  onTogglePinEntry={(id) => {
-                    void handleTogglePinClipboardEntry(id);
-                  }}
-                  onSendToShelf={(id) => {
-                    void handleSendClipboardToShelf(id);
-                  }}
-                  onRemoveEntry={(id) => {
-                    void handleRemoveClipboardEntry(id);
-                  }}
-                  onClearUnpinned={() => {
-                    void handleClearClipboardHistory();
-                  }}
+                  onBack={handleSwitchToMainTab}
+                  onTogglePin={handleTogglePin}
                 />
               ) : showingShelfView ? (
                 <IslandShelfView
@@ -1503,7 +1436,10 @@ export function Island() {
                     void handlePcBoost();
                   }}
                   onOpenShelf={handleOpenShelfTab}
-                  onOpenClipboard={handleOpenClipboardTab}
+                  onOpenFocus={handleOpenFocusTab}
+                  focusActiveLabel={
+                    hasActiveFocus ? focusTimer.formattedTime : null
+                  }
                   onTogglePin={handleTogglePin}
                   onOpenDashboard={(tab) => {
                     void handleOpenDashboard(tab);

@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-14
+
+### Added
+- **Dynamic Island Focus / Pomodoro Timer Mini**:
+  - Added a drift-free wall-clock Focus & Break timer (`src/hooks/useFocusTimer.ts` & `src/components/island/IslandFocusCard.tsx`) right inside Dynamic Island with 4 quick presets (**`15m`**, **`25m`**, **`45m`**, **`5m Break`**), Start / Pause / Resume / Reset / Switch Phase controls, daily completed-session counter, and a gentle Web Audio dual-chime completion alert.
+  - Displays a live `ProgressRing` + countdown pill (`Focus 24:18` / `Break 04:42`) on the compact Dynamic Island while running or paused, and automatically opens the Focus card on hover for instant control.
+
+### Removed
+- **Retired Redundant Clipboard History Module**:
+  - Removed the background clipboard polling watcher (`src-tauri/src/clipboard/`), `Alt+V` global shortcut, `IslandClipboardView`, and the `miniz_oxide` crate to reduce idle RAM/disk footprint and keep Dynamic Island uncluttered (Windows `Win+V` handles everyday clipboard history natively, while **File Shelf** continues supporting `Ctrl+V` paste for screenshots and text snippets).
+
 ## [0.4.1] - 2026-12-14
 
 ### Improved

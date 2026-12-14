@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
 import {
   ArrowSquareOut,
+  Coffee,
+  Timer,
   WarningCircle,
   CheckCircle,
   VinylRecord,
@@ -9,6 +11,7 @@ import {
   Paperclip,
 } from "@phosphor-icons/react";
 
+import type { FocusTimerState } from "../../hooks/useFocusTimer";
 import { formatSpeed } from "../../lib/format";
 import type {
   DownloadItem,
@@ -42,6 +45,7 @@ interface IslandCompactPillsProps {
   media: MediaSessionInfo;
   hasShelfItems: boolean;
   shelfItems: ShelfItem[];
+  focusTimer: FocusTimerState;
   onToastOpenFile?: (itemId: string) => void;
   onToastOpenFolder?: (itemId: string) => void;
 }
@@ -58,6 +62,7 @@ export function IslandCompactPills({
   media,
   hasShelfItems,
   shelfItems,
+  focusTimer,
   onToastOpenFile,
   onToastOpenFolder,
 }: IslandCompactPillsProps) {
@@ -205,6 +210,51 @@ export function IslandCompactPills({
             </button>
           </div>
         )}
+      </motion.div>
+    );
+  }
+
+  const hasActiveFocus =
+    focusTimer.status === "running" || focusTimer.status === "paused";
+
+  if (hasActiveFocus) {
+    const isBreak = focusTimer.phase === "break";
+    const isPaused = focusTimer.status === "paused";
+    return (
+      <motion.div
+        key="pill-focus"
+        data-testid="island-focus-pill"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.94 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-3"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ProgressRing
+            progress={focusTimer.progress}
+            size={20}
+            strokeWidth={2.4}
+            paused={isPaused || isBreak}
+          />
+          {isBreak ? (
+            <Coffee className="h-3.5 w-3.5 shrink-0 text-[#F5B69E]" weight="duotone" />
+          ) : (
+            <Timer className="h-3.5 w-3.5 shrink-0 text-[#8DB9F0]" weight="duotone" />
+          )}
+          <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+            {isPaused ? "Paused" : isBreak ? "Break" : "Focus"}
+          </span>
+        </div>
+
+        <span
+          data-testid="island-focus-pill-time"
+          className={`shrink-0 font-mono text-[12px] font-semibold tabular-nums ${
+            isPaused || isBreak ? "text-[#F5B69E]" : "text-[#8DB9F0]"
+          }`}
+        >
+          {focusTimer.formattedTime}
+        </span>
       </motion.div>
     );
   }

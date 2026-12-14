@@ -1,5 +1,4 @@
 mod cleaner;
-mod clipboard;
 mod commands;
 mod dashboard;
 mod download;
@@ -18,11 +17,10 @@ mod updater;
 
 use tauri::{Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
-use crate::clipboard::ClipboardStore;
 use crate::download::DownloadManager;
 use crate::health::HealthCheckState;
 use crate::settings::SettingsStore;
@@ -80,8 +78,6 @@ pub fn run() {
     };
 
     let manager_for_setup = download_manager.clone();
-    let clipboard_store = ClipboardStore::load_default();
-    let clipboard_for_setup = clipboard_store.clone();
     let shortcut_combo = initial_settings.global_shortcut.clone();
     let initial_auto_hide = initial_settings.auto_hide_when_idle;
 
@@ -100,13 +96,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
+                .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        if shortcut.key == Code::KeyV {
-                            island::trigger_clipboard_shortcut(app);
-                        } else {
-                            island::trigger_global_shortcut_toggle(app);
-                        }
+                        island::trigger_global_shortcut_toggle(app);
                     }
                 })
                 .build(),
@@ -114,7 +106,6 @@ pub fn run() {
         .manage(AppState::default())
         .manage(HealthCheckState::default())
         .manage(ShelfStore::default())
-        .manage(clipboard_store)
         .manage(UpdaterState::default())
         .manage(settings_store)
         .manage(download_manager)
@@ -193,12 +184,6 @@ pub fn run() {
             commands::copy_shelf_items,
             commands::convert_shelf_items,
             commands::open_shelf_item_folder,
-            commands::list_clipboard_history,
-            commands::copy_clipboard_entry,
-            commands::toggle_clipboard_pin,
-            commands::remove_clipboard_entry,
-            commands::clear_clipboard_history,
-            commands::send_clipboard_entry_to_shelf,
             commands::run_pc_boost,
             commands::get_system_drive_info,
             commands::scan_deep_cleanup,
@@ -234,7 +219,6 @@ pub fn run() {
             island::spawn_fullscreen_watcher(handle.clone());
             island::spawn_cursor_interaction_watcher(handle.clone());
             media::spawn_media_watcher(handle.clone());
-            clipboard::spawn_clipboard_watcher(handle.clone(), clipboard_for_setup.clone());
             cleaner::smart_boost::spawn_smart_boost_watcher(handle.clone());
 
             if let Err(err) = handle.global_shortcut().register(shortcut_combo.as_str()) {
@@ -245,15 +229,6 @@ pub fn run() {
                 );
             } else {
                 info!(shortcut = %shortcut_combo, "registered global shortcut for Dynamic Island");
-            }
-
-            if let Err(err) = handle.global_shortcut().register("Alt+V") {
-                warn!(
-                    error = %err,
-                    "could not register Alt+V clipboard shortcut; continuing without clipboard hotkey"
-                );
-            } else {
-                info!("registered Alt+V global shortcut for Clipboard History");
             }
 
             download::server::spawn_bridge_server(manager_for_setup.clone());

@@ -434,63 +434,46 @@ describe("Island", () => {
     );
   });
 
-  it("opens Clipboard History on Alt+V, pins favorites, and copies + collapses on click", async () => {
+  it("opens Focus / Pomodoro Timer, switches presets, starts/pauses, and displays countdown on the compact pill", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
-    const clipEntry: tauriBridge.ClipboardEntry = {
-      id: "clip-1",
-      kind: "text",
-      preview: "0123456789 - Vietcombank",
-      text: "0123456789 - Vietcombank",
-      imagePath: null,
-      thumbnailDataUrl: null,
-      imageWidth: null,
-      imageHeight: null,
-      pinned: false,
-      createdAtMs: 5000,
-      contentHash: "abc123",
-    };
-
-    const openClipRef: { current: (() => void) | null } = { current: null };
-    vi.spyOn(tauriBridge, "onIslandOpenClipboard").mockImplementation(
-      async (cb) => {
-        openClipRef.current = cb;
-        return () => {};
-      },
-    );
-    vi.spyOn(tauriBridge, "listClipboardHistory").mockResolvedValue([clipEntry]);
-    const pinSpy = vi
-      .spyOn(tauriBridge, "toggleClipboardPin")
-      .mockResolvedValue([{ ...clipEntry, pinned: true }]);
-    const copySpy = vi
-      .spyOn(tauriBridge, "copyClipboardEntry")
-      .mockResolvedValue();
 
     render(<Island />);
 
-    await waitFor(() => {
-      expect(openClipRef.current).not.toBeNull();
-    });
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.click(island);
 
-    openClipRef.current?.();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Focus Timer" }),
+    );
 
-    const clipView = await screen.findByTestId("island-clipboard-view");
-    expect(clipView).toHaveTextContent("0123456789 - Vietcombank");
+    const focusCard = await screen.findByTestId("island-focus-card");
+    expect(focusCard).toBeInTheDocument();
+    expect(screen.getByTestId("island-focus-countdown")).toHaveTextContent(
+      "25:00",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Pin clip" }));
-    await waitFor(() => {
-      expect(pinSpy).toHaveBeenCalledWith("clip-1");
-    });
+    // Switch preset to 15m
+    fireEvent.click(screen.getByRole("button", { name: "15m" }));
+    expect(screen.getByTestId("island-focus-countdown")).toHaveTextContent(
+      "15:00",
+    );
 
-    fireEvent.click(screen.getByTestId("clipboard-entry-row"));
-    await waitFor(() => {
-      expect(copySpy).toHaveBeenCalledWith("clip-1");
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId("dynamic-island")).toHaveAttribute(
-        "data-expanded",
-        "false",
-      );
-    });
+    // Start focus session
+    fireEvent.click(screen.getByTestId("island-focus-primary-btn"));
+    expect(screen.getByTestId("island-focus-primary-btn")).toHaveTextContent(
+      "Pause",
+    );
+
+    // Unpin & collapse to verify the compact pill displays the live Focus countdown
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unpin and collapse Island" }),
+    );
+    expect(await screen.findByTestId("island-focus-pill")).toHaveTextContent(
+      "Focus",
+    );
+    expect(screen.getByTestId("island-focus-pill-time")).toHaveTextContent(
+      /1[45]:/,
+    );
   });
 
   it("triggers one-tap PC Boost from SystemGlanceStrip and displays freed RAM/temp toast", async () => {

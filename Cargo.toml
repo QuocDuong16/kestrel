@@ -3,7 +3,7 @@ resolver = "3"
 members = ["src-tauri"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Kestrel contributors"]
@@ -21,7 +21,6 @@ unimplemented = "warn"
 [workspace.dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 dirs = "=7.0.0"
-miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
