@@ -121,6 +121,7 @@ pub fn run() {
             commands::set_island_toast_active,
             commands::toggle_island_visibility,
             commands::get_island_position,
+            commands::start_island_drag,
             commands::begin_island_drag,
             commands::finish_island_drag,
             commands::set_island_position,

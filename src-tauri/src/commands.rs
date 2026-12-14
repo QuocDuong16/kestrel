@@ -141,6 +141,11 @@ pub fn get_island_position(state: State<'_, AppState>) -> IslandPosition {
 }
 
 #[tauri::command]
+pub fn start_island_drag(app: AppHandle) -> Result<(), String> {
+    island::start_island_drag(&app)
+}
+
+#[tauri::command]
 pub fn begin_island_drag(app: AppHandle) -> Result<(), String> {
     island::begin_island_drag(&app)
 }

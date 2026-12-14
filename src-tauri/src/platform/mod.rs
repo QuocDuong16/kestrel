@@ -6,15 +6,71 @@ mod win;
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
     bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
-    is_foreground_fullscreen, open_external_url, open_file_default, open_in_file_manager,
-    platform_name,
+    hide_snap_ghost_overlay, is_foreground_fullscreen, is_left_mouse_button_down,
+    open_external_url, open_file_default, open_in_file_manager, platform_name,
+    show_snap_ghost_overlay,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
     bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
-    is_foreground_fullscreen, open_external_url, open_file_default, open_in_file_manager,
-    platform_name,
+    hide_snap_ghost_overlay, is_foreground_fullscreen, is_left_mouse_button_down,
+    open_external_url, open_file_default, open_in_file_manager, platform_name,
+    show_snap_ghost_overlay,
 };
+
+/// Renders an anti-aliased, premultiplied 32-bit BGRA rounded-capsule image for the magnetic
+/// snap-target Ghost Preview overlay (`#8DB9F0` translucent fill with crisp glowing border).
+#[cfg(any(target_os = "windows", test))]
+pub fn render_snap_ghost_bgra(width: u32, height: u32, radius: f32) -> Vec<u8> {
+    let w = width.max(2) as usize;
+    let h = height.max(2) as usize;
+    let mut buf = vec![0u8; w * h * 4];
+
+    let half_w = (w as f32) * 0.5;
+    let half_h = (h as f32) * 0.5;
+    let r = radius.clamp(2.0, half_w.min(half_h) - 1.0);
+    let inner_w = (half_w - r - 1.0).max(0.0);
+    let inner_h = (half_h - r - 1.0).max(0.0);
+
+    // Kestrel Sky Blue (#8DB9F0)
+    const SKY_R: f32 = 141.0;
+    const SKY_G: f32 = 185.0;
+    const SKY_B: f32 = 240.0;
+
+    for y in 0..h {
+        let py = (y as f32 + 0.5 - half_h).abs();
+        for x in 0..w {
+            let px = (x as f32 + 0.5 - half_w).abs();
+            let qx = (px - inner_w).max(0.0);
+            let qy = (py - inner_h).max(0.0);
+            let sdf = (qx * qx + qy * qy).sqrt() - r;
+
+            // Smooth 1px outer anti-aliasing.
+            let coverage = (0.5 - sdf).clamp(0.0, 1.0);
+            if coverage <= 0.001 {
+                continue;
+            }
+
+            // Crisp 2.2px glowing border + soft translucent glass interior.
+            let border_t = ((sdf + 2.4) / 1.1).clamp(0.0, 1.0);
+            let alpha = (0.24 + border_t * 0.68) * coverage;
+
+            // Brighten border slightly toward Lavender-white (#E9E8F8).
+            let r_ch = SKY_R + border_t * 36.0;
+            let g_ch = SKY_G + border_t * 32.0;
+            let b_ch = SKY_B + border_t * 14.0;
+
+            let idx = (y * w + x) * 4;
+            // Premultiplied BGRA for Win32 UpdateLayeredWindow (AC_SRC_ALPHA).
+            buf[idx] = (b_ch * alpha).round().clamp(0.0, 255.0) as u8;
+            buf[idx + 1] = (g_ch * alpha).round().clamp(0.0, 255.0) as u8;
+            buf[idx + 2] = (r_ch * alpha).round().clamp(0.0, 255.0) as u8;
+            buf[idx + 3] = (255.0 * alpha).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    buf
+}
 
 /// Axis-aligned rectangle in physical screen coordinates.
 #[cfg(any(target_os = "windows", test))]
@@ -204,5 +260,19 @@ mod tests {
             r"C:\Users\niand\Downloads"
         );
         assert_eq!(normalize_windows_explorer_path("C:\\"), r"C:\");
+    }
+
+    #[test]
+    fn renders_premultiplied_bgra_snap_ghost_capsule_with_transparent_corners() {
+        let pixels = super::render_snap_ghost_bgra(42, 128, 21.0);
+        assert_eq!(pixels.len(), 42 * 128 * 4);
+        // Corner (0, 0) outside rounded capsule must be fully transparent.
+        assert_eq!(pixels[3], 0);
+        // Center pixel (21, 64) inside capsule must be translucent sky blue.
+        let center_idx = (64 * 42 + 21) * 4;
+        assert!(pixels[center_idx + 3] > 40 && pixels[center_idx + 3] < 120);
+        // Border pixel near left edge (2, 64) should be brighter than interior.
+        let edge_idx = (64 * 42 + 2) * 4;
+        assert!(pixels[edge_idx + 3] > pixels[center_idx + 3]);
     }
 }

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WebviewWindow};
 use tracing::{debug, warn};
 
@@ -12,6 +13,14 @@ pub const ISLAND_LABEL: &str = "island";
 pub const ISLAND_TOGGLE_EXPAND_EVENT: &str = "island:toggle-expand";
 pub const ISLAND_INTERCEPT_QUEUE_EVENT: &str = "island:intercept-queue";
 pub const ISLAND_POSITION_CHANGED_EVENT: &str = "island:position-changed";
+pub const ISLAND_DRAG_PREVIEW_EVENT: &str = "island:drag-preview";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandDragPreview {
+    pub dragging: bool,
+    pub candidate_dock: Option<IslandDock>,
+}
 
 /// Compact transparent window footprint around the ~160x34px horizontal idle pill.
 pub const COLLAPSED_WINDOW_WIDTH: f64 = 192.0;
@@ -42,9 +51,12 @@ pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
 pub const EDGE_MARGIN_LOGICAL: f64 = 4.0;
 pub const MONITOR_CLAMP_PADDING_LOGICAL: f64 = 6.0;
 
-/// Magnetic snap thresholds (logical pixels) when releasing a dragged Island.
-pub const EDGE_SNAP_THRESHOLD_LOGICAL: f64 = 56.0;
-pub const TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL: f64 = 132.0;
+/// Magnetic snap thresholds (logical pixels) when releasing or dragging the Island near an edge.
+pub const EDGE_SNAP_THRESHOLD_LOGICAL: f64 = 76.0;
+pub const TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL: f64 = 148.0;
+
+/// 120Hz interval for the Rust-driven cursor-tracking drag loop with live Ghost Snap Preview.
+pub const DRAG_POLL_INTERVAL: Duration = Duration::from_millis(8);
 
 /// Vertical permille threshold above which a Floating Island expands upward instead of downward.
 pub const FLOATING_BOTTOM_ANCHOR_PERMILLE: u16 = 680;
@@ -276,38 +288,85 @@ pub fn snap_position_from_window_rect(
     .sanitized()
 }
 
-/// Returns `true` when the global cursor position `(cursor_x, cursor_y)` lies inside the
-/// opaque pill area (not the surrounding transparent border) for the active dock & mode.
-#[allow(clippy::too_many_arguments)]
-pub fn is_cursor_in_pill_rect_at(
-    cursor_x: i32,
-    cursor_y: i32,
+/// Computes the physical `(x, y, width, height, radius)` rect of the collapsed capsule ghost
+/// preview for magnetic edge snapping (`Top`, `Left`, `Right`). Returns `None` for `Floating`.
+pub fn compute_snap_ghost_rect(
     monitor_x: i32,
     monitor_y: i32,
     monitor_width: u32,
     monitor_height: u32,
+    candidate: IslandPosition,
+    scale_factor: f64,
+) -> Option<(i32, i32, u32, u32, f32)> {
+    let safe_scale = sanitize_scale(scale_factor);
+    let pos = candidate.sanitized();
+    let (pill_w_log, pill_h_log, radius_log) = match pos.dock {
+        IslandDock::Top => (160.0, 34.0, 17.0),
+        IslandDock::Left | IslandDock::Right => (42.0, 128.0, 21.0),
+        IslandDock::Floating => return None,
+    };
+
+    let (win_x, win_y) = compute_island_window_position(
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height,
+        IslandMode::Idle,
+        pos,
+        safe_scale,
+    );
+    let (win_w_log, win_h_log) = window_dimensions_for_mode_and_dock(IslandMode::Idle, pos.dock);
+    let win_w = (win_w_log * safe_scale).round() as i32;
+    let win_h = (win_h_log * safe_scale).round() as i32;
+    let pill_w = (pill_w_log * safe_scale).round().max(8.0) as i32;
+    let pill_h = (pill_h_log * safe_scale).round().max(8.0) as i32;
+    let inset = (6.0 * safe_scale).round() as i32;
+
+    let (gx, gy) = match pos.dock {
+        IslandDock::Top => (
+            win_x.saturating_add((win_w.saturating_sub(pill_w)) / 2),
+            win_y.saturating_add(inset),
+        ),
+        IslandDock::Left => (
+            win_x.saturating_add(inset),
+            win_y.saturating_add((win_h.saturating_sub(pill_h)) / 2),
+        ),
+        IslandDock::Right => (
+            win_x.saturating_add(win_w.saturating_sub(pill_w).saturating_sub(inset)),
+            win_y.saturating_add((win_h.saturating_sub(pill_h)) / 2),
+        ),
+        IslandDock::Floating => return None,
+    };
+
+    Some((
+        gx,
+        gy,
+        pill_w as u32,
+        pill_h as u32,
+        (radius_log * safe_scale) as f32,
+    ))
+}
+
+/// Checks whether `(cursor_x, cursor_y)` falls inside the opaque pill hit-box within an actual
+/// window rectangle `(win_x, win_y, win_w, win_h)`. Using the real window rect guarantees the
+/// Island can never become click-through/unresponsive if its physical rect ever differs from ideal.
+#[allow(clippy::too_many_arguments)]
+pub fn is_cursor_in_window_pill_rect(
+    cursor_x: i32,
+    cursor_y: i32,
+    win_x: i32,
+    win_y: i32,
+    win_w: i32,
+    win_h: i32,
     mode: IslandMode,
     position: IslandPosition,
     scale_factor: f64,
 ) -> bool {
     let safe_scale = sanitize_scale(scale_factor);
     let pos = position.sanitized();
-    let (win_x, win_y) = compute_island_window_position(
-        monitor_x,
-        monitor_y,
-        monitor_width,
-        monitor_height,
-        mode,
-        pos,
-        safe_scale,
-    );
-    let (win_w_log, win_h_log) = window_dimensions_for_mode_and_dock(mode, pos.dock);
     let (pill_w_log, pill_h_log) = pill_hit_dimensions_for_mode_and_dock(mode, pos.dock);
-
-    let win_w = (win_w_log * safe_scale).round() as i32;
-    let win_h = (win_h_log * safe_scale).round() as i32;
-    let pill_w = (pill_w_log * safe_scale).round() as i32;
-    let pill_h = (pill_h_log * safe_scale).round() as i32;
+    let pill_w = ((pill_w_log * safe_scale).round() as i32).min(win_w.max(1));
+    let pill_h = ((pill_h_log * safe_scale).round() as i32).min(win_h.max(1));
 
     let (left, top) = match pos.dock {
         IslandDock::Top => (
@@ -337,6 +396,40 @@ pub fn is_cursor_in_pill_rect_at(
         && cursor_x <= left.saturating_add(pill_w)
         && cursor_y >= top
         && cursor_y <= top.saturating_add(pill_h)
+}
+
+/// Returns `true` when the global cursor position `(cursor_x, cursor_y)` lies inside the
+/// opaque pill area (not the surrounding transparent border) for the active dock & mode.
+#[allow(clippy::too_many_arguments)]
+pub fn is_cursor_in_pill_rect_at(
+    cursor_x: i32,
+    cursor_y: i32,
+    monitor_x: i32,
+    monitor_y: i32,
+    monitor_width: u32,
+    monitor_height: u32,
+    mode: IslandMode,
+    position: IslandPosition,
+    scale_factor: f64,
+) -> bool {
+    let safe_scale = sanitize_scale(scale_factor);
+    let pos = position.sanitized();
+    let (win_x, win_y) = compute_island_window_position(
+        monitor_x,
+        monitor_y,
+        monitor_width,
+        monitor_height,
+        mode,
+        pos,
+        safe_scale,
+    );
+    let (win_w_log, win_h_log) = window_dimensions_for_mode_and_dock(mode, pos.dock);
+    let win_w = (win_w_log * safe_scale).round() as i32;
+    let win_h = (win_h_log * safe_scale).round() as i32;
+
+    is_cursor_in_window_pill_rect(
+        cursor_x, cursor_y, win_x, win_y, win_w, win_h, mode, pos, safe_scale,
+    )
 }
 
 /// Returns `true` when the cursor touches the Auto-hide peek trigger strip matching the active dock.
@@ -524,21 +617,204 @@ pub fn set_island_expanded(app: &AppHandle, expanded: bool) -> Result<(), String
     )
 }
 
-/// Marks the Island as actively being dragged by the user so background cursor/auto-hide
-/// watchers never interfere until the drop settles.
-pub fn begin_island_drag(app: &AppHandle) -> Result<(), String> {
+fn monitor_at_point(window: &WebviewWindow, cx: i32, cy: i32) -> Option<tauri::Monitor> {
+    if let Ok(monitors) = window.available_monitors() {
+        for mon in monitors {
+            let p = mon.position();
+            let s = mon.size();
+            let right =
+                p.x.saturating_add(i32::try_from(s.width).unwrap_or(i32::MAX));
+            let bottom =
+                p.y.saturating_add(i32::try_from(s.height).unwrap_or(i32::MAX));
+            if cx >= p.x && cx < right && cy >= p.y && cy < bottom {
+                return Some(mon);
+            }
+        }
+    }
+    active_monitor_for_window(window)
+}
+
+/// Starts a smooth 120Hz Rust-driven drag loop that tracks the physical cursor, renders a live
+/// native Ghost Snap Preview capsule whenever the Island approaches Top Center, Left Edge, or
+/// Right Edge, and cleanly snaps & unlocks click-through the exact millisecond the mouse button
+/// is released.
+pub fn start_island_drag(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
+    if state.is_island_dragging() {
+        return Ok(());
+    }
+
+    let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
+        return Err("island window is not available".to_string());
+    };
+
     state.set_island_dragging(true);
     let _ = set_island_ignore_cursor(app, false);
+
+    let Some((start_cx, start_cy)) = platform::cursor_position() else {
+        // Non-Windows host fallback: keep non-blocking and release immediately.
+        state.set_island_dragging(false);
+        return Ok(());
+    };
+
+    let Ok(start_pos) = window.outer_position() else {
+        state.set_island_dragging(false);
+        return Err("failed to read initial island position".to_string());
+    };
+    let Ok(win_size) = window.outer_size() else {
+        state.set_island_dragging(false);
+        return Err("failed to read initial island size".to_string());
+    };
+
+    let grab_dx = start_cx.saturating_sub(start_pos.x);
+    let grab_dy = start_cy.saturating_sub(start_pos.y);
+    let initial_dock = state.island_position().dock;
+
+    let _ = app.emit(
+        ISLAND_DRAG_PREVIEW_EVENT,
+        IslandDragPreview {
+            dragging: true,
+            candidate_dock: Some(initial_dock),
+        },
+    );
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut ticker = tokio::time::interval(DRAG_POLL_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        let mut last_candidate_dock: Option<IslandDock> = Some(initial_dock);
+        let mut last_ghost_rect: Option<(i32, i32, u32, u32)> = None;
+        let mut last_win_pos = (start_pos.x, start_pos.y);
+        let mut latest_snapped = app_handle.state::<AppState>().island_position();
+
+        loop {
+            ticker.tick().await;
+
+            if !platform::is_left_mouse_button_down() {
+                break;
+            }
+
+            let Some(win) = app_handle.get_webview_window(ISLAND_LABEL) else {
+                break;
+            };
+            let Some((cx, cy)) = platform::cursor_position() else {
+                break;
+            };
+
+            let raw_x = cx.saturating_sub(grab_dx);
+            let raw_y = cy.saturating_sub(grab_dy);
+
+            let (next_x, next_y, candidate_opt) = if let Some(mon) = monitor_at_point(&win, cx, cy)
+            {
+                let mp = mon.position();
+                let ms = mon.size();
+                let scale = mon.scale_factor();
+                let win_w_i32 = i32::try_from(win_size.width).unwrap_or(428);
+                let win_h_i32 = i32::try_from(win_size.height).unwrap_or(238);
+                let mon_w_i32 = i32::try_from(ms.width).unwrap_or(1920);
+                let mon_h_i32 = i32::try_from(ms.height).unwrap_or(1080);
+
+                // Keep the window gently clamped so you can reach edges cleanly without losing it.
+                let min_x = mp.x.saturating_sub(24);
+                let max_x =
+                    mp.x.saturating_add(mon_w_i32.saturating_sub(win_w_i32))
+                        .saturating_add(24)
+                        .max(min_x);
+                let min_y = mp.y;
+                let max_y =
+                    mp.y.saturating_add(mon_h_i32.saturating_sub(win_h_i32))
+                        .max(min_y);
+
+                let clamped_x = raw_x.clamp(min_x, max_x);
+                let clamped_y = raw_y.clamp(min_y, max_y);
+
+                let candidate = snap_position_from_window_rect(
+                    clamped_x,
+                    clamped_y,
+                    win_size.width,
+                    win_size.height,
+                    mp.x,
+                    mp.y,
+                    ms.width,
+                    ms.height,
+                    scale,
+                );
+                latest_snapped = candidate;
+
+                let ghost =
+                    compute_snap_ghost_rect(mp.x, mp.y, ms.width, ms.height, candidate, scale);
+                (clamped_x, clamped_y, Some((candidate.dock, ghost)))
+            } else {
+                (raw_x, raw_y, None)
+            };
+
+            if (next_x, next_y) != last_win_pos {
+                last_win_pos = (next_x, next_y);
+                let _ = win.set_position(PhysicalPosition::new(next_x, next_y));
+            }
+
+            if let Some((cand_dock, ghost_opt)) = candidate_opt {
+                if Some(cand_dock) != last_candidate_dock {
+                    last_candidate_dock = Some(cand_dock);
+                    let _ = app_handle.emit(
+                        ISLAND_DRAG_PREVIEW_EVENT,
+                        IslandDragPreview {
+                            dragging: true,
+                            candidate_dock: Some(cand_dock),
+                        },
+                    );
+                }
+
+                match ghost_opt {
+                    Some((gx, gy, gw, gh, radius)) => {
+                        let key = (gx, gy, gw, gh);
+                        if last_ghost_rect != Some(key) {
+                            last_ghost_rect = Some(key);
+                            let _ = app_handle.run_on_main_thread(move || {
+                                platform::show_snap_ghost_overlay(gx, gy, gw, gh, radius);
+                            });
+                        }
+                    }
+                    None => {
+                        if last_ghost_rect.take().is_some() {
+                            let _ =
+                                app_handle.run_on_main_thread(platform::hide_snap_ghost_overlay);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Drag released: tear down Ghost Preview, snap into place, and unlock interaction.
+        let _ = app_handle.run_on_main_thread(platform::hide_snap_ghost_overlay);
+        let _ = app_handle.emit(
+            ISLAND_DRAG_PREVIEW_EVENT,
+            IslandDragPreview {
+                dragging: false,
+                candidate_dock: None,
+            },
+        );
+
+        let _ = set_island_position(&app_handle, latest_snapped);
+        app_handle.state::<AppState>().set_island_dragging(false);
+        let _ = set_island_ignore_cursor(&app_handle, false);
+    });
+
     Ok(())
 }
 
-/// Completes a user drag by snapping the Island's physical window rect to the nearest magnetic edge
-/// (Top Center, Left Side Notch, Right Side Notch, or Floating), saving to settings, and emitting
-/// the updated anchor to all windows.
+/// Marks the Island as actively being dragged by the user (preserved for compatibility).
+pub fn begin_island_drag(app: &AppHandle) -> Result<(), String> {
+    start_island_drag(app)
+}
+
+/// Completes a user drag by snapping the Island's physical window rect to the nearest magnetic edge.
 pub fn finish_island_drag(app: &AppHandle) -> Result<IslandPosition, String> {
     let state = app.state::<AppState>();
+    let _ = app.run_on_main_thread(platform::hide_snap_ghost_overlay);
     state.set_island_dragging(false);
+    let _ = set_island_ignore_cursor(app, false);
 
     let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
         return Err("island window is not available".to_string());
@@ -800,8 +1076,19 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                     let pos = mon.position();
                     let size = mon.size();
                     let scale = mon.scale_factor();
-                    (
-                        is_cursor_in_pill_rect_at(
+                    let in_actual_pill = match (window.outer_position(), window.outer_size()) {
+                        (Ok(win_pos), Ok(win_size)) => is_cursor_in_window_pill_rect(
+                            cx,
+                            cy,
+                            win_pos.x,
+                            win_pos.y,
+                            i32::try_from(win_size.width).unwrap_or(0),
+                            i32::try_from(win_size.height).unwrap_or(0),
+                            mode,
+                            position,
+                            scale,
+                        ),
+                        _ => is_cursor_in_pill_rect_at(
                             cx,
                             cy,
                             pos.x,
@@ -812,6 +1099,9 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                             position,
                             scale,
                         ),
+                    };
+                    (
+                        in_actual_pill,
                         is_cursor_at_peek_edge(
                             cx,
                             cy,
@@ -860,8 +1150,8 @@ mod tests {
     use super::{
         COLLAPSED_WINDOW_WIDTH, EDGE_MARGIN_LOGICAL, EXPANDED_WINDOW_WIDTH,
         SIDE_COLLAPSED_WINDOW_WIDTH, TOP_MARGIN_LOGICAL, compute_island_window_position,
-        compute_top_center_position, is_cursor_at_peek_edge, is_cursor_in_pill_rect_at,
-        snap_position_from_window_rect,
+        compute_snap_ghost_rect, compute_top_center_position, is_cursor_at_peek_edge,
+        is_cursor_in_pill_rect_at, snap_position_from_window_rect,
     };
     use crate::settings::{IslandDock, IslandPosition};
     use crate::state::IslandMode;
@@ -991,5 +1281,12 @@ mod tests {
         // Middle floating
         let floating = snap_position_from_window_rect(420, 360, 428, 238, 0, 0, 1920, 1080, 1.0);
         assert_eq!(floating.dock, IslandDock::Floating);
+        assert!(compute_snap_ghost_rect(0, 0, 1920, 1080, floating, 1.0).is_none());
+
+        // Ghost preview rects exist for Left, Right, and Top magnetic snap zones
+        let left_ghost = compute_snap_ghost_rect(0, 0, 1920, 1080, left, 1.0);
+        assert!(matches!(left_ghost, Some((_, _, 42, 128, _))));
+        let top_ghost = compute_snap_ghost_rect(0, 0, 1920, 1080, top, 1.0);
+        assert!(matches!(top_ghost, Some((_, _, 160, 34, _))));
     }
 }

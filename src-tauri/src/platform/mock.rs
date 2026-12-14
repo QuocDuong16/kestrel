@@ -34,6 +34,17 @@ pub fn cursor_position() -> Option<(i32, i32)> {
     None
 }
 
+/// Non-Windows stub for left mouse button state.
+pub fn is_left_mouse_button_down() -> bool {
+    false
+}
+
+/// Non-Windows stub for the native magnetic snap-target Ghost Preview overlay.
+pub fn show_snap_ghost_overlay(_x: i32, _y: i32, _width: u32, _height: u32, _radius: f32) {}
+
+/// Non-Windows stub for hiding the native Ghost Preview overlay.
+pub fn hide_snap_ghost_overlay() {}
+
 /// Opens the containing directory using `xdg-open` on Linux.
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     let target = if path.is_dir() {

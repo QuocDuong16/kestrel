@@ -716,22 +716,34 @@ describe("Island", () => {
     });
   });
 
-  it("renders vertical Side Notch when docked to edge, exposes drag handle, and recenters to Top", async () => {
+  it("renders vertical Side Notch when docked to edge, exposes drag handle with live snap preview, and recenters to Top", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
     vi.spyOn(tauriBridge, "getIslandPosition").mockResolvedValue({
       dock: "right",
       xPermille: 1000,
       yPermille: 450,
     });
-    const beginDragSpy = vi
-      .spyOn(tauriBridge, "beginIslandDrag")
+    const dragPreviewRef: {
+      current?: (preview: tauriBridge.IslandDragPreview) => void;
+    } = {};
+    vi.spyOn(tauriBridge, "onIslandDragPreview").mockImplementation(
+      async (cb) => {
+        dragPreviewRef.current = cb;
+        return () => {};
+      },
+    );
+    const posListenerRef: {
+      current?: (pos: tauriBridge.IslandPosition) => void;
+    } = {};
+    vi.spyOn(tauriBridge, "onIslandPositionChanged").mockImplementation(
+      async (cb) => {
+        posListenerRef.current = cb;
+        return () => {};
+      },
+    );
+    const startDragSpy = vi
+      .spyOn(tauriBridge, "startIslandDrag")
       .mockResolvedValue();
-    const nativeDragSpy = vi
-      .spyOn(tauriBridge, "startIslandNativeDrag")
-      .mockResolvedValue();
-    const finishDragSpy = vi
-      .spyOn(tauriBridge, "finishIslandDrag")
-      .mockResolvedValue({ dock: "left", xPermille: 0, yPermille: 480 });
     const resetSpy = vi
       .spyOn(tauriBridge, "resetIslandPosition")
       .mockResolvedValue({ dock: "top", xPermille: 500, yPermille: 360 });
@@ -750,9 +762,19 @@ describe("Island", () => {
     fireEvent.mouseDown(dragHandle, { button: 0 });
 
     await waitFor(() => {
-      expect(beginDragSpy).toHaveBeenCalledTimes(1);
-      expect(nativeDragSpy).toHaveBeenCalledTimes(1);
-      expect(finishDragSpy).toHaveBeenCalledTimes(1);
+      expect(startDragSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Simulate live drag approaching the Left Edge magnetic snap zone.
+    dragPreviewRef.current?.({ dragging: true, candidateDock: "left" });
+    expect(await screen.findByTestId("island-dock-badge")).toHaveTextContent(
+      "← Snap Left Notch",
+    );
+
+    // Simulate mouse release -> Rust snaps to Left Edge and ends drag.
+    dragPreviewRef.current?.({ dragging: false, candidateDock: null });
+    posListenerRef.current?.({ dock: "left", xPermille: 0, yPermille: 480 });
+    await waitFor(() => {
       expect(island).toHaveAttribute("data-dock", "left");
     });
 

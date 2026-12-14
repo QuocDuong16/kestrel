@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.4] - 2026-12-14
+
+### Added
+- **Live Magnetic Ghost Snap Preview Overlay**:
+  - Added a zero-WebView2-RAM native Win32 layered Ghost Snap Preview (`src-tauri/src/platform/win.rs` & `render_snap_ghost_bgra`) that renders an anti-aliased Sky Blue (`#8DB9F0`) rounded capsule right along the Left Edge, Right Edge, or Top Center whenever you drag Dynamic Island into a magnetic snap zone (tracking vertical position smoothly along left/right edges).
+  - Added live directional snap badges (`← Snap Left Notch`, `Snap Right Notch →`, `↑ Snap Top Center`, `Drop to Float`) and glowing side-edge accents directly on the dragged Island card via `island:drag-preview`.
+
+### Fixed
+- **Fixed Dynamic Island Freezing / Locking Click-Through After Dragging on Windows**:
+  - Replaced Tauri's asynchronous `startDragging()` call (which resolved before Windows finished `WM_NCLBUTTONDOWN`, causing `finish_island_drag` to run prematurely and leaving the 80ms click-through watcher checking stale `TopCenter` coordinates) with a dedicated 120Hz Rust cursor-tracking drag loop (`start_island_drag`, `GetCursorPos` + `GetAsyncKeyState(VK_LBUTTON)`) that cleanly snaps, clamps within monitor bounds, persists `settings.json`, and unlocks interaction the exact millisecond the mouse button is released.
+  - Hardened the 80ms click-through watcher (`is_cursor_in_window_pill_rect`) to check against the Island window's actual live `outer_position()` and `outer_size()` so the Island can never become click-through/unresponsive.
+  - Fixed a TypeScript strict-check mismatch in `IslandSideNotch.tsx` for active Focus Timer detection.
+
 ## [0.4.3] - 2026-12-14
 
 ### Added

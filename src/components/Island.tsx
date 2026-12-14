@@ -24,7 +24,6 @@ import {
   addShelfImage,
   addShelfPaths,
   addShelfText,
-  beginIslandDrag,
   clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
@@ -33,7 +32,6 @@ import {
   convertShelfItems,
   copyShelfItems,
   dismissInterceptDownload,
-  finishIslandDrag,
   getAppSettings,
   getDownloadsSnapshot,
   getIslandPosition,
@@ -45,6 +43,7 @@ import {
   listShelfItems,
   onAppThemeChanged,
   onDownloadsProgress,
+  onIslandDragPreview,
   onIslandInterceptQueue,
   onIslandPositionChanged,
   onIslandToggleExpand,
@@ -67,7 +66,7 @@ import {
   setIslandMode,
   setIslandToastActive,
   stageDownloadIntercept,
-  startIslandNativeDrag,
+  startIslandDrag,
   startShelfDrag,
   type ConvertAction,
   type ConvertProgressEvent,
@@ -75,6 +74,7 @@ import {
   type DownloadQualityPreset,
   type DownloadStatus,
   type DownloadsSnapshot,
+  type IslandDock,
   type IslandMode,
   type IslandPosition,
   type MediaSessionInfo,
@@ -194,6 +194,8 @@ export function Island() {
     DEFAULT_ISLAND_POSITION,
   );
   const [draggingWindow, setDraggingWindow] = useState(false);
+  const [dragCandidateDock, setDragCandidateDock] =
+    useState<IslandDock | null>(null);
 
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -232,6 +234,7 @@ export function Island() {
 
     let unlistenTheme: (() => void) | null = null;
     let unlistenPos: (() => void) | null = null;
+    let unlistenDragPreview: (() => void) | null = null;
 
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
@@ -245,10 +248,18 @@ export function Island() {
       unlistenPos = fn;
     });
 
+    void onIslandDragPreview((preview) => {
+      setDraggingWindow(preview.dragging);
+      setDragCandidateDock(preview.dragging ? preview.candidateDock : null);
+    }).then((fn) => {
+      unlistenDragPreview = fn;
+    });
+
     return () => {
       active = false;
       unlistenTheme?.();
       unlistenPos?.();
+      unlistenDragPreview?.();
     };
   }, []);
 
@@ -1250,24 +1261,27 @@ export function Island() {
       event.preventDefault();
       clearCloseTimer();
       setDraggingWindow(true);
+      setDragCandidateDock(islandPosition.dock);
       try {
-        await beginIslandDrag();
-        await startIslandNativeDrag();
+        await startIslandDrag();
       } catch {
-        // Ignore drag cancellations or preview-mode no-ops.
-      } finally {
-        try {
-          const snapped = await finishIslandDrag();
-          setIslandPositionState(snapped);
-        } catch {
-          // Keep current state if host window unavailable.
-        } finally {
-          setDraggingWindow(false);
-        }
+        setDraggingWindow(false);
+        setDragCandidateDock(null);
       }
     },
-    [clearCloseTimer],
+    [clearCloseTimer, islandPosition.dock],
   );
+
+  // Safety net for non-Windows / browser preview where Rust mouse-button polling isn't active.
+  useEffect(() => {
+    if (!draggingWindow) return;
+    const handleMouseUp = () => {
+      setDraggingWindow(false);
+      setDragCandidateDock(null);
+    };
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => window.removeEventListener("mouseup", handleMouseUp);
+  }, [draggingWindow]);
 
   const handleResetIslandPosition = useCallback(async () => {
     clearCloseTimer();
@@ -1331,8 +1345,15 @@ export function Island() {
           ? "items-end justify-center pb-1.5"
           : "items-start justify-center pt-1.5";
 
-  const dockBadgeLabel =
-    islandPosition.dock === "left"
+  const dockBadgeLabel = draggingWindow
+    ? dragCandidateDock === "left"
+      ? "← Snap Left Notch"
+      : dragCandidateDock === "right"
+        ? "Snap Right Notch →"
+        : dragCandidateDock === "top"
+          ? "↑ Snap Top Center"
+          : "Drop to Float"
+    : islandPosition.dock === "left"
       ? "Left Notch"
       : islandPosition.dock === "right"
         ? "Right Notch"
@@ -1412,6 +1433,18 @@ export function Island() {
                 : "linear-gradient(90deg, transparent, var(--island-specular), transparent)",
           }}
         />
+        {draggingWindow && dragCandidateDock === "left" && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-4 left-0 w-1 rounded-r-full bg-island-sky"
+          />
+        )}
+        {draggingWindow && dragCandidateDock === "right" && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-4 right-0 w-1 rounded-l-full bg-island-sky"
+          />
+        )}
 
         <AnimatePresence mode="popLayout" initial={false}>
           {!isEffectiveExpanded ? (
@@ -1467,7 +1500,14 @@ export function Island() {
               <div className="mb-1.5 flex h-4.5 shrink-0 items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center">
                   {dockBadgeLabel && (
-                    <span className="truncate rounded-full bg-island-chip px-1.5 py-0.5 text-[11px] font-medium leading-none text-island-ink-muted">
+                    <span
+                      data-testid="island-dock-badge"
+                      className={`truncate rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none ${
+                        draggingWindow
+                          ? "bg-island-sky-soft text-island-sky"
+                          : "bg-island-chip text-island-ink-muted"
+                      }`}
+                    >
                       {dockBadgeLabel}
                     </span>
                   )}

@@ -232,7 +232,9 @@ export function IslandSideNotch({
     );
   }
 
-  if (focusTimer.isActive) {
+  const hasActiveFocus =
+    focusTimer.status === "running" || focusTimer.status === "paused";
+  if (hasActiveFocus) {
     const [mins, secs] = focusTimer.formattedTime.split(":");
     const isBreak = focusTimer.phase === "break";
     const isCompleted = focusTimer.status === "completed";

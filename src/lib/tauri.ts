@@ -24,6 +24,11 @@ export interface ThemeChangedPayload {
   theme: KestrelTheme;
   islandTheme: IslandThemeMode;
 }
+
+export interface IslandDragPreview {
+  dragging: boolean;
+  candidateDock: IslandDock | null;
+}
 export type DownloadEngine = "aria2" | "ytdlp";
 export type DownloadStatus =
   | "queued"
@@ -547,6 +552,13 @@ export async function getIslandPosition(): Promise<IslandPosition> {
   return invoke<IslandPosition>("get_island_position");
 }
 
+export async function startIslandDrag(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("start_island_drag");
+}
+
 export async function beginIslandDrag(): Promise<void> {
   if (!isTauriRuntime()) {
     return;
@@ -566,6 +578,17 @@ export async function finishIslandDrag(): Promise<IslandPosition> {
     return { ...DEFAULT_ISLAND_POSITION };
   }
   return invoke<IslandPosition>("finish_island_drag");
+}
+
+export async function onIslandDragPreview(
+  handler: (preview: IslandDragPreview) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<IslandDragPreview>("island:drag-preview", (event) => {
+    handler(event.payload);
+  });
 }
 
 export async function setIslandPosition(

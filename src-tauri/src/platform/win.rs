@@ -1,27 +1,45 @@
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetMonitorInfoW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SelectObject,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetDesktopWindow,
-    GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsIconic,
-    IsWindowVisible, IsZoomed, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    BringWindowToTop, CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+    GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW,
+    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, RegisterClassW, SW_HIDE,
+    SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{HSTRING, w};
 
 use super::{
     ScreenRect, is_ignored_shell_class, is_normal_maximized_framed_window,
-    is_rect_covering_monitor, normalize_windows_explorer_path,
+    is_rect_covering_monitor, normalize_windows_explorer_path, render_snap_ghost_bgra,
 };
+
+static SNAP_GHOST_HWND: AtomicIsize = AtomicIsize::new(0);
+
+unsafe extern "system" fn snap_ghost_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Standard default window procedure for a passive click-through layered window.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
 
 pub const fn platform_name() -> &'static str {
     "windows"
@@ -196,6 +214,143 @@ pub fn cursor_position() -> Option<(i32, i32)> {
         } else {
             None
         }
+    }
+}
+
+/// Returns `true` while the physical primary (left) mouse button is held down on Windows.
+pub fn is_left_mouse_button_down() -> bool {
+    // SAFETY: `GetAsyncKeyState` is a stateless Win32 input query.
+    unsafe { (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0 }
+}
+
+/// Ensures the zero-RAM native click-through Ghost Snap Preview layered window exists and paints
+/// an anti-aliased Sky Blue rounded capsule at `(x, y, width, height)` in physical coordinates.
+/// Must be invoked on the UI/main thread.
+pub fn show_snap_ghost_overlay(x: i32, y: i32, width: u32, height: u32, radius: f32) {
+    let w_px = width.max(4) as i32;
+    let h_px = height.max(4) as i32;
+    let pixels = render_snap_ghost_bgra(width.max(4), height.max(4), radius);
+
+    // SAFETY: All Win32 GDI/Window handles created here are checked and released cleanly.
+    unsafe {
+        let mut raw_hwnd = SNAP_GHOST_HWND.load(Ordering::Relaxed);
+        if raw_hwnd == 0 {
+            let class_name = w!("KestrelSnapGhostOverlay");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(snap_ghost_wnd_proc),
+                lpszClassName: class_name,
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+
+            let ex_style = WS_EX_LAYERED
+                | WS_EX_TRANSPARENT
+                | WS_EX_TOPMOST
+                | WS_EX_NOACTIVATE
+                | WS_EX_TOOLWINDOW;
+            if let Ok(created) = CreateWindowExW(
+                ex_style,
+                class_name,
+                w!("Kestrel Snap Preview"),
+                WS_POPUP,
+                x,
+                y,
+                w_px,
+                h_px,
+                None,
+                None,
+                None,
+                None,
+            ) {
+                raw_hwnd = created.0 as isize;
+                SNAP_GHOST_HWND.store(raw_hwnd, Ordering::Relaxed);
+            } else {
+                return;
+            }
+        }
+
+        let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+
+        let mem_dc = CreateCompatibleDC(None);
+        if mem_dc.0.is_null() {
+            return;
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),
+                biWidth: w_px,
+                biHeight: -h_px, // Top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut bits_ptr: *mut core::ffi::c_void = core::ptr::null_mut();
+        let Ok(bitmap) =
+            CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0)
+        else {
+            let _ = DeleteDC(mem_dc);
+            return;
+        };
+
+        if !bits_ptr.is_null() {
+            core::ptr::copy_nonoverlapping(pixels.as_ptr(), bits_ptr.cast::<u8>(), pixels.len());
+        }
+
+        let prev_obj = SelectObject(mem_dc, bitmap.into());
+        let dst_pt = POINT { x, y };
+        let src_pt = POINT { x: 0, y: 0 };
+        let size = SIZE { cx: w_px, cy: h_px };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+
+        let _ = UpdateLayeredWindow(
+            hwnd,
+            None,
+            Some(&dst_pt),
+            Some(&size),
+            Some(mem_dc),
+            Some(&src_pt),
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        );
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+
+        let _ = SelectObject(mem_dc, prev_obj);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem_dc);
+    }
+}
+
+/// Hides the native Ghost Snap Preview overlay immediately when a drag ends or leaves an edge zone.
+/// Must be invoked on the UI/main thread.
+pub fn hide_snap_ghost_overlay() {
+    let raw_hwnd = SNAP_GHOST_HWND.load(Ordering::Relaxed);
+    if raw_hwnd == 0 {
+        return;
+    }
+    let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+    // SAFETY: `hwnd` was created on the main thread and remains valid for the app lifetime.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
 
