@@ -48,7 +48,15 @@ pub fn encode_bgra_to_bmp(
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
 
-    out.extend_from_slice(&top_down_bgra[..expected]);
+    // Copy BGRA pixels and force alpha = 255 on every pixel.
+    // Win32 `BitBlt` from the screen DC frequently leaves the 4th byte as `0x00`, which Chromium
+    // treats as fully transparent if any layered pixel has non-zero alpha.
+    for px in top_down_bgra[..expected].as_chunks::<4>().0 {
+        out.push(px[0]);
+        out.push(px[1]);
+        out.push(px[2]);
+        out.push(255);
+    }
     Ok(out)
 }
 
@@ -107,8 +115,9 @@ mod tests {
 
     #[test]
     fn encodes_valid_top_down_32bit_bmp() {
+        // Alpha = 0 mimics Win32 GDI BitBlt output and must be normalized to opaque 255.
         let bgra = vec![
-            10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
+            10, 20, 30, 0, 40, 50, 60, 0, 70, 80, 90, 0, 100, 110, 120, 255,
         ];
         let bmp = encode_bgra_to_bmp(2, 2, &bgra).unwrap_or_else(|_| unreachable!());
         assert_eq!(&bmp[0..2], b"BM");

@@ -1028,6 +1028,15 @@ pub fn get_active_capture_frame(app: AppHandle) -> Option<CaptureFrameMeta> {
 }
 
 #[tauri::command]
+pub fn get_capture_frame_bytes(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    let bytes = app
+        .state::<crate::capture::CaptureSessionState>()
+        .current_bmp_bytes()
+        .ok_or_else(|| "no active screenshot frame in memory".to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 pub fn cancel_screen_capture(app: AppHandle) {
     capture::cancel_screen_capture(&app);
 }

@@ -65,6 +65,7 @@ import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
 import { ReleaseNotesBlock } from "./ReleaseNotesBlock";
 import { SettingsView } from "./SettingsView";
+import { ShortcutsModal } from "./ShortcutsCheatsheet";
 import { TitleBar } from "./TitleBar";
 import { UninstallerView } from "./UninstallerView";
 
@@ -95,6 +96,30 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [regeneratingToken, setRegeneratingToken] = useState(false);
   const [downloadPrefill, setDownloadPrefill] =
     useState<DownloadPrefill | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  // Dashboard keyboard shortcuts: `?` opens Shortcuts modal, `Ctrl+,` jumps to Settings.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const inEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
+      if ((event.ctrlKey || event.metaKey) && event.key === ",") {
+        event.preventDefault();
+        setShortcutsOpen(false);
+        setActiveTab("settings");
+        return;
+      }
+      if (!inEditable && event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -563,6 +588,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
         checkingUpdate={checkingUpdate}
         installingUpdate={installingUpdate}
         onCheckForUpdates={() => void handleCheckForUpdates()}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -734,6 +760,13 @@ export function Dashboard({ initialTab }: DashboardProps) {
           onConfirm={handleConfirmPrefillDownload}
         />
       )}
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        islandShortcut={status?.globalShortcut ?? "Alt+K"}
+        captureShortcut={appSettings?.captureShortcut ?? "Alt+S"}
+      />
     </div>
   );
 }

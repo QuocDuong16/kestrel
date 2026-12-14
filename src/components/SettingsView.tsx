@@ -2,6 +2,7 @@ import {
   CircleNotch,
   CrosshairSimple,
   FolderOpen,
+  Keyboard,
   Moon,
   Sun,
 } from "@phosphor-icons/react";
@@ -16,6 +17,7 @@ import type {
   SystemStatus,
   UpdateCheckResult,
 } from "../lib/tauri";
+import { ShortcutsCheatsheet } from "./ShortcutsCheatsheet";
 
 interface SettingsViewProps {
   theme: KestrelTheme;
@@ -361,6 +363,27 @@ export function SettingsView({
             <span>Change Folder</span>
           </button>
         </div>
+      </div>
+
+      {/* Keyboard Shortcuts Reference */}
+      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
+        <div className="mb-3 flex items-center gap-2.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-soft text-sky-text">
+            <Keyboard className="h-4 w-4" weight="duotone" />
+          </span>
+          <div>
+            <div className="text-[13px] font-medium text-ink">
+              Keyboard Shortcuts Reference
+            </div>
+            <div className="text-xs text-ink-muted">
+              Press <kbd className="rounded border border-border-subtle bg-recessed px-1 font-mono text-[11px] text-ink">?</kbd> anywhere in Dashboard to open this cheatsheet quickly.
+            </div>
+          </div>
+        </div>
+        <ShortcutsCheatsheet
+          islandShortcut={status?.globalShortcut ?? "Alt+K"}
+          captureShortcut={captureShortcut}
+        />
       </div>
 
       {/* Smart Boost (Opt-in Background Optimizer) */}

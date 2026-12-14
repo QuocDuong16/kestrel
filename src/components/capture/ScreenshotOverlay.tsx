@@ -10,6 +10,7 @@ import {
   cancelScreenCapture,
   copyCaptureToClipboard,
   getActiveCaptureFrame,
+  getCaptureFrameBytes,
   saveCapturePng,
   saveCapturePngAs,
   sendCaptureToShelf,
@@ -172,35 +173,75 @@ export function ScreenshotOverlay() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Load frozen capture frame metadata and decode the localhost BMP image.
+  // Load frozen capture frame metadata and decode the raw BMP directly via Tauri binary IPC
+  // (zero CORS/CSP network dependency), falling back to the authenticated loopback frameUrl.
   useEffect(() => {
     let active = true;
-    void getActiveCaptureFrame()
-      .then((meta) => {
-        if (!active || !meta) return;
-        setFrameMeta(meta);
-        if (!meta.frameUrl) {
+    let objectUrl: string | null = null;
+
+    const loadImageFromUrl = (
+      src: string,
+      onFail?: () => void,
+    ) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (!active) return;
+        imageRef.current = img;
+        setImageReady(true);
+      };
+      img.onerror = () => {
+        if (!active) return;
+        if (onFail) {
+          onFail();
+        } else {
+          setErrorBanner("Failed to decode captured desktop frame.");
           setImageReady(true);
+        }
+      };
+      img.src = src;
+    };
+
+    void (async () => {
+      try {
+        const meta = await getActiveCaptureFrame();
+        if (!active || !meta) {
+          if (active) setImageReady(true);
           return;
         }
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-          if (!active) return;
-          imageRef.current = img;
+        setFrameMeta(meta);
+
+        const rawBytes = await getCaptureFrameBytes().catch(() => null);
+        if (!active) return;
+
+        if (rawBytes && rawBytes.byteLength > 54) {
+          const blob = new Blob([rawBytes], { type: "image/bmp" });
+          objectUrl = URL.createObjectURL(blob);
+          loadImageFromUrl(objectUrl, () => {
+            if (meta.frameUrl) {
+              loadImageFromUrl(meta.frameUrl);
+            } else {
+              setImageReady(true);
+            }
+          });
+          return;
+        }
+
+        if (meta.frameUrl) {
+          loadImageFromUrl(meta.frameUrl);
+        } else {
           setImageReady(true);
-        };
-        img.onerror = () => {
-          if (!active) return;
-          setImageReady(true);
-        };
-        img.src = meta.frameUrl;
-      })
-      .catch(() => {
+        }
+      } catch {
         if (active) setImageReady(true);
-      });
+      }
+    })();
+
     return () => {
       active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
   }, []);
 

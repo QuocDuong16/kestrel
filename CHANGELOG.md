@@ -4,6 +4,23 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-14
+
+### Fixed
+- **Fixed Black Screen on Kestrel Capture Overlay (Windows Production Build)**:
+  - Updated `src-tauri/tauri.conf.json` Content Security Policy (`img-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*;`) which previously blocked the `screenshot` WebView from loading the captured desktop frame.
+  - Added direct binary Tauri IPC transfer (`get_capture_frame_bytes` returning `tauri::ipc::Response` → `Blob` object URL) as the primary frame loader in `ScreenshotOverlay.tsx` for zero-CORS, zero-network-dependency rendering.
+  - Forced opaque alpha (`255`) on every pixel in `encode_bgra_to_bmp` (`src-tauri/src/capture/bmp.rs`) to prevent Win32 GDI `BitBlt`'s `0x00` alpha byte from rendering transparent/black under Chromium's BMP decoder.
+
+### Added
+- **Keyboard Shortcuts Reference & Quick Modal**:
+  - Added `ShortcutsCheatsheet` and `ShortcutsModal` (`src/components/ShortcutsCheatsheet.tsx`) listing every hotkey across Global Desktop (`Alt+K`, `Alt+S` / custom capture shortcut), Dynamic Island & File Shelf (`Ctrl+V`, `Esc`), Kestrel Capture (`Ctrl+A`, `Ctrl+C`, `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+Z`/`Ctrl+Y`, single-key tools `V/P/A/R/H/B/T`), and Dashboard (`?`, `Ctrl+,`).
+  - Accessible both inside **Settings → Keyboard Shortcuts Reference** and from anywhere in Dashboard via the new **Keyboard** button in the TitleBar (or pressing `?`).
+
+### Improved
+- **Breathable Dynamic Island Idle Card Layout**:
+  - Redesigned `IslandIdleCard.tsx` with a single-line non-wrapping clock/date header (only `Pin` on the right), a balanced 4-pill **Quick Tools** bar (**Capture**, **Shelf**, **Focus**, **Cleaner**), compact **Downloads** & **Uninstaller** launchers, and unified expanded width (`404px`) matching File Shelf so switching tabs never jumps horizontally.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

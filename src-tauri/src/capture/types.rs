@@ -83,6 +83,13 @@ impl CaptureSessionState {
         })
     }
 
+    pub fn current_bmp_bytes(&self) -> Option<Vec<u8>> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|f| f.bmp_bytes.clone()))
+    }
+
     pub fn take_and_clear(&self) -> Option<ActiveCaptureFrame> {
         self.inner.lock().ok().and_then(|mut guard| guard.take())
     }

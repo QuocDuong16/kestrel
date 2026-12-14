@@ -227,6 +227,7 @@ pub fn run() {
             commands::open_windows_security,
             commands::start_screen_capture,
             commands::get_active_capture_frame,
+            commands::get_capture_frame_bytes,
             commands::cancel_screen_capture,
             commands::copy_capture_to_clipboard,
             commands::save_capture_png,

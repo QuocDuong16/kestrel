@@ -710,6 +710,13 @@ export async function getActiveCaptureFrame(): Promise<CaptureFrameMeta | null> 
   return invoke<CaptureFrameMeta | null>("get_active_capture_frame");
 }
 
+export async function getCaptureFrameBytes(): Promise<ArrayBuffer | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<ArrayBuffer>("get_capture_frame_bytes");
+}
+
 export async function cancelScreenCapture(): Promise<void> {
   if (!isTauriRuntime()) {
     return;

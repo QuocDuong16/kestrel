@@ -1,6 +1,7 @@
 import {
   Copy,
   CircleNotch,
+  Keyboard,
   Minus,
   Moon,
   GearSix,
@@ -37,6 +38,7 @@ interface TitleBarProps {
   checkingUpdate: boolean;
   installingUpdate: boolean;
   onCheckForUpdates: () => void;
+  onOpenShortcuts: () => void;
 }
 
 export function TitleBar({
@@ -51,6 +53,7 @@ export function TitleBar({
   checkingUpdate,
   installingUpdate,
   onCheckForUpdates,
+  onOpenShortcuts,
 }: TitleBarProps) {
   const [maximized, setMaximized] = useState(false);
 
@@ -182,6 +185,17 @@ export function TitleBar({
           ) : (
             <span>Check for Updates</span>
           )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="titlebar-shortcuts-btn"
+          onClick={onOpenShortcuts}
+          aria-label="Keyboard Shortcuts"
+          title="Keyboard Shortcuts (?)"
+          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
+        >
+          <Keyboard className="h-3.5 w-3.5" weight="duotone" />
         </button>
 
         <button
