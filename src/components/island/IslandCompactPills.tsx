@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import {
+  ArrowSquareOut,
   WarningCircle,
   CheckCircle,
   VinylRecord,
@@ -24,6 +25,9 @@ export interface IslandToast {
   kind: "success" | "error" | "queued";
   title: string;
   itemId?: string;
+  filename?: string;
+  fileSizeBytes?: number;
+  saveDir?: string;
 }
 
 interface IslandCompactPillsProps {
@@ -38,6 +42,8 @@ interface IslandCompactPillsProps {
   media: MediaSessionInfo;
   hasShelfItems: boolean;
   shelfItems: ShelfItem[];
+  onToastOpenFile?: (itemId: string) => void;
+  onToastOpenFolder?: (itemId: string) => void;
 }
 
 export function IslandCompactPills({
@@ -52,6 +58,8 @@ export function IslandCompactPills({
   media,
   hasShelfItems,
   shelfItems,
+  onToastOpenFile,
+  onToastOpenFolder,
 }: IslandCompactPillsProps) {
   if (dragActive) {
     return (
@@ -169,8 +177,33 @@ export function IslandCompactPills({
             {toast.title}
           </span>
         </div>
-        {toast.kind === "success" && (
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+        {toast.kind === "success" && toast.itemId && (
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToastOpenFile?.(toast.itemId!);
+              }}
+              aria-label="Open downloaded file"
+              title="Open file"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/30"
+            >
+              <ArrowSquareOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToastOpenFolder?.(toast.itemId!);
+              }}
+              aria-label="Open containing folder"
+              title="Open folder"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/30"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </motion.div>
     );

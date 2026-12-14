@@ -10,6 +10,7 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  SquaresFour,
 } from "@phosphor-icons/react";
 
 import type {
@@ -289,11 +290,23 @@ export function IslandMediaCard({
               onDownloadMedia();
             }}
             aria-label="Download current media"
-            title="Open Download Options for this media"
+            title="Download this playing video/audio"
             className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-[#8DB9F0] px-2.5 text-[11.5px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5]"
           >
             <DownloadSimple className="h-3.5 w-3.5" />
-            <span>Download</span>
+            <span>Save</span>
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenDashboard("downloads");
+            }}
+            aria-label="Open Downloads Dashboard"
+            title="Open Downloads Dashboard"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#8DB9F0] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+          >
+            <SquaresFour className="h-3.5 w-3.5" weight="duotone" />
           </button>
           <button
             type="button"
@@ -302,6 +315,7 @@ export function IslandMediaCard({
               onOpenDashboard("uninstaller");
             }}
             aria-label="Open Uninstaller Dashboard"
+            title="Open Uninstaller Dashboard"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
           >
             <Package className="h-3.5 w-3.5" />

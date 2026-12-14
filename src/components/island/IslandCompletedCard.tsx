@@ -1,0 +1,123 @@
+import {
+  ArrowSquareOut,
+  CheckCircle,
+  FolderOpen,
+  X,
+} from "@phosphor-icons/react";
+
+import { formatBytes } from "../../lib/format";
+import type { SystemGlance } from "../../lib/tauri";
+import { FileTypeBadge } from "../FileTypeBadge";
+import { SystemGlanceStrip } from "../SystemGlanceStrip";
+import type { IslandToast } from "./IslandCompactPills";
+
+interface IslandCompletedCardProps {
+  toast: IslandToast;
+  glance: SystemGlance | null;
+  boosting: boolean;
+  onBoost: () => void;
+  onOpenFile: () => void;
+  onOpenFolder: () => void;
+  onDismiss: () => void;
+}
+
+function compactSaveFolder(saveDir?: string): string | null {
+  if (!saveDir) return null;
+  const parts = saveDir.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 2) return saveDir;
+  return parts.slice(-2).join("/");
+}
+
+export function IslandCompletedCard({
+  toast,
+  glance,
+  boosting,
+  onBoost,
+  onOpenFile,
+  onOpenFolder,
+  onDismiss,
+}: IslandCompletedCardProps) {
+  const filename =
+    toast.filename || toast.title.replace(/^Done:\s*/i, "").trim();
+  const folderLabel = compactSaveFolder(toast.saveDir);
+
+  return (
+    <div
+      data-testid="island-completed-card"
+      className="flex h-full w-full flex-col justify-between"
+    >
+      {/* Top header */}
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <FileTypeBadge filename={filename} engine="aria2" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+              <CheckCircle className="h-3.5 w-3.5 shrink-0" weight="fill" />
+              <span>Download complete</span>
+            </div>
+            <div
+              title={filename}
+              className="mt-0.5 truncate text-[13px] font-semibold text-[#E9E8F8]"
+            >
+              {filename}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-[#A8AACB] tabular-nums">
+              {toast.fileSizeBytes && toast.fileSizeBytes > 0
+                ? formatBytes(toast.fileSizeBytes)
+                : "Saved"}
+              {folderLabel ? ` · ${folderLabel}` : ""}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDismiss();
+          }}
+          aria-label="Dismiss completed download notification"
+          title="Dismiss"
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#2E314A] bg-[#1E2034] text-[#9EA0C2] transition-colors hover:border-[#8DB9F0]/50 hover:text-[#E9E8F8]"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+
+      {/* Primary actions: Open File + Open Folder */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          data-testid="island-completed-open-file"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenFile();
+          }}
+          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-xs font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E9E8F8]"
+        >
+          <ArrowSquareOut className="h-3.5 w-3.5 shrink-0" weight="bold" />
+          <span>Open File</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="island-completed-open-folder"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenFolder();
+          }}
+          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#2E314A] bg-[#1D1F33] px-3 text-xs font-semibold text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/60 hover:bg-[#252842] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#8DB9F0]"
+        >
+          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#8DB9F0]" />
+          <span>Open Folder</span>
+        </button>
+      </div>
+
+      <SystemGlanceStrip
+        glance={glance}
+        boosting={boosting}
+        onBoost={onBoost}
+      />
+    </div>
+  );
+}

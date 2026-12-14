@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-14
+
+### Improved
+- **Dynamic Island Completed-Download Actions (`Open File` & `Open Folder`)**:
+  - Added a dedicated `IslandCompletedCard` view inside the expanded Dynamic Island whenever a download finishes — hovering over the `Done: <filename>` pill now pauses the auto-dismiss timer (6.5s default, 1.8s after mouse leave) and presents file type, size, saved category subfolder, and one-click **Open File** and **Open Folder** buttons instead of collapsing into the generic clock view.
+  - Added compact **Open File** and **Open Folder** icon buttons directly on the `Done:` pill for instant one-click access.
+- **Direct Dashboard Access While Media Is Playing**:
+  - Added an **Open Downloads Dashboard** (`SquaresFour`) button to `IslandMediaCard` alongside the relabeled **Save** button (for downloading the active video/audio stream) and **Uninstaller** button, so you can open the Downloads manager anytime while Spotify/YouTube is playing.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

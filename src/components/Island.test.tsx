@@ -194,8 +194,19 @@ describe("Island", () => {
       expect(visualizers.at(-1)).toHaveAttribute("data-playing", "false");
     });
 
+    const openDashboardSpy = vi
+      .spyOn(tauriBridge, "openDashboard")
+      .mockResolvedValue();
+
     fireEvent.click(
-      screen.getByRole("button", { name: /download current media/i }),
+      screen.getByRole("button", { name: /open downloads dashboard/i }),
+    );
+    expect(openDashboardSpy).toHaveBeenCalledWith("downloads");
+    expect(mediaDownloadSpy).not.toHaveBeenCalled();
+
+    fireEvent.mouseEnter(island);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /download current media/i }),
     );
     expect(mediaDownloadSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -605,5 +616,120 @@ describe("Island", () => {
     expect(await screen.findByTestId("island-shelf-view")).toHaveTextContent(
       "Quick browser note",
     );
+  });
+
+  it("expands a completed download notification into Open File and Open Folder actions on hover", async () => {
+    const progressRef: {
+      current: ((snap: tauriBridge.DownloadsSnapshot) => void) | null;
+    } = { current: null };
+
+    vi.spyOn(tauriBridge, "onDownloadsProgress").mockImplementation(
+      async (handler) => {
+        progressRef.current = handler;
+        return () => {};
+      },
+    );
+    const openFileSpy = vi
+      .spyOn(tauriBridge, "openDownloadedFile")
+      .mockResolvedValue();
+    const openFolderSpy = vi
+      .spyOn(tauriBridge, "openDownloadFolder")
+      .mockResolvedValue();
+
+    render(<Island />);
+
+    await waitFor(() => {
+      expect(progressRef.current).not.toBeNull();
+    });
+
+    const baseItem: tauriBridge.DownloadItem = {
+      id: "gid-done-1",
+      gid: "gid-done-1",
+      engine: "aria2",
+      url: "https://example.com/archive.zip",
+      filename: "archive.zip",
+      saveDir: "C:\\Users\\niand\\Downloads\\Compressed",
+      filePath: "C:\\Users\\niand\\Downloads\\Compressed\\archive.zip",
+      totalBytes: 14_500_000,
+      completedBytes: 7_000_000,
+      speedBytesPerSec: 5_000_000,
+      progress: 48,
+      etaSeconds: 2,
+      connections: 16,
+      status: "active",
+      errorMessage: null,
+      createdAtMs: 1,
+    };
+
+    progressRef.current?.({
+      items: [baseItem],
+      activeCount: 1,
+      totalSpeedBytesPerSec: 5_000_000,
+      overallProgress: 48,
+      primaryItem: baseItem,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    progressRef.current?.({
+      items: [
+        {
+          ...baseItem,
+          status: "complete",
+          completedBytes: 14_500_000,
+          speedBytesPerSec: 0,
+          progress: 100,
+          etaSeconds: null,
+        },
+      ],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    expect(await screen.findByTestId("island-toast")).toHaveTextContent(
+      "Done: archive.zip",
+    );
+
+    // Hovering expands into the Completed Download Card with Open File & Open Folder buttons.
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+    const card = await screen.findByTestId("island-completed-card");
+    expect(card).toHaveTextContent("archive.zip");
+    expect(card).toHaveTextContent("Downloads/Compressed");
+
+    fireEvent.click(screen.getByTestId("island-completed-open-file"));
+    await waitFor(() => {
+      expect(openFileSpy).toHaveBeenCalledWith("gid-done-1");
+    });
+
+    // Trigger another completion and verify Open Folder button works too.
+    progressRef.current?.({
+      items: [{ ...baseItem, id: "gid-done-2", status: "active" }],
+      activeCount: 1,
+      totalSpeedBytesPerSec: 5_000_000,
+      overallProgress: 50,
+      primaryItem: { ...baseItem, id: "gid-done-2", status: "active" },
+      aria2Ready: true,
+      aria2Error: null,
+    });
+    progressRef.current?.({
+      items: [{ ...baseItem, id: "gid-done-2", status: "complete", progress: 100 }],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+    await screen.findByTestId("island-toast");
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+    await screen.findByTestId("island-completed-card");
+    fireEvent.click(screen.getByTestId("island-completed-open-folder"));
+    await waitFor(() => {
+      expect(openFolderSpy).toHaveBeenCalledWith("gid-done-2");
+    });
   });
 });

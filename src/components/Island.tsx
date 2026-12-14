@@ -46,6 +46,7 @@ import {
   onWindowDragDrop,
   openDashboard,
   openDownloadFolder,
+  openDownloadedFile,
   openInterceptInDashboard,
   openMediaDownloadOptions,
   openShelfItemFolder,
@@ -80,6 +81,7 @@ import {
   IslandCompactPills,
   type IslandToast,
 } from "./island/IslandCompactPills";
+import { IslandCompletedCard } from "./island/IslandCompletedCard";
 import { IslandDownloadCard } from "./island/IslandDownloadCard";
 import { IslandIdleCard } from "./island/IslandIdleCard";
 import { IslandInterceptCard } from "./island/IslandInterceptCard";
@@ -95,6 +97,7 @@ const SHELF_EXPANDED_WIDTH = 404;
 const SHELF_EXPANDED_HEIGHT = 236;
 const HOVER_CLOSE_DELAY_MS = 220;
 const TOAST_DURATION_MS = 3800;
+const COMPLETED_TOAST_DURATION_MS = 6500;
 const OPTIMISTIC_MEDIA_LOCK_MS = 700;
 const GLANCE_POLL_MS = 1000;
 
@@ -210,18 +213,38 @@ export function Island() {
       ? "active"
       : "idle";
 
-  const showToast = useCallback((nextToast: IslandToast) => {
+  const clearToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+    void setIslandToastActive(false);
+  }, []);
+
+  const scheduleToastDismiss = useCallback((durationMs: number) => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    setToast(nextToast);
-    void setIslandToastActive(true);
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       void setIslandToastActive(false);
       toastTimerRef.current = null;
-    }, TOAST_DURATION_MS);
+    }, durationMs);
   }, []);
+
+  const showToast = useCallback(
+    (nextToast: IslandToast) => {
+      setToast(nextToast);
+      void setIslandToastActive(true);
+      const duration =
+        nextToast.kind === "success" && nextToast.itemId
+          ? COMPLETED_TOAST_DURATION_MS
+          : TOAST_DURATION_MS;
+      scheduleToastDismiss(duration);
+    },
+    [scheduleToastDismiss],
+  );
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -232,9 +255,18 @@ export function Island() {
 
   const expand = useCallback(() => {
     clearCloseTimer();
+    // Pause completed-download toast auto-dismiss while the user is hovering to click Open File / Folder.
+    if (toast?.kind === "success" && toast.itemId && toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     if (!expanded) {
       const openShelfDirectly =
-        hasShelfItems && !hasLiveDownload && !hasMedia && !activeIntercept;
+        hasShelfItems &&
+        !hasLiveDownload &&
+        !hasMedia &&
+        !activeIntercept &&
+        !(toast?.kind === "success" && toast.itemId);
       const nextTab = openShelfDirectly ? "shelf" : islandTab;
       if (openShelfDirectly) {
         setIslandTab("shelf");
@@ -254,18 +286,30 @@ export function Island() {
     hasMedia,
     hasShelfItems,
     islandTab,
+    toast,
   ]);
 
   const scheduleCollapse = useCallback(() => {
     if (pinned || activeIntercept !== null || fileDragActive || dragActive) {
       return;
     }
+    if (toast?.kind === "success" && toast.itemId && toastTimerRef.current === null) {
+      scheduleToastDismiss(1800);
+    }
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       setExpanded(false);
       closeTimerRef.current = null;
     }, HOVER_CLOSE_DELAY_MS);
-  }, [activeIntercept, clearCloseTimer, dragActive, fileDragActive, pinned]);
+  }, [
+    activeIntercept,
+    clearCloseTimer,
+    dragActive,
+    fileDragActive,
+    pinned,
+    scheduleToastDismiss,
+    toast,
+  ]);
 
   const handleTogglePin = useCallback(() => {
     clearCloseTimer();
@@ -593,6 +637,35 @@ export function Island() {
     [primaryItem],
   );
 
+  const handleOpenCompletedFile = useCallback(
+    async (itemId: string) => {
+      clearCloseTimer();
+      clearToast();
+      setPinned(false);
+      setExpanded(false);
+      try {
+        await openDownloadedFile(itemId);
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title: err instanceof Error ? err.message : "Could not open file",
+        });
+      }
+    },
+    [clearCloseTimer, clearToast, showToast],
+  );
+
+  const handleOpenCompletedFolder = useCallback(
+    async (itemId: string) => {
+      clearCloseTimer();
+      clearToast();
+      setPinned(false);
+      setExpanded(false);
+      await handleOpenFolder(itemId);
+    },
+    [clearCloseTimer, clearToast, handleOpenFolder],
+  );
+
   const enqueueDroppedOrPastedUrl = useCallback(
     async (url: string) => {
       try {
@@ -689,6 +762,9 @@ export function Island() {
               kind: "success",
               title: `Done: ${item.filename}`,
               itemId: item.id,
+              filename: item.filename,
+              fileSizeBytes: item.totalBytes || item.completedBytes,
+              saveDir: item.saveDir,
             });
           } else if (item.status === "error") {
             showToast({
@@ -1231,6 +1307,12 @@ export function Island() {
               media={media}
               hasShelfItems={hasShelfItems}
               shelfItems={shelfItems}
+              onToastOpenFile={(id) => {
+                void handleOpenCompletedFile(id);
+              }}
+              onToastOpenFolder={(id) => {
+                void handleOpenCompletedFolder(id);
+              }}
             />
           ) : (
             <motion.div
@@ -1360,6 +1442,26 @@ export function Island() {
                   }}
                   onOpenDashboard={(tab) => {
                     void handleOpenDashboard(tab);
+                  }}
+                />
+              ) : toast?.kind === "success" && toast.itemId ? (
+                <IslandCompletedCard
+                  toast={toast}
+                  glance={glance}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
+                  onOpenFile={() => {
+                    void handleOpenCompletedFile(toast.itemId!);
+                  }}
+                  onOpenFolder={() => {
+                    void handleOpenCompletedFolder(toast.itemId!);
+                  }}
+                  onDismiss={() => {
+                    clearToast();
+                    setPinned(false);
+                    setExpanded(false);
                   }}
                 />
               ) : hasMedia ? (
