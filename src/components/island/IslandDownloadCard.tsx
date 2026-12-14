@@ -57,15 +57,15 @@ export function IslandDownloadCard({
             paused={item.status === "paused"}
           />
           <div className="min-w-0 leading-tight">
-            <div className="truncate text-[13px] font-semibold text-[#E9E8F8]">
+            <div className="truncate text-[13px] font-semibold text-island-ink">
               {item.filename}
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#A8AACB] tabular-nums">
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-island-ink-muted tabular-nums">
               <span
                 className={`font-medium ${
                   item.status === "paused" || item.phase === "merging"
-                    ? "text-[#F5B69E]"
-                    : "text-[#8DB9F0]"
+                    ? "text-island-sunset"
+                    : "text-island-sky"
                 }`}
               >
                 {item.status === "paused"
@@ -74,23 +74,23 @@ export function IslandDownloadCard({
                     ? "Merging (FFmpeg)"
                     : formatSpeed(item.speedBytesPerSec)}
               </span>
-              <span aria-hidden="true" className="text-[#686B8F]">
+              <span aria-hidden="true" className="text-island-ink-faint">
                 ·
               </span>
               <span>{Math.round(item.progress)}%</span>
               {item.engine === "aria2" && item.connections > 0 && (
                 <>
-                  <span aria-hidden="true" className="text-[#686B8F]">
+                  <span aria-hidden="true" className="text-island-ink-faint">
                     ·
                   </span>
-                  <span className="font-mono text-[11px] text-[#C9CBE6]">
+                  <span className="font-mono text-[11px] text-island-ink-secondary">
                     {item.connections}/{item.maxConnections ?? 16}×
                   </span>
                 </>
               )}
               {item.phase !== "merging" && (
                 <>
-                  <span aria-hidden="true" className="text-[#686B8F]">
+                  <span aria-hidden="true" className="text-island-ink-faint">
                     ·
                   </span>
                   <span>ETA {formatEta(item.etaSeconds)}</span>
@@ -109,11 +109,11 @@ export function IslandDownloadCard({
             }}
             aria-label="Open File Shelf"
             title="Open File Shelf"
-            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/14 hover:text-[#E9E8F8]"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-island-chip-border bg-island-chip px-2 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:bg-island-sky-soft hover:text-island-ink"
           >
-            <Paperclip className="h-3 w-3 text-[#8DB9F0]" />
+            <Paperclip className="h-3 w-3 text-island-sky" />
             {shelfCount > 0 && (
-              <span className="tabular-nums text-[#8DB9F0]">{shelfCount}</span>
+              <span className="tabular-nums text-island-sky">{shelfCount}</span>
             )}
           </button>
           <button
@@ -125,7 +125,7 @@ export function IslandDownloadCard({
             aria-label={
               pinned ? "Unpin and collapse Island" : "Pin Island open"
             }
-            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.12] hover:text-[#E9E8F8]"
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-border hover:bg-island-chip-hover hover:text-island-ink"
           >
             {pinned ? (
               <PushPinSlash className="h-3.5 w-3.5" />
@@ -153,16 +153,16 @@ export function IslandDownloadCard({
             onPauseResume();
           }}
           disabled={item.engine === "ytdlp"}
-          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/50 hover:bg-[#8DB9F0]/18 disabled:cursor-not-allowed disabled:opacity-45"
+          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2.5 py-1.5 text-[11.5px] font-medium text-island-ink transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft disabled:cursor-not-allowed disabled:opacity-45"
         >
           {item.status === "paused" ? (
             <>
-              <Play className="h-3.5 w-3.5 text-[#8DB9F0]" />
+              <Play className="h-3.5 w-3.5 text-island-sky" />
               <span>Resume</span>
             </>
           ) : (
             <>
-              <Pause className="h-3.5 w-3.5 text-[#F5B69E]" />
+              <Pause className="h-3.5 w-3.5 text-island-sunset" />
               <span>Pause</span>
             </>
           )}
@@ -174,9 +174,9 @@ export function IslandDownloadCard({
             event.stopPropagation();
             onOpenFolder();
           }}
-          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] px-2.5 py-1.5 text-[11.5px] font-medium text-[#E9E8F8] transition-colors hover:border-[#E9E8F8]/25 hover:bg-[#E9E8F8]/[0.13]"
+          className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2.5 py-1.5 text-[11.5px] font-medium text-island-ink transition-colors hover:border-island-border hover:bg-island-chip-hover"
         >
-          <FolderOpen className="h-3.5 w-3.5 text-[#A8AACB]" />
+          <FolderOpen className="h-3.5 w-3.5 text-island-ink-muted" />
           <span>Folder</span>
         </button>
 
@@ -188,7 +188,7 @@ export function IslandDownloadCard({
           }}
           aria-label="Open Downloads Dashboard"
           title="Open Downloads Dashboard"
-          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#8DB9F0]/35 bg-[#8DB9F0]/20 text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/32"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-island-sky/35 bg-island-sky-soft text-island-sky transition-colors hover:border-island-sky/60"
         >
           <DownloadSimple className="h-3.5 w-3.5" />
         </button>
@@ -201,7 +201,7 @@ export function IslandDownloadCard({
           }}
           aria-label="Open Uninstaller Dashboard"
           title="Open Uninstaller"
-          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/[0.14]"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover"
         >
           <Package className="h-3.5 w-3.5" />
         </button>

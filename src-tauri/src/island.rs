@@ -5,53 +5,91 @@ use tracing::{debug, warn};
 
 use crate::download::{DownloadManager, PendingIntercept};
 use crate::platform;
+use crate::settings::{IslandDock, IslandPosition, SettingsStore};
 use crate::state::{AppState, IslandMode};
 
 pub const ISLAND_LABEL: &str = "island";
 pub const ISLAND_TOGGLE_EXPAND_EVENT: &str = "island:toggle-expand";
 pub const ISLAND_INTERCEPT_QUEUE_EVENT: &str = "island:intercept-queue";
+pub const ISLAND_POSITION_CHANGED_EVENT: &str = "island:position-changed";
 
-/// Compact transparent window footprint around the ~160x34px idle pill.
+/// Compact transparent window footprint around the ~160x34px horizontal idle pill.
 pub const COLLAPSED_WINDOW_WIDTH: f64 = 192.0;
 pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
 
-/// Compact active-download / media / toast pill footprint (~256x38px + shadow padding).
+/// Compact active-download / media / toast horizontal pill footprint (~264x38px + shadow padding).
 pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
 pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
-/// Expanded transparent window footprint giving the ~388x196px spring card room for overshoot + shadow.
+/// Compact vertical Side Notch footprint when docked to Left/Right monitor edge (~42x128px + shadow).
+pub const SIDE_COLLAPSED_WINDOW_WIDTH: f64 = 64.0;
+pub const SIDE_COLLAPSED_WINDOW_HEIGHT: f64 = 150.0;
+
+/// Active vertical Side Notch footprint when docked to Left/Right monitor edge (~46x156px + shadow).
+pub const SIDE_ACTIVE_WINDOW_WIDTH: f64 = 68.0;
+pub const SIDE_ACTIVE_WINDOW_HEIGHT: f64 = 178.0;
+
+/// Expanded transparent window footprint giving the ~388x214px spring card room for overshoot + shadow.
 pub const EXPANDED_WINDOW_WIDTH: f64 = 428.0;
-pub const EXPANDED_WINDOW_HEIGHT: f64 = 220.0;
+pub const EXPANDED_WINDOW_HEIGHT: f64 = 238.0;
 
 /// Taller expanded footprint when the File Shelf & Quick Convert drawer is active.
 pub const SHELF_WINDOW_WIDTH: f64 = 436.0;
-pub const SHELF_WINDOW_HEIGHT: f64 = 268.0;
+pub const SHELF_WINDOW_HEIGHT: f64 = 286.0;
 
-/// Logical offset from the top edge of the primary monitor.
+/// Logical offset from monitor top / side edges.
 pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
+pub const EDGE_MARGIN_LOGICAL: f64 = 4.0;
+pub const MONITOR_CLAMP_PADDING_LOGICAL: f64 = 6.0;
+
+/// Magnetic snap thresholds (logical pixels) when releasing a dragged Island.
+pub const EDGE_SNAP_THRESHOLD_LOGICAL: f64 = 56.0;
+pub const TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL: f64 = 132.0;
+
+/// Vertical permille threshold above which a Floating Island expands upward instead of downward.
+pub const FLOATING_BOTTOM_ANCHOR_PERMILLE: u16 = 680;
 
 /// Interval for polling foreground fullscreen state on the background task.
 pub const FULLSCREEN_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Lightweight interval for Windows transparent click-through & top-edge auto-hide peek.
+/// Lightweight interval for Windows transparent click-through & edge auto-hide peek.
 pub const CURSOR_POLL_INTERVAL: Duration = Duration::from_millis(80);
 
-pub const fn window_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
-    match mode {
-        IslandMode::Idle => (COLLAPSED_WINDOW_WIDTH, COLLAPSED_WINDOW_HEIGHT),
-        IslandMode::Active => (ACTIVE_WINDOW_WIDTH, ACTIVE_WINDOW_HEIGHT),
-        IslandMode::Expanded => (EXPANDED_WINDOW_WIDTH, EXPANDED_WINDOW_HEIGHT),
-        IslandMode::Shelf => (SHELF_WINDOW_WIDTH, SHELF_WINDOW_HEIGHT),
+pub const fn window_dimensions_for_mode_and_dock(mode: IslandMode, dock: IslandDock) -> (f64, f64) {
+    match (mode, dock) {
+        (IslandMode::Idle, IslandDock::Left | IslandDock::Right) => {
+            (SIDE_COLLAPSED_WINDOW_WIDTH, SIDE_COLLAPSED_WINDOW_HEIGHT)
+        }
+        (IslandMode::Active, IslandDock::Left | IslandDock::Right) => {
+            (SIDE_ACTIVE_WINDOW_WIDTH, SIDE_ACTIVE_WINDOW_HEIGHT)
+        }
+        (IslandMode::Idle, _) => (COLLAPSED_WINDOW_WIDTH, COLLAPSED_WINDOW_HEIGHT),
+        (IslandMode::Active, _) => (ACTIVE_WINDOW_WIDTH, ACTIVE_WINDOW_HEIGHT),
+        (IslandMode::Expanded, _) => (EXPANDED_WINDOW_WIDTH, EXPANDED_WINDOW_HEIGHT),
+        (IslandMode::Shelf, _) => (SHELF_WINDOW_WIDTH, SHELF_WINDOW_HEIGHT),
     }
 }
 
 /// Visual opaque pill dimensions inside the transparent host window (plus comfortable hover padding).
-pub const fn pill_hit_dimensions_for_mode(mode: IslandMode) -> (f64, f64) {
-    match mode {
-        IslandMode::Idle => (176.0, 48.0),
-        IslandMode::Active => (276.0, 52.0),
-        IslandMode::Expanded => (408.0, 200.0),
-        IslandMode::Shelf => (416.0, 248.0),
+pub const fn pill_hit_dimensions_for_mode_and_dock(
+    mode: IslandMode,
+    dock: IslandDock,
+) -> (f64, f64) {
+    match (mode, dock) {
+        (IslandMode::Idle, IslandDock::Left | IslandDock::Right) => (54.0, 140.0),
+        (IslandMode::Active, IslandDock::Left | IslandDock::Right) => (58.0, 168.0),
+        (IslandMode::Idle, _) => (176.0, 48.0),
+        (IslandMode::Active, _) => (276.0, 52.0),
+        (IslandMode::Expanded, _) => (408.0, 224.0),
+        (IslandMode::Shelf, _) => (416.0, 268.0),
+    }
+}
+
+fn sanitize_scale(scale_factor: f64) -> f64 {
+    if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
     }
 }
 
@@ -65,11 +103,7 @@ pub fn compute_top_center_position(
     top_margin_logical: f64,
     scale_factor: f64,
 ) -> (i32, i32) {
-    let safe_scale = if scale_factor.is_finite() && scale_factor > 0.0 {
-        scale_factor
-    } else {
-        1.0
-    };
+    let safe_scale = sanitize_scale(scale_factor);
     let phys_window_width = (window_logical_width * safe_scale).round() as i32;
     let phys_top_margin = (top_margin_logical * safe_scale).round() as i32;
     let mon_width = i32::try_from(monitor_width).unwrap_or(i32::MAX);
@@ -78,94 +112,329 @@ pub fn compute_top_center_position(
     (x, y)
 }
 
-/// Returns `true` when the global cursor position `(cursor_x, cursor_y)` lies inside the
-/// opaque pill area (not the surrounding transparent border).
+/// Computes the physical `(x, y)` top-left coordinate of the Island host window for any dock mode,
+/// keeping expanded cards anchored to the active edge and safely clamped within monitor bounds.
 #[allow(clippy::too_many_arguments)]
-pub fn is_cursor_in_pill_rect(
-    cursor_x: i32,
-    cursor_y: i32,
+pub fn compute_island_window_position(
     monitor_x: i32,
     monitor_y: i32,
     monitor_width: u32,
+    monitor_height: u32,
     mode: IslandMode,
+    position: IslandPosition,
     scale_factor: f64,
-) -> bool {
-    let safe_scale = if scale_factor.is_finite() && scale_factor > 0.0 {
-        scale_factor
-    } else {
-        1.0
-    };
-    let (pill_w, pill_h) = pill_hit_dimensions_for_mode(mode);
-    let (left, top) = compute_top_center_position(
-        monitor_x,
-        monitor_y,
-        monitor_width,
-        pill_w,
-        TOP_MARGIN_LOGICAL,
-        safe_scale,
-    );
-    let phys_w = (pill_w * safe_scale).round() as i32;
-    let phys_h = (pill_h * safe_scale).round() as i32;
+) -> (i32, i32) {
+    let safe_scale = sanitize_scale(scale_factor);
+    let pos = position.sanitized();
+    let (win_logical_w, win_logical_h) = window_dimensions_for_mode_and_dock(mode, pos.dock);
+    let phys_w = (win_logical_w * safe_scale).round() as i32;
+    let phys_h = (win_logical_h * safe_scale).round() as i32;
+    let mon_w = i32::try_from(monitor_width).unwrap_or(i32::MAX);
+    let mon_h = i32::try_from(monitor_height).unwrap_or(i32::MAX);
+    let pad = (MONITOR_CLAMP_PADDING_LOGICAL * safe_scale).round() as i32;
+    let edge_margin = (EDGE_MARGIN_LOGICAL * safe_scale).round() as i32;
 
-    cursor_x >= left
-        && cursor_x <= left.saturating_add(phys_w)
-        && cursor_y >= top
-        && cursor_y <= top.saturating_add(phys_h)
+    let min_x = monitor_x.saturating_add(pad);
+    let max_x = monitor_x
+        .saturating_add(mon_w.saturating_sub(phys_w).saturating_sub(pad))
+        .max(min_x);
+    let min_y = monitor_y.saturating_add(pad);
+    let max_y = monitor_y
+        .saturating_add(mon_h.saturating_sub(phys_h).saturating_sub(pad))
+        .max(min_y);
+
+    match pos.dock {
+        IslandDock::Top => compute_top_center_position(
+            monitor_x,
+            monitor_y,
+            monitor_width,
+            win_logical_w,
+            TOP_MARGIN_LOGICAL,
+            safe_scale,
+        ),
+        IslandDock::Left => {
+            let x = monitor_x.saturating_add(edge_margin);
+            let anchor_center_y = monitor_y.saturating_add(
+                ((f64::from(mon_h) * f64::from(pos.y_permille)) / 1000.0).round() as i32,
+            );
+            let y = anchor_center_y
+                .saturating_sub(phys_h / 2)
+                .clamp(min_y, max_y);
+            (x, y)
+        }
+        IslandDock::Right => {
+            let x =
+                monitor_x.saturating_add(mon_w.saturating_sub(phys_w).saturating_sub(edge_margin));
+            let anchor_center_y = monitor_y.saturating_add(
+                ((f64::from(mon_h) * f64::from(pos.y_permille)) / 1000.0).round() as i32,
+            );
+            let y = anchor_center_y
+                .saturating_sub(phys_h / 2)
+                .clamp(min_y, max_y);
+            (x, y)
+        }
+        IslandDock::Floating => {
+            let anchor_center_x = monitor_x.saturating_add(
+                ((f64::from(mon_w) * f64::from(pos.x_permille)) / 1000.0).round() as i32,
+            );
+            let x = anchor_center_x
+                .saturating_sub(phys_w / 2)
+                .clamp(min_x, max_x);
+
+            let anchor_y = monitor_y.saturating_add(
+                ((f64::from(mon_h) * f64::from(pos.y_permille)) / 1000.0).round() as i32,
+            );
+            let y = if pos.y_permille >= FLOATING_BOTTOM_ANCHOR_PERMILLE {
+                // Bottom-anchored floating pill expands upward.
+                anchor_y.saturating_sub(phys_h).clamp(min_y, max_y)
+            } else {
+                anchor_y.clamp(min_y, max_y)
+            };
+            (x, y)
+        }
+    }
 }
 
-/// Returns `true` when the cursor touches the top-center trigger strip for Auto-hide peek.
-pub fn is_cursor_at_top_center_edge(
+/// Applies magnetic edge snapping to the Island's physical window rect after a user drag finishes.
+#[allow(clippy::too_many_arguments)]
+pub fn snap_position_from_window_rect(
+    win_x: i32,
+    win_y: i32,
+    win_w: u32,
+    win_h: u32,
+    monitor_x: i32,
+    monitor_y: i32,
+    monitor_width: u32,
+    monitor_height: u32,
+    scale_factor: f64,
+) -> IslandPosition {
+    let safe_scale = sanitize_scale(scale_factor);
+    let mon_w = f64::from(monitor_width.max(1));
+    let mon_h = f64::from(monitor_height.max(1));
+
+    let rel_left_logical = f64::from(win_x.saturating_sub(monitor_x)) / safe_scale;
+    let rel_top_logical = f64::from(win_y.saturating_sub(monitor_y)) / safe_scale;
+    let win_w_logical = f64::from(win_w) / safe_scale;
+    let win_h_logical = f64::from(win_h) / safe_scale;
+    let mon_w_logical = mon_w / safe_scale;
+    let mon_h_logical = mon_h / safe_scale;
+
+    let rel_right_dist = mon_w_logical - (rel_left_logical + win_w_logical);
+    let center_x_logical = rel_left_logical + win_w_logical / 2.0;
+    let center_y_logical = rel_top_logical + win_h_logical / 2.0;
+
+    let y_permille = ((center_y_logical / mon_h_logical.max(1.0)) * 1000.0)
+        .round()
+        .clamp(80.0, 920.0) as u16;
+    let x_permille = ((center_x_logical / mon_w_logical.max(1.0)) * 1000.0)
+        .round()
+        .clamp(40.0, 960.0) as u16;
+
+    // 1. Magnetic snap to Top Center when dragged near the top-middle notch zone.
+    if rel_top_logical <= EDGE_SNAP_THRESHOLD_LOGICAL
+        && (center_x_logical - mon_w_logical / 2.0).abs() <= TOP_CENTER_SNAP_X_THRESHOLD_LOGICAL
+    {
+        return IslandPosition::default();
+    }
+
+    // 2. Magnetic snap to Left Edge (vertical Side Notch).
+    if rel_left_logical <= EDGE_SNAP_THRESHOLD_LOGICAL {
+        return IslandPosition {
+            dock: IslandDock::Left,
+            x_permille: 0,
+            y_permille,
+        }
+        .sanitized();
+    }
+
+    // 3. Magnetic snap to Right Edge (vertical Side Notch).
+    if rel_right_dist <= EDGE_SNAP_THRESHOLD_LOGICAL {
+        return IslandPosition {
+            dock: IslandDock::Right,
+            x_permille: 1000,
+            y_permille,
+        }
+        .sanitized();
+    }
+
+    // 4. Otherwise keep as a Floating Island at the user's chosen relative position.
+    let anchor_y_permille = if center_y_logical / mon_h_logical.max(1.0) >= 0.68 {
+        (((rel_top_logical + win_h_logical) / mon_h_logical.max(1.0)) * 1000.0)
+            .round()
+            .clamp(680.0, 960.0) as u16
+    } else {
+        ((rel_top_logical / mon_h_logical.max(1.0)) * 1000.0)
+            .round()
+            .clamp(20.0, 940.0) as u16
+    };
+
+    IslandPosition {
+        dock: IslandDock::Floating,
+        x_permille,
+        y_permille: anchor_y_permille,
+    }
+    .sanitized()
+}
+
+/// Returns `true` when the global cursor position `(cursor_x, cursor_y)` lies inside the
+/// opaque pill area (not the surrounding transparent border) for the active dock & mode.
+#[allow(clippy::too_many_arguments)]
+pub fn is_cursor_in_pill_rect_at(
     cursor_x: i32,
     cursor_y: i32,
     monitor_x: i32,
     monitor_y: i32,
     monitor_width: u32,
+    monitor_height: u32,
+    mode: IslandMode,
+    position: IslandPosition,
     scale_factor: f64,
 ) -> bool {
-    let safe_scale = if scale_factor.is_finite() && scale_factor > 0.0 {
-        scale_factor
-    } else {
-        1.0
-    };
-    let trigger_width = 240.0;
-    let trigger_height = (6.0 * safe_scale).round() as i32;
-    let (left, _) = compute_top_center_position(
+    let safe_scale = sanitize_scale(scale_factor);
+    let pos = position.sanitized();
+    let (win_x, win_y) = compute_island_window_position(
         monitor_x,
         monitor_y,
         monitor_width,
-        trigger_width,
-        0.0,
+        monitor_height,
+        mode,
+        pos,
         safe_scale,
     );
-    let phys_w = (trigger_width * safe_scale).round() as i32;
+    let (win_w_log, win_h_log) = window_dimensions_for_mode_and_dock(mode, pos.dock);
+    let (pill_w_log, pill_h_log) = pill_hit_dimensions_for_mode_and_dock(mode, pos.dock);
+
+    let win_w = (win_w_log * safe_scale).round() as i32;
+    let win_h = (win_h_log * safe_scale).round() as i32;
+    let pill_w = (pill_w_log * safe_scale).round() as i32;
+    let pill_h = (pill_h_log * safe_scale).round() as i32;
+
+    let (left, top) = match pos.dock {
+        IslandDock::Top => (
+            win_x.saturating_add((win_w.saturating_sub(pill_w)) / 2),
+            win_y,
+        ),
+        IslandDock::Left => (
+            win_x,
+            win_y.saturating_add((win_h.saturating_sub(pill_h)) / 2),
+        ),
+        IslandDock::Right => (
+            win_x.saturating_add(win_w.saturating_sub(pill_w)),
+            win_y.saturating_add((win_h.saturating_sub(pill_h)) / 2),
+        ),
+        IslandDock::Floating => {
+            let x = win_x.saturating_add((win_w.saturating_sub(pill_w)) / 2);
+            let y = if pos.y_permille >= FLOATING_BOTTOM_ANCHOR_PERMILLE {
+                win_y.saturating_add(win_h.saturating_sub(pill_h))
+            } else {
+                win_y
+            };
+            (x, y)
+        }
+    };
 
     cursor_x >= left
-        && cursor_x <= left.saturating_add(phys_w)
-        && cursor_y >= monitor_y
-        && cursor_y <= monitor_y.saturating_add(trigger_height)
+        && cursor_x <= left.saturating_add(pill_w)
+        && cursor_y >= top
+        && cursor_y <= top.saturating_add(pill_h)
 }
 
-/// Centers the Island window along the top edge of the primary monitor (or current monitor fallback).
-pub fn center_island_top(window: &WebviewWindow, logical_width: f64) -> Result<(), String> {
-    let monitor = window
-        .primary_monitor()
-        .map_err(|err| format!("failed to query primary monitor: {err}"))?
-        .or_else(|| window.current_monitor().ok().flatten());
+/// Returns `true` when the cursor touches the Auto-hide peek trigger strip matching the active dock.
+#[allow(clippy::too_many_arguments)]
+pub fn is_cursor_at_peek_edge(
+    cursor_x: i32,
+    cursor_y: i32,
+    monitor_x: i32,
+    monitor_y: i32,
+    monitor_width: u32,
+    monitor_height: u32,
+    position: IslandPosition,
+    scale_factor: f64,
+) -> bool {
+    let safe_scale = sanitize_scale(scale_factor);
+    let pos = position.sanitized();
+    let strip_thickness = (8.0 * safe_scale).round() as i32;
+    let mon_w = i32::try_from(monitor_width).unwrap_or(i32::MAX);
+    let mon_h = i32::try_from(monitor_height).unwrap_or(i32::MAX);
 
-    let Some(monitor) = monitor else {
-        debug!("no monitor reported by display server; skipping island centering");
+    match pos.dock {
+        IslandDock::Top | IslandDock::Floating => {
+            let trigger_width = 240.0;
+            let (left, _) = compute_top_center_position(
+                monitor_x,
+                monitor_y,
+                monitor_width,
+                trigger_width,
+                0.0,
+                safe_scale,
+            );
+            let phys_w = (trigger_width * safe_scale).round() as i32;
+            cursor_x >= left
+                && cursor_x <= left.saturating_add(phys_w)
+                && cursor_y >= monitor_y
+                && cursor_y <= monitor_y.saturating_add(strip_thickness)
+        }
+        IslandDock::Left => {
+            let trigger_h = (220.0 * safe_scale).round() as i32;
+            let center_y = monitor_y.saturating_add(
+                ((f64::from(mon_h) * f64::from(pos.y_permille)) / 1000.0).round() as i32,
+            );
+            let top = center_y.saturating_sub(trigger_h / 2);
+            cursor_x >= monitor_x
+                && cursor_x <= monitor_x.saturating_add(strip_thickness)
+                && cursor_y >= top
+                && cursor_y <= top.saturating_add(trigger_h)
+        }
+        IslandDock::Right => {
+            let trigger_h = (220.0 * safe_scale).round() as i32;
+            let center_y = monitor_y.saturating_add(
+                ((f64::from(mon_h) * f64::from(pos.y_permille)) / 1000.0).round() as i32,
+            );
+            let top = center_y.saturating_sub(trigger_h / 2);
+            let right_edge = monitor_x.saturating_add(mon_w);
+            cursor_x >= right_edge.saturating_sub(strip_thickness)
+                && cursor_x <= right_edge
+                && cursor_y >= top
+                && cursor_y <= top.saturating_add(trigger_h)
+        }
+    }
+}
+
+fn active_monitor_for_window(window: &WebviewWindow) -> Option<tauri::Monitor> {
+    window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+}
+
+/// Resizes and positions the Island window according to its current mode and saved dock anchor.
+pub fn position_island_window(
+    window: &WebviewWindow,
+    mode: IslandMode,
+    position: IslandPosition,
+) -> Result<(), String> {
+    let pos = position.sanitized();
+    let (width, height) = window_dimensions_for_mode_and_dock(mode, pos.dock);
+    window
+        .set_size(Size::Logical(LogicalSize::new(width, height)))
+        .map_err(|err| format!("failed to resize island window: {err}"))?;
+
+    let Some(monitor) = active_monitor_for_window(window) else {
+        debug!("no monitor reported by display server; skipping island positioning");
         return Ok(());
     };
 
-    let pos = monitor.position();
-    let size = monitor.size();
+    let mon_pos = monitor.position();
+    let mon_size = monitor.size();
     let scale = monitor.scale_factor();
-    let (x, y) = compute_top_center_position(
-        pos.x,
-        pos.y,
-        size.width,
-        logical_width,
-        TOP_MARGIN_LOGICAL,
+    let (x, y) = compute_island_window_position(
+        mon_pos.x,
+        mon_pos.y,
+        mon_size.width,
+        mon_size.height,
+        mode,
+        pos,
         scale,
     );
 
@@ -174,24 +443,23 @@ pub fn center_island_top(window: &WebviewWindow, logical_width: f64) -> Result<(
         .map_err(|err| format!("failed to position island window: {err}"))
 }
 
-/// Applies platform flags and top-center positioning on startup.
-pub fn initialize_island(app: &AppHandle, auto_hide_when_idle: bool) -> Result<(), String> {
+/// Applies platform flags and saved dock positioning on startup.
+pub fn initialize_island(
+    app: &AppHandle,
+    auto_hide_when_idle: bool,
+    initial_position: IslandPosition,
+) -> Result<(), String> {
     let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
         return Err("island window not found during setup".to_string());
     };
 
     let state = app.state::<AppState>();
     state.set_auto_hide_when_idle(auto_hide_when_idle);
+    state.set_island_position(initial_position);
 
     platform::configure_island_window(&window)?;
     crate::island_drop::install_island_drop_target(app, &window);
-    window
-        .set_size(Size::Logical(LogicalSize::new(
-            COLLAPSED_WINDOW_WIDTH,
-            COLLAPSED_WINDOW_HEIGHT,
-        )))
-        .map_err(|err| format!("failed to initialize island size: {err}"))?;
-    center_island_top(&window, COLLAPSED_WINDOW_WIDTH)?;
+    position_island_window(&window, IslandMode::Idle, state.island_position())?;
 
     if auto_hide_when_idle {
         state.set_auto_hidden(true);
@@ -216,20 +484,20 @@ pub fn set_island_ignore_cursor(app: &AppHandle, ignore: bool) -> Result<(), Str
     Ok(())
 }
 
-/// Resizes and re-centers the Island transparent host window for idle, active-pill, or expanded modes.
+/// Resizes and repositions the Island transparent host window for idle, active-pill, or expanded modes.
 pub fn set_island_mode(app: &AppHandle, mode: IslandMode) -> Result<(), String> {
     let state = app.state::<AppState>();
     state.set_island_mode(mode);
+
+    if state.is_island_dragging() {
+        return Ok(());
+    }
 
     let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
         return Err("island window is not available".to_string());
     };
 
-    let (width, height) = window_dimensions_for_mode(mode);
-    window
-        .set_size(Size::Logical(LogicalSize::new(width, height)))
-        .map_err(|err| format!("failed to resize island window: {err}"))?;
-    center_island_top(&window, width)?;
+    position_island_window(&window, mode, state.island_position())?;
 
     if mode != IslandMode::Idle
         && state.is_auto_hidden()
@@ -254,6 +522,92 @@ pub fn set_island_expanded(app: &AppHandle, expanded: bool) -> Result<(), String
             IslandMode::Idle
         },
     )
+}
+
+/// Marks the Island as actively being dragged by the user so background cursor/auto-hide
+/// watchers never interfere until the drop settles.
+pub fn begin_island_drag(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    state.set_island_dragging(true);
+    let _ = set_island_ignore_cursor(app, false);
+    Ok(())
+}
+
+/// Completes a user drag by snapping the Island's physical window rect to the nearest magnetic edge
+/// (Top Center, Left Side Notch, Right Side Notch, or Floating), saving to settings, and emitting
+/// the updated anchor to all windows.
+pub fn finish_island_drag(app: &AppHandle) -> Result<IslandPosition, String> {
+    let state = app.state::<AppState>();
+    state.set_island_dragging(false);
+
+    let Some(window) = app.get_webview_window(ISLAND_LABEL) else {
+        return Err("island window is not available".to_string());
+    };
+
+    let snapped = match (
+        window.outer_position(),
+        window.outer_size(),
+        active_monitor_for_window(&window),
+    ) {
+        (Ok(win_pos), Ok(win_size), Some(monitor)) => {
+            let mon_pos = monitor.position();
+            let mon_size = monitor.size();
+            let scale = monitor.scale_factor();
+            snap_position_from_window_rect(
+                win_pos.x,
+                win_pos.y,
+                win_size.width,
+                win_size.height,
+                mon_pos.x,
+                mon_pos.y,
+                mon_size.width,
+                mon_size.height,
+                scale,
+            )
+        }
+        _ => state.island_position(),
+    };
+
+    set_island_position(app, snapped)
+}
+
+/// Persists a specific Island dock/anchor position, repositions the window, and notifies listeners.
+pub fn set_island_position(
+    app: &AppHandle,
+    position: IslandPosition,
+) -> Result<IslandPosition, String> {
+    let sanitized = position.sanitized();
+    let state = app.state::<AppState>();
+    state.set_island_position(sanitized);
+
+    if let Some(store) = app.try_state::<SettingsStore>()
+        && let Err(err) = store.update(|s| s.island_position = sanitized)
+    {
+        warn!(error = %err, "failed to persist island position");
+    }
+
+    if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        let _ = position_island_window(&window, state.island_mode(), sanitized);
+        platform::ensure_island_topmost(&window);
+    }
+
+    let _ = app.emit(ISLAND_POSITION_CHANGED_EVENT, sanitized);
+    Ok(sanitized)
+}
+
+/// Resets the Island back to the default Top-Center position and reveals it if hidden.
+pub fn reset_island_position(app: &AppHandle) -> Result<IslandPosition, String> {
+    let state = app.state::<AppState>();
+    state.set_user_hidden(false);
+    state.set_auto_hidden(false);
+    let pos = set_island_position(app, IslandPosition::default())?;
+    if let Some(window) = app.get_webview_window(ISLAND_LABEL) {
+        let _ = platform::configure_island_window(&window);
+        let _ = set_island_ignore_cursor(app, false);
+        let _ = window.show();
+        platform::ensure_island_topmost(&window);
+    }
+    Ok(pos)
 }
 
 /// Reveals and expands the Dynamic Island when a download link is intercepted so the user
@@ -288,9 +642,8 @@ pub fn trigger_global_shortcut_toggle(app: &AppHandle) {
         if state.is_user_hidden() || state.is_auto_hidden() {
             state.set_user_hidden(false);
             state.set_auto_hidden(false);
-            let (width, _) = window_dimensions_for_mode(state.island_mode());
             let _ = platform::configure_island_window(&window);
-            let _ = center_island_top(&window, width);
+            let _ = position_island_window(&window, state.island_mode(), state.island_position());
             let _ = window.show();
             platform::ensure_island_topmost(&window);
         }
@@ -313,9 +666,8 @@ pub fn apply_auto_hide_setting(app: &AppHandle, enabled: bool) {
         && !state.is_fullscreen_hidden()
     {
         state.set_auto_hidden(false);
-        let (width, _) = window_dimensions_for_mode(state.island_mode());
         let _ = platform::configure_island_window(&window);
-        let _ = center_island_top(&window, width);
+        let _ = position_island_window(&window, state.island_mode(), state.island_position());
         let _ = window.show();
         platform::ensure_island_topmost(&window);
     }
@@ -334,9 +686,8 @@ pub fn toggle_island_visibility(app: &AppHandle) -> Result<bool, String> {
         state.set_user_hidden(false);
         state.set_fullscreen_hidden(false);
         state.set_auto_hidden(false);
-        let (width, _) = window_dimensions_for_mode(state.island_mode());
         let _ = platform::configure_island_window(&window);
-        let _ = center_island_top(&window, width);
+        let _ = position_island_window(&window, state.island_mode(), state.island_position());
         let _ = set_island_ignore_cursor(app, false);
         window
             .show()
@@ -368,7 +719,7 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
             };
 
             let state = app.state::<AppState>();
-            if state.is_user_hidden() {
+            if state.is_user_hidden() || state.is_island_dragging() {
                 continue;
             }
 
@@ -385,9 +736,12 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
             } else if !active_fullscreen && currently_suppressed {
                 state.set_fullscreen_hidden(false);
                 if !state.is_auto_hidden() {
-                    let (width, _) = window_dimensions_for_mode(state.island_mode());
                     let _ = platform::configure_island_window(&window);
-                    let _ = center_island_top(&window, width);
+                    let _ = position_island_window(
+                        &window,
+                        state.island_mode(),
+                        state.island_position(),
+                    );
                     if let Err(err) = window.show() {
                         warn!(error = %err, "failed to restore island after fullscreen");
                     } else {
@@ -408,8 +762,8 @@ pub fn spawn_fullscreen_watcher(app: AppHandle) {
 }
 
 /// Spawns a lightweight 80ms cursor tracker that makes the transparent padding around the Island
-/// click-through on Windows (so Chrome tabs at the top edge remain clickable) and implements
-/// top-center edge peek when `auto_hide_when_idle` is enabled.
+/// click-through on Windows (so Chrome tabs & desktop edges remain clickable) and implements
+/// dock-aware edge peek when `auto_hide_when_idle` is enabled.
 pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut ticker = tokio::time::interval(CURSOR_POLL_INTERVAL);
@@ -423,12 +777,14 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
             };
 
             let state = app.state::<AppState>();
-            if state.is_user_hidden() || state.is_fullscreen_hidden() {
+            if state.is_user_hidden() || state.is_fullscreen_hidden() || state.is_island_dragging()
+            {
                 continue;
             }
 
             let download_active = app.state::<DownloadManager>().snapshot().active_count > 0;
             let mode = state.island_mode();
+            let position = state.island_position();
             let has_activity = mode != IslandMode::Idle
                 || download_active
                 || state.has_active_media()
@@ -437,11 +793,7 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                 || state.has_shelf_items();
 
             let cursor = platform::cursor_position();
-            let monitor = window
-                .primary_monitor()
-                .ok()
-                .flatten()
-                .or_else(|| window.current_monitor().ok().flatten());
+            let monitor = active_monitor_for_window(&window);
 
             let (in_pill, at_edge) = match (cursor, monitor) {
                 (Some((cx, cy)), Some(mon)) => {
@@ -449,21 +801,39 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
                     let size = mon.size();
                     let scale = mon.scale_factor();
                     (
-                        is_cursor_in_pill_rect(cx, cy, pos.x, pos.y, size.width, mode, scale),
-                        is_cursor_at_top_center_edge(cx, cy, pos.x, pos.y, size.width, scale),
+                        is_cursor_in_pill_rect_at(
+                            cx,
+                            cy,
+                            pos.x,
+                            pos.y,
+                            size.width,
+                            size.height,
+                            mode,
+                            position,
+                            scale,
+                        ),
+                        is_cursor_at_peek_edge(
+                            cx,
+                            cy,
+                            pos.x,
+                            pos.y,
+                            size.width,
+                            size.height,
+                            position,
+                            scale,
+                        ),
                     )
                 }
                 _ => (true, false),
             };
 
-            // Auto-hide when idle logic: hide when idle + cursor away; peek on top-edge hover or activity.
+            // Auto-hide when idle logic: hide when idle + cursor away; peek on edge hover or activity.
             if state.auto_hide_when_idle() {
                 let should_show = has_activity || at_edge || (!state.is_auto_hidden() && in_pill);
                 if should_show && state.is_auto_hidden() {
                     state.set_auto_hidden(false);
-                    let (width, _) = window_dimensions_for_mode(mode);
                     let _ = platform::configure_island_window(&window);
-                    let _ = center_island_top(&window, width);
+                    let _ = position_island_window(&window, mode, position);
                     let _ = window.show();
                     platform::ensure_island_topmost(&window);
                 } else if !should_show && !state.is_auto_hidden() {
@@ -488,9 +858,12 @@ pub fn spawn_cursor_interaction_watcher(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        COLLAPSED_WINDOW_WIDTH, TOP_MARGIN_LOGICAL, compute_top_center_position,
-        is_cursor_at_top_center_edge, is_cursor_in_pill_rect,
+        COLLAPSED_WINDOW_WIDTH, EDGE_MARGIN_LOGICAL, EXPANDED_WINDOW_WIDTH,
+        SIDE_COLLAPSED_WINDOW_WIDTH, TOP_MARGIN_LOGICAL, compute_island_window_position,
+        compute_top_center_position, is_cursor_at_peek_edge, is_cursor_in_pill_rect_at,
+        snap_position_from_window_rect,
     };
+    use crate::settings::{IslandDock, IslandPosition};
     use crate::state::IslandMode;
 
     #[test]
@@ -523,27 +896,100 @@ mod tests {
 
     #[test]
     fn distinguishes_cursor_inside_pill_from_transparent_border() {
-        // Primary 1920x1080 @ 100%: idle pill hit box is 172x44 centered -> x in [874, 1046], y in [6, 50]
-        assert!(is_cursor_in_pill_rect(
+        let top = IslandPosition::default();
+        assert!(is_cursor_in_pill_rect_at(
             960,
             20,
             0,
             0,
             1920,
+            1080,
             IslandMode::Idle,
+            top,
             1.0
         ));
-        // Transparent margin just outside the pill should be click-through (false)
-        assert!(!is_cursor_in_pill_rect(
+        assert!(!is_cursor_in_pill_rect_at(
             820,
             20,
             0,
             0,
             1920,
+            1080,
             IslandMode::Idle,
+            top,
             1.0
         ));
-        assert!(is_cursor_at_top_center_edge(960, 2, 0, 0, 1920, 1.0));
-        assert!(!is_cursor_at_top_center_edge(100, 2, 0, 0, 1920, 1.0));
+        assert!(is_cursor_at_peek_edge(960, 2, 0, 0, 1920, 1080, top, 1.0));
+        assert!(!is_cursor_at_peek_edge(100, 2, 0, 0, 1920, 1080, top, 1.0));
+    }
+
+    #[test]
+    fn positions_side_notch_and_expands_inward_on_left_and_right_edges() {
+        let left_pos = IslandPosition {
+            dock: IslandDock::Left,
+            x_permille: 0,
+            y_permille: 500,
+        };
+        let (lx_idle, ly_idle) =
+            compute_island_window_position(0, 0, 1920, 1080, IslandMode::Idle, left_pos, 1.0);
+        let (lx_exp, _ly_exp) =
+            compute_island_window_position(0, 0, 1920, 1080, IslandMode::Expanded, left_pos, 1.0);
+        assert_eq!(lx_idle, EDGE_MARGIN_LOGICAL as i32);
+        assert_eq!(lx_exp, EDGE_MARGIN_LOGICAL as i32);
+        assert!(ly_idle > 400 && ly_idle < 540);
+        assert!(is_cursor_in_pill_rect_at(
+            24,
+            540,
+            0,
+            0,
+            1920,
+            1080,
+            IslandMode::Idle,
+            left_pos,
+            1.0
+        ));
+        assert!(is_cursor_at_peek_edge(
+            2, 540, 0, 0, 1920, 1080, left_pos, 1.0
+        ));
+
+        let right_pos = IslandPosition {
+            dock: IslandDock::Right,
+            x_permille: 1000,
+            y_permille: 500,
+        };
+        let (rx_idle, _) =
+            compute_island_window_position(0, 0, 1920, 1080, IslandMode::Idle, right_pos, 1.0);
+        let (rx_exp, _) =
+            compute_island_window_position(0, 0, 1920, 1080, IslandMode::Expanded, right_pos, 1.0);
+        assert_eq!(
+            rx_idle,
+            1920 - SIDE_COLLAPSED_WINDOW_WIDTH as i32 - EDGE_MARGIN_LOGICAL as i32
+        );
+        assert_eq!(
+            rx_exp,
+            1920 - EXPANDED_WINDOW_WIDTH as i32 - EDGE_MARGIN_LOGICAL as i32
+        );
+        assert!(is_cursor_at_peek_edge(
+            1918, 540, 0, 0, 1920, 1080, right_pos, 1.0
+        ));
+    }
+
+    #[test]
+    fn magnetic_snap_detects_top_left_right_and_floating() {
+        // Near left edge
+        let left = snap_position_from_window_rect(12, 420, 428, 238, 0, 0, 1920, 1080, 1.0);
+        assert_eq!(left.dock, IslandDock::Left);
+
+        // Near right edge
+        let right = snap_position_from_window_rect(1480, 380, 428, 238, 0, 0, 1920, 1080, 1.0);
+        assert_eq!(right.dock, IslandDock::Right);
+
+        // Near top center
+        let top = snap_position_from_window_rect(760, 14, 428, 238, 0, 0, 1920, 1080, 1.0);
+        assert_eq!(top.dock, IslandDock::Top);
+
+        // Middle floating
+        let floating = snap_position_from_window_rect(420, 360, 428, 238, 0, 0, 1920, 1080, 1.0);
+        assert_eq!(floating.dock, IslandDock::Floating);
     }
 }

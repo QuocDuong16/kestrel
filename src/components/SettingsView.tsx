@@ -1,9 +1,17 @@
-import { FolderOpen, CircleNotch, Moon, Sun } from "@phosphor-icons/react";
+import {
+  CircleNotch,
+  CrosshairSimple,
+  FolderOpen,
+  Moon,
+  Sun,
+} from "@phosphor-icons/react";
 
 import type {
   AppSettings,
   BridgeInfo,
   FfmpegStatus,
+  IslandDock,
+  IslandThemeMode,
   KestrelTheme,
   SystemStatus,
   UpdateCheckResult,
@@ -12,6 +20,9 @@ import type {
 interface SettingsViewProps {
   theme: KestrelTheme;
   onSelectTheme: (theme: KestrelTheme) => void;
+  onSelectIslandTheme: (islandTheme: IslandThemeMode) => Promise<void>;
+  onSelectIslandDock: (dock: IslandDock) => Promise<void>;
+  onResetIslandPosition: () => Promise<void>;
   status: SystemStatus | null;
   appSettings: AppSettings | null;
   bridge: BridgeInfo | null;
@@ -66,6 +77,9 @@ const ACTION_BTN_CLASS =
 export function SettingsView({
   theme,
   onSelectTheme,
+  onSelectIslandTheme,
+  onSelectIslandDock,
+  onResetIslandPosition,
   status,
   appSettings,
   bridge,
@@ -86,6 +100,8 @@ export function SettingsView({
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   const downloadConnections = appSettings?.downloadConnections ?? 16;
   const autoCategorize = appSettings?.autoCategorizeDownloads ?? true;
+  const islandTheme: IslandThemeMode = appSettings?.islandTheme ?? "follow";
+  const islandDock: IslandDock = appSettings?.islandPosition?.dock ?? "top";
   return (
     <section
       aria-labelledby="settings-heading"
@@ -178,10 +194,91 @@ export function SettingsView({
             </span>
           </button>
         </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3.5">
+          <div>
+            <div className="text-[13px] font-medium text-ink">
+              Dynamic Island theme
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              Sync automatically with the app theme or keep the Island light or dark.
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label="Dynamic Island theme"
+            className="flex items-center gap-1.5"
+          >
+            {(
+              [
+                { id: "follow", label: "Follow App" },
+                { id: "light", label: "Always Light" },
+                { id: "dark", label: "Always Dark" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={islandTheme === opt.id}
+                onClick={() => void onSelectIslandTheme(opt.id)}
+                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  islandTheme === opt.id
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Desktop & Dynamic Island */}
       <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium text-ink">
+              Dynamic Island dock position
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              Drag the grip handle on the Island to snap to Top Center, Left/Right Side Notch, or float anywhere.
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "top", label: "Top Center" },
+                { id: "left", label: "Left Notch" },
+                { id: "right", label: "Right Notch" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={islandDock === opt.id}
+                onClick={() => void onSelectIslandDock(opt.id)}
+                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  islandDock === opt.id
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            {islandDock !== "top" && (
+              <button
+                type="button"
+                onClick={() => void onResetIslandPosition()}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
+              >
+                <CrosshairSimple className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+        </div>
         <SwitchRow
           title="Launch at startup"
           description="Start Kestrel automatically in the System Tray when you sign in to Windows."

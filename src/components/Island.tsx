@@ -1,22 +1,30 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ImageSquare, Link } from "@phosphor-icons/react";
+import {
+  CrosshairSimple,
+  DotsSix,
+  ImageSquare,
+  Link,
+} from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 
 import { useClock } from "../hooks/useClock";
 import { useFocusTimer, type FocusPhase } from "../hooks/useFocusTimer";
 import { formatBytes } from "../lib/format";
 import {
+  DEFAULT_ISLAND_POSITION,
   EMPTY_DOWNLOADS_SNAPSHOT,
   EMPTY_MEDIA_SESSION,
   addShelfImage,
   addShelfPaths,
   addShelfText,
+  beginIslandDrag,
   clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
@@ -25,15 +33,20 @@ import {
   convertShelfItems,
   copyShelfItems,
   dismissInterceptDownload,
+  finishIslandDrag,
+  getAppSettings,
   getDownloadsSnapshot,
+  getIslandPosition,
   getMediaStatus,
   getPendingIntercepts,
   getSystemGlance,
   getSystemStatus,
   installFfmpeg,
   listShelfItems,
+  onAppThemeChanged,
   onDownloadsProgress,
   onIslandInterceptQueue,
+  onIslandPositionChanged,
   onIslandToggleExpand,
   onIslandUnifiedDrop,
   onMediaStatus,
@@ -48,11 +61,13 @@ import {
   openShelfItemFolder,
   pauseDownload,
   removeShelfItem,
+  resetIslandPosition,
   resumeDownload,
   runPcBoost,
   setIslandMode,
   setIslandToastActive,
   stageDownloadIntercept,
+  startIslandNativeDrag,
   startShelfDrag,
   type ConvertAction,
   type ConvertProgressEvent,
@@ -61,12 +76,21 @@ import {
   type DownloadStatus,
   type DownloadsSnapshot,
   type IslandMode,
+  type IslandPosition,
   type MediaSessionInfo,
   type PendingIntercept,
   type ShelfItem,
   type SystemGlance,
   type SystemStatus,
 } from "../lib/tauri";
+import {
+  applyIslandTheme,
+  applyTheme,
+  normalizeIslandTheme,
+  normalizeTheme,
+  persistIslandThemeLocal,
+  resolveEffectiveIslandTheme,
+} from "../lib/theme";
 import { IslandShelfView } from "./IslandShelfView";
 import {
   IslandCompactPills,
@@ -78,15 +102,20 @@ import { IslandFocusCard } from "./island/IslandFocusCard";
 import { IslandIdleCard } from "./island/IslandIdleCard";
 import { IslandInterceptCard } from "./island/IslandInterceptCard";
 import { IslandMediaCard } from "./island/IslandMediaCard";
+import { IslandSideNotch } from "./island/IslandSideNotch";
 
 const COLLAPSED_WIDTH = 160;
 const COLLAPSED_HEIGHT = 34;
 const ACTIVE_PILL_WIDTH = 264;
 const ACTIVE_PILL_HEIGHT = 38;
+const SIDE_COLLAPSED_WIDTH = 42;
+const SIDE_COLLAPSED_HEIGHT = 128;
+const SIDE_ACTIVE_WIDTH = 46;
+const SIDE_ACTIVE_HEIGHT = 156;
 const EXPANDED_WIDTH = 388;
-const EXPANDED_HEIGHT = 196;
+const EXPANDED_HEIGHT = 214;
 const SHELF_EXPANDED_WIDTH = 404;
-const SHELF_EXPANDED_HEIGHT = 236;
+const SHELF_EXPANDED_HEIGHT = 254;
 const HOVER_CLOSE_DELAY_MS = 220;
 const TOAST_DURATION_MS = 3800;
 const COMPLETED_TOAST_DURATION_MS = 6500;
@@ -161,12 +190,67 @@ export function Island() {
   const [confirmingIntercept, setConfirmingIntercept] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const [toast, setToast] = useState<IslandToast | null>(null);
+  const [islandPosition, setIslandPositionState] = useState<IslandPosition>(
+    DEFAULT_ISLAND_POSITION,
+  );
+  const [draggingWindow, setDraggingWindow] = useState(false);
 
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevExpandedRef = useRef(false);
   const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
   const mediaOptimisticLockUntilRef = useRef<number>(0);
+
+  // Sync Island theme (Follow App / Dark / Light) and saved dock position on mount + live events.
+  useEffect(() => {
+    let active = true;
+    const syncThemePair = (rawAppTheme?: string, rawIslandTheme?: string) => {
+      const appTheme = normalizeTheme(rawAppTheme);
+      const islandTheme = normalizeIslandTheme(rawIslandTheme);
+      persistIslandThemeLocal(islandTheme);
+      applyTheme(appTheme);
+      applyIslandTheme(resolveEffectiveIslandTheme(appTheme, islandTheme));
+    };
+
+    void getAppSettings()
+      .then((settings) => {
+        if (!active) return;
+        syncThemePair(settings.theme, settings.islandTheme);
+        if (settings.islandPosition) {
+          setIslandPositionState(settings.islandPosition);
+        }
+      })
+      .catch(() => {});
+
+    void getIslandPosition()
+      .then((pos) => {
+        if (active) {
+          setIslandPositionState(pos);
+        }
+      })
+      .catch(() => {});
+
+    let unlistenTheme: (() => void) | null = null;
+    let unlistenPos: (() => void) | null = null;
+
+    void onAppThemeChanged((payload) => {
+      syncThemePair(payload.theme, payload.islandTheme);
+    }).then((fn) => {
+      unlistenTheme = fn;
+    });
+
+    void onIslandPositionChanged((pos) => {
+      setIslandPositionState(pos);
+    }).then((fn) => {
+      unlistenPos = fn;
+    });
+
+    return () => {
+      active = false;
+      unlistenTheme?.();
+      unlistenPos?.();
+    };
+  }, []);
 
   const handleFocusComplete = useCallback((finishedPhase: FocusPhase) => {
     if (closeTimerRef.current !== null) {
@@ -322,7 +406,13 @@ export function Island() {
   ]);
 
   const scheduleCollapse = useCallback(() => {
-    if (pinned || activeIntercept !== null || fileDragActive || dragActive) {
+    if (
+      pinned ||
+      draggingWindow ||
+      activeIntercept !== null ||
+      fileDragActive ||
+      dragActive
+    ) {
       return;
     }
     if (toast?.kind === "success" && toast.itemId && toastTimerRef.current === null) {
@@ -337,6 +427,7 @@ export function Island() {
     activeIntercept,
     clearCloseTimer,
     dragActive,
+    draggingWindow,
     fileDragActive,
     pinned,
     scheduleToastDismiss,
@@ -1152,40 +1243,111 @@ export function Island() {
     [clearCloseTimer, enqueueDroppedOrPastedUrl],
   );
 
+  const handleStartIslandDrag = useCallback(
+    async (event: ReactMouseEvent) => {
+      if (event.button !== 0) return;
+      event.stopPropagation();
+      event.preventDefault();
+      clearCloseTimer();
+      setDraggingWindow(true);
+      try {
+        await beginIslandDrag();
+        await startIslandNativeDrag();
+      } catch {
+        // Ignore drag cancellations or preview-mode no-ops.
+      } finally {
+        try {
+          const snapped = await finishIslandDrag();
+          setIslandPositionState(snapped);
+        } catch {
+          // Keep current state if host window unavailable.
+        } finally {
+          setDraggingWindow(false);
+        }
+      }
+    },
+    [clearCloseTimer],
+  );
+
+  const handleResetIslandPosition = useCallback(async () => {
+    clearCloseTimer();
+    try {
+      const next = await resetIslandPosition();
+      setIslandPositionState(next);
+    } catch {
+      setIslandPositionState(DEFAULT_ISLAND_POSITION);
+    }
+  }, [clearCloseTimer]);
+
+  const isSideEdgeDock =
+    islandPosition.dock === "left" || islandPosition.dock === "right";
+  const isSideNotch = isSideEdgeDock && !isEffectiveExpanded;
+  const isBottomFloating =
+    islandPosition.dock === "floating" && islandPosition.yPermille >= 680;
+
   const targetWidth =
     visualMode === "shelf"
       ? SHELF_EXPANDED_WIDTH
       : visualMode === "expanded"
         ? EXPANDED_WIDTH
-        : visualMode === "active"
-          ? ACTIVE_PILL_WIDTH
-          : COLLAPSED_WIDTH;
+        : isSideNotch
+          ? visualMode === "active"
+            ? SIDE_ACTIVE_WIDTH
+            : SIDE_COLLAPSED_WIDTH
+          : visualMode === "active"
+            ? ACTIVE_PILL_WIDTH
+            : COLLAPSED_WIDTH;
 
   const targetHeight =
     visualMode === "shelf"
       ? SHELF_EXPANDED_HEIGHT
       : visualMode === "expanded"
         ? EXPANDED_HEIGHT
-        : visualMode === "active"
-          ? ACTIVE_PILL_HEIGHT
-          : COLLAPSED_HEIGHT;
+        : isSideNotch
+          ? visualMode === "active"
+            ? SIDE_ACTIVE_HEIGHT
+            : SIDE_COLLAPSED_HEIGHT
+          : visualMode === "active"
+            ? ACTIVE_PILL_HEIGHT
+            : COLLAPSED_HEIGHT;
 
-  // Use exact half-height pill radii (17px / 19px) instead of 9999px so Framer Motion's
+  // Use exact half-dimension pill radii instead of 9999px so Framer Motion's
   // spring never overshoots negative (which CSS clamps to 0px square corners mid-transition).
   const targetRadius =
     visualMode === "shelf" || visualMode === "expanded"
       ? 28
-      : visualMode === "active"
-        ? Math.round(ACTIVE_PILL_HEIGHT / 2)
-        : Math.round(COLLAPSED_HEIGHT / 2);
+      : isSideNotch
+        ? Math.round(targetWidth / 2)
+        : visualMode === "active"
+          ? Math.round(ACTIVE_PILL_HEIGHT / 2)
+          : Math.round(COLLAPSED_HEIGHT / 2);
+
+  const mainAlignClass =
+    islandPosition.dock === "left"
+      ? "items-center justify-start pl-1.5"
+      : islandPosition.dock === "right"
+        ? "items-center justify-end pr-1.5"
+        : isBottomFloating
+          ? "items-end justify-center pb-1.5"
+          : "items-start justify-center pt-1.5";
+
+  const dockBadgeLabel =
+    islandPosition.dock === "left"
+      ? "Left Notch"
+      : islandPosition.dock === "right"
+        ? "Right Notch"
+        : islandPosition.dock === "floating"
+          ? "Floating"
+          : null;
 
   return (
-    <main className="flex h-full w-full items-start justify-center bg-transparent pt-1.5">
+    <main className={`flex h-full w-full bg-transparent ${mainAlignClass}`}>
       <motion.section
         aria-label="Kestrel Dynamic Island"
         data-testid="dynamic-island"
         data-expanded={isEffectiveExpanded ? "true" : "false"}
         data-mode={visualMode}
+        data-dock={islandPosition.dock}
         initial={false}
         animate={{
           width: targetWidth,
@@ -1204,6 +1366,9 @@ export function Island() {
           }
         }}
         onClick={() => {
+          if (draggingWindow) {
+            return;
+          }
           if (
             !isEffectiveExpanded &&
             toast?.kind === "success" &&
@@ -1227,42 +1392,68 @@ export function Island() {
             setPinned(true);
           }
         }}
-        className={`relative overflow-hidden border bg-[#131422]/96 text-[#E9E8F8] shadow-[0_16px_38px_-12px_rgba(10,11,24,0.88),inset_0_1px_0_rgba(233,232,248,0.14)] backdrop-blur-xl will-change-[width,height,border-radius] transition-colors ${
-          dragActive || fileDragActive || activeIntercept !== null
-            ? "border-[#8DB9F0]/80 ring-2 ring-[#8DB9F0]/35"
-            : "border-[#2E314A]"
+        className={`relative overflow-hidden border bg-island-bg text-island-ink backdrop-blur-xl will-change-[width,height,border-radius] transition-colors ${
+          dragActive || fileDragActive || activeIntercept !== null || draggingWindow
+            ? "border-island-sky ring-2 ring-island-sky/35"
+            : "border-island-border"
         }`}
-        style={{ transform: "translateZ(0)" }}
+        style={{
+          transform: "translateZ(0)",
+          boxShadow: "var(--island-shadow)",
+        }}
       >
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
-            activeIntercept !== null ? "via-[#8DB9F0]/85" : "via-[#E9E8F8]/35"
-          }`}
+          className="pointer-events-none absolute inset-x-6 top-0 h-px"
+          style={{
+            background:
+              activeIntercept !== null || draggingWindow
+                ? "linear-gradient(90deg, transparent, var(--island-sky), transparent)"
+                : "linear-gradient(90deg, transparent, var(--island-specular), transparent)",
+          }}
         />
 
         <AnimatePresence mode="popLayout" initial={false}>
           {!isEffectiveExpanded ? (
-            <IslandCompactPills
-              dragActive={dragActive}
-              visualMode={visualMode}
-              timeShort={clock.timeShort}
-              hasLiveDownload={hasLiveDownload}
-              primaryItem={primaryItem}
-              downloads={downloads}
-              toast={toast}
-              hasMedia={hasMedia}
-              media={media}
-              hasShelfItems={hasShelfItems}
-              shelfItems={shelfItems}
-              focusTimer={focusTimer}
-              onToastOpenFile={(id) => {
-                void handleOpenCompletedFile(id);
-              }}
-              onToastOpenFolder={(id) => {
-                void handleOpenCompletedFolder(id);
-              }}
-            />
+            isSideNotch ? (
+              <IslandSideNotch
+                dragActive={dragActive}
+                visualMode={visualMode}
+                timeShort={clock.timeShort}
+                hasLiveDownload={hasLiveDownload}
+                primaryItem={primaryItem}
+                toast={toast}
+                hasMedia={hasMedia}
+                media={media}
+                hasShelfItems={hasShelfItems}
+                shelfItems={shelfItems}
+                focusTimer={focusTimer}
+                onStartDrag={(event) => {
+                  void handleStartIslandDrag(event);
+                }}
+              />
+            ) : (
+              <IslandCompactPills
+                dragActive={dragActive}
+                visualMode={visualMode}
+                timeShort={clock.timeShort}
+                hasLiveDownload={hasLiveDownload}
+                primaryItem={primaryItem}
+                downloads={downloads}
+                toast={toast}
+                hasMedia={hasMedia}
+                media={media}
+                hasShelfItems={hasShelfItems}
+                shelfItems={shelfItems}
+                focusTimer={focusTimer}
+                onToastOpenFile={(id) => {
+                  void handleOpenCompletedFile(id);
+                }}
+                onToastOpenFolder={(id) => {
+                  void handleOpenCompletedFolder(id);
+                }}
+              />
+            )
           ) : (
             <motion.div
               key="pill-expanded"
@@ -1270,8 +1461,53 @@ export function Island() {
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, y: -3, filter: "blur(2px)" }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="flex h-full w-full flex-col justify-between p-3.5"
+              className="flex h-full w-full flex-col px-3.5 pt-1.5 pb-3"
             >
+              {/* Top Drag Handle & Re-center Micro-Bar */}
+              <div className="mb-1.5 flex h-4.5 shrink-0 items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center">
+                  {dockBadgeLabel && (
+                    <span className="truncate rounded-full bg-island-chip px-1.5 py-0.5 text-[11px] font-medium leading-none text-island-ink-muted">
+                      {dockBadgeLabel}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="island-drag-handle"
+                  onMouseDown={(event) => {
+                    void handleStartIslandDrag(event);
+                  }}
+                  onClick={(event) => event.stopPropagation()}
+                  aria-label="Drag to move Dynamic Island"
+                  title="Drag to move Island — snaps to Top, Left, or Right edge"
+                  className="flex h-4.5 w-14 shrink-0 cursor-grab items-center justify-center rounded-full border border-transparent bg-island-chip text-island-ink-muted transition-colors hover:border-island-sky/40 hover:bg-island-sky-soft hover:text-island-sky active:cursor-grabbing"
+                >
+                  <DotsSix className="h-3.5 w-3.5" weight="bold" />
+                </button>
+
+                <div className="flex min-w-0 flex-1 items-center justify-end">
+                  {islandPosition.dock !== "top" && (
+                    <button
+                      type="button"
+                      data-testid="island-recenter-btn"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleResetIslandPosition();
+                      }}
+                      aria-label="Reset Dynamic Island to Top Center"
+                      title="Snap back to Top Center"
+                      className="inline-flex h-4.5 cursor-pointer items-center gap-1 rounded-full border border-island-sky/35 bg-island-sky-soft px-2 text-[11px] font-medium leading-none text-island-sky transition-colors hover:border-island-sky"
+                    >
+                      <CrosshairSimple className="h-3 w-3 shrink-0" />
+                      <span>Center</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col justify-between">
               {activeIntercept ? (
                 <IslandInterceptCard
                   intercept={activeIntercept}
@@ -1292,9 +1528,9 @@ export function Island() {
               ) : dragActive ? (
                 <div
                   data-testid="island-url-drop-zone"
-                  className="flex h-full w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[#8DB9F0]/60 bg-[#8DB9F0]/[0.08] px-4 text-center"
+                  className="flex h-full w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-island-sky/60 bg-island-sky-soft px-4 text-center"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#8DB9F0]/40 bg-[#8DB9F0]/18 text-[#8DB9F0]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full border border-island-sky/40 bg-island-sky-soft text-island-sky">
                     {dragHint === "image" ? (
                       <ImageSquare className="h-5 w-5" />
                     ) : (
@@ -1302,12 +1538,12 @@ export function Island() {
                     )}
                   </div>
                   <div className="space-y-0.5">
-                    <div className="text-[13px] font-semibold text-[#E9E8F8]">
+                    <div className="text-[13px] font-semibold text-island-ink">
                       {dragHint === "image"
                         ? "Drop image to download"
                         : "Drop link to download"}
                     </div>
-                    <div className="text-[11px] text-[#A8AACB]">
+                    <div className="text-[11px] text-island-ink-muted">
                       Release to open Quick Download options right here
                     </div>
                   </div>
@@ -1446,6 +1682,7 @@ export function Island() {
                   }}
                 />
               )}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

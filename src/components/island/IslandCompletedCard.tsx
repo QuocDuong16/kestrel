@@ -51,17 +51,17 @@ export function IslandCompletedCard({
         <div className="flex min-w-0 items-center gap-2.5">
           <FileTypeBadge filename={filename} engine="aria2" />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-island-ready">
               <CheckCircle className="h-3.5 w-3.5 shrink-0" weight="fill" />
               <span>Download complete</span>
             </div>
             <div
               title={filename}
-              className="mt-0.5 truncate text-[13px] font-semibold text-[#E9E8F8]"
+              className="mt-0.5 truncate text-[13px] font-semibold text-island-ink"
             >
               {filename}
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-[#A8AACB] tabular-nums">
+            <div className="mt-0.5 truncate text-[11px] text-island-ink-muted tabular-nums">
               {toast.fileSizeBytes && toast.fileSizeBytes > 0
                 ? formatBytes(toast.fileSizeBytes)
                 : "Saved"}
@@ -78,7 +78,7 @@ export function IslandCompletedCard({
           }}
           aria-label="Dismiss completed download notification"
           title="Dismiss"
-          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#2E314A] bg-[#1E2034] text-[#9EA0C2] transition-colors hover:border-[#8DB9F0]/50 hover:text-[#E9E8F8]"
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-sky/50 hover:text-island-ink"
         >
           <X className="h-3 w-3" />
         </button>
@@ -93,7 +93,7 @@ export function IslandCompletedCard({
             event.stopPropagation();
             onOpenFile();
           }}
-          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-xs font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E9E8F8]"
+          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-island-cta px-3 text-xs font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
         >
           <ArrowSquareOut className="h-3.5 w-3.5 shrink-0" weight="bold" />
           <span>Open File</span>
@@ -106,9 +106,9 @@ export function IslandCompletedCard({
             event.stopPropagation();
             onOpenFolder();
           }}
-          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#2E314A] bg-[#1D1F33] px-3 text-xs font-semibold text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/60 hover:bg-[#252842] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#8DB9F0]"
+          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-3 text-xs font-semibold text-island-ink transition-colors hover:border-island-sky/60 hover:bg-island-chip-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
         >
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#8DB9F0]" />
+          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-island-sky" />
           <span>Open Folder</span>
         </button>
       </div>

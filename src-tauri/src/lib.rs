@@ -80,6 +80,7 @@ pub fn run() {
     let manager_for_setup = download_manager.clone();
     let shortcut_combo = initial_settings.global_shortcut.clone();
     let initial_auto_hide = initial_settings.auto_hide_when_idle;
+    let initial_island_position = initial_settings.island_position;
 
     let app_result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -119,9 +120,15 @@ pub fn run() {
             commands::set_island_ignore_cursor,
             commands::set_island_toast_active,
             commands::toggle_island_visibility,
+            commands::get_island_position,
+            commands::begin_island_drag,
+            commands::finish_island_drag,
+            commands::set_island_position,
+            commands::reset_island_position,
             commands::get_system_status,
             commands::get_app_settings,
             commands::set_app_theme,
+            commands::set_island_theme,
             commands::set_auto_hide_when_idle,
             commands::set_autostart_enabled,
             commands::get_downloads_snapshot,
@@ -206,7 +213,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             let handle = app.handle();
-            island::initialize_island(handle, initial_auto_hide)?;
+            island::initialize_island(handle, initial_auto_hide, initial_island_position)?;
             tray::setup_tray(handle)?;
             let pending_uninstalls = uninstaller::sessions::list_pending_sessions();
             if let Some(first_pending) = pending_uninstalls.first() {

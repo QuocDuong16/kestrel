@@ -22,7 +22,8 @@ use crate::media::{
     query_media_session,
 };
 use crate::settings::{
-    AppSettings, SettingsStore, normalize_download_connections, normalize_theme,
+    AppSettings, IslandPosition, SettingsStore, normalize_download_connections,
+    normalize_island_theme, normalize_theme,
 };
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
@@ -34,6 +35,15 @@ use crate::uninstaller::{
 };
 use crate::updater::{UpdateCheckResult, UpdaterState, WhatsNewNotice};
 use crate::{cleaner, dashboard, health, island, platform, shelf, telemetry, uninstaller, updater};
+
+pub const APP_THEME_CHANGED_EVENT: &str = "app:theme-changed";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeChangedPayload {
+    pub theme: String,
+    pub island_theme: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +136,34 @@ pub fn toggle_island_visibility(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub fn get_island_position(state: State<'_, AppState>) -> IslandPosition {
+    state.island_position()
+}
+
+#[tauri::command]
+pub fn begin_island_drag(app: AppHandle) -> Result<(), String> {
+    island::begin_island_drag(&app)
+}
+
+#[tauri::command]
+pub fn finish_island_drag(app: AppHandle) -> Result<IslandPosition, String> {
+    island::finish_island_drag(&app)
+}
+
+#[tauri::command]
+pub fn set_island_position(
+    app: AppHandle,
+    position: IslandPosition,
+) -> Result<IslandPosition, String> {
+    island::set_island_position(&app, position)
+}
+
+#[tauri::command]
+pub fn reset_island_position(app: AppHandle) -> Result<IslandPosition, String> {
+    island::reset_island_position(&app)
+}
+
+#[tauri::command]
 pub fn get_system_status(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -167,6 +205,31 @@ pub fn set_app_theme(
         };
         let _ = dashboard_window.set_theme(Some(native_theme));
     }
+    let _ = app.emit(
+        APP_THEME_CHANGED_EVENT,
+        ThemeChangedPayload {
+            theme: updated.theme.clone(),
+            island_theme: normalize_island_theme(&updated.island_theme).to_string(),
+        },
+    );
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_island_theme(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    island_theme: String,
+) -> Result<AppSettings, String> {
+    let normalized = normalize_island_theme(&island_theme);
+    let updated = settings.update(|s| s.island_theme = normalized.to_string())?;
+    let _ = app.emit(
+        APP_THEME_CHANGED_EVENT,
+        ThemeChangedPayload {
+            theme: normalize_theme(&updated.theme).to_string(),
+            island_theme: updated.island_theme.clone(),
+        },
+    );
     Ok(updated)
 }
 

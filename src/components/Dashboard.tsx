@@ -22,6 +22,7 @@ import {
   onDashboardPrefillDownload,
   onDownloadsProgress,
   onFfmpegStatus,
+  onIslandPositionChanged,
   onUpdaterAvailable,
   onUpdaterProgress,
   openChromeExtensionDownload,
@@ -30,11 +31,14 @@ import {
   pauseDownload,
   pickDownloadFolder,
   regenerateBridgeToken,
+  resetIslandPosition,
   resumeDownload,
   setAutoCategorizeDownloads,
   setAutoHideWhenIdle,
   setAutostartEnabled,
   setDownloadConnections,
+  setIslandPosition,
+  setIslandTheme,
   setSmartBoostSettings,
   takePendingDownloadPrefill,
   type AddDownloadInput,
@@ -45,6 +49,8 @@ import {
   type DownloadPrefill,
   type DownloadsSnapshot,
   type FfmpegStatus,
+  type IslandDock,
+  type IslandThemeMode,
   type SystemStatus,
   type UpdateCheckResult,
   type UpdateProgressEvent,
@@ -142,6 +148,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
     let unlistenFfmpeg: (() => void) | null = null;
     let unlistenUpdateAvail: (() => void) | null = null;
     let unlistenUpdateProg: (() => void) | null = null;
+    let unlistenIslandPos: (() => void) | null = null;
 
     void onDashboardNavigate((nextTab) => {
       if (mounted) {
@@ -193,6 +200,16 @@ export function Dashboard({ initialTab }: DashboardProps) {
       unlistenUpdateProg = fn;
     });
 
+    void onIslandPositionChanged((pos) => {
+      if (mounted) {
+        setAppSettings((prev) =>
+          prev ? { ...prev, islandPosition: pos } : prev,
+        );
+      }
+    }).then((fn) => {
+      unlistenIslandPos = fn;
+    });
+
     return () => {
       mounted = false;
       if (unlistenNav) unlistenNav();
@@ -201,6 +218,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
       if (unlistenFfmpeg) unlistenFfmpeg();
       if (unlistenUpdateAvail) unlistenUpdateAvail();
       if (unlistenUpdateProg) unlistenUpdateProg();
+      if (unlistenIslandPos) unlistenIslandPos();
     };
   }, [syncFromSettings]);
 
@@ -355,6 +373,50 @@ export function Dashboard({ initialTab }: DashboardProps) {
     },
     [],
   );
+
+  const handleSelectIslandTheme = useCallback(
+    async (islandTheme: IslandThemeMode) => {
+      setActionError(null);
+      try {
+        const updated = await setIslandTheme(islandTheme);
+        setAppSettings(updated);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const handleSelectIslandDock = useCallback(
+    async (dock: IslandDock) => {
+      setActionError(null);
+      try {
+        const nextPos = await setIslandPosition({
+          dock,
+          xPermille: dock === "left" ? 0 : dock === "right" ? 1000 : 500,
+          yPermille: appSettings?.islandPosition?.yPermille ?? 360,
+        });
+        setAppSettings((prev) =>
+          prev ? { ...prev, islandPosition: nextPos } : prev,
+        );
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [appSettings],
+  );
+
+  const handleResetIslandPosition = useCallback(async () => {
+    setActionError(null);
+    try {
+      const nextPos = await resetIslandPosition();
+      setAppSettings((prev) =>
+        prev ? { ...prev, islandPosition: nextPos } : prev,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   const handleToggleAutoCategorize = useCallback(async () => {
     setActionError(null);
@@ -611,6 +673,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
             <SettingsView
               theme={theme}
               onSelectTheme={setTheme}
+              onSelectIslandTheme={handleSelectIslandTheme}
+              onSelectIslandDock={handleSelectIslandDock}
+              onResetIslandPosition={handleResetIslandPosition}
               status={status}
               appSettings={appSettings}
               bridge={bridge}

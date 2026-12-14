@@ -74,7 +74,7 @@ export function IslandCompactPills({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.94 }}
         transition={{ duration: 0.14, ease: "easeOut" }}
-        className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-[#8DB9F0]"
+        className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-island-sky"
       >
         <Link className="h-3.5 w-3.5 shrink-0" />
         <span>Drop link to download</span>
@@ -93,16 +93,16 @@ export function IslandCompactPills({
         className="flex h-full w-full cursor-pointer items-center justify-between px-3.5"
       >
         <div className="flex items-center gap-2">
-          <KestrelMark className="h-3.5 w-3.5 text-[#8DB9F0]" />
+          <KestrelMark className="h-3.5 w-3.5 text-island-sky" />
           <span
-            className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+            className="h-1.5 w-1.5 rounded-full bg-island-ready"
             title="Kestrel standby"
           />
         </div>
 
         <span
           data-testid="island-clock-compact"
-          className="tabular-nums text-[12.5px] font-medium tracking-tight text-[#E9E8F8]"
+          className="tabular-nums text-[12.5px] font-medium tracking-tight text-island-ink"
         >
           {timeShort}
         </span>
@@ -131,11 +131,11 @@ export function IslandCompactPills({
             strokeWidth={2.4}
             paused={primaryItem.status === "paused"}
           />
-          <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+          <span className="truncate text-[12px] font-medium text-island-ink">
             {primaryItem.filename}
           </span>
           {downloads.activeCount > 1 && (
-            <span className="shrink-0 rounded-full bg-[#E9E8F8]/12 px-1.5 py-0.5 text-[11px] font-medium text-[#E9E8F8] tabular-nums">
+            <span className="shrink-0 rounded-full bg-island-chip-hover px-1.5 py-0.5 text-[11px] font-medium text-island-ink tabular-nums">
               +{downloads.activeCount - 1}
             </span>
           )}
@@ -145,8 +145,8 @@ export function IslandCompactPills({
           data-testid="island-download-speed"
           className={`shrink-0 tabular-nums text-[11.5px] font-semibold ${
             primaryItem.status === "paused"
-              ? "text-[#F5B69E]"
-              : "text-[#8DB9F0]"
+              ? "text-island-sunset"
+              : "text-island-sky"
           }`}
         >
           {primaryItem.status === "paused"
@@ -170,13 +170,13 @@ export function IslandCompactPills({
       >
         <div className="flex min-w-0 items-center gap-2">
           {toast.kind === "error" ? (
-            <WarningCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <WarningCircle className="h-4 w-4 shrink-0 text-status-error" />
           ) : (
-            <CheckCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle className="h-4 w-4 shrink-0 text-island-ready" />
           )}
           <span
             className={`truncate text-[12px] font-medium ${
-              toast.kind === "error" ? "text-rose-200" : "text-emerald-100"
+              toast.kind === "error" ? "text-status-error" : "text-island-ink"
             }`}
           >
             {toast.title}
@@ -192,7 +192,7 @@ export function IslandCompactPills({
               }}
               aria-label="Open downloaded file"
               title="Open file"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/30"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-ready-soft text-island-ready transition-colors hover:bg-island-sky-soft hover:text-island-sky"
             >
               <ArrowSquareOut className="h-3.5 w-3.5" />
             </button>
@@ -204,7 +204,7 @@ export function IslandCompactPills({
               }}
               aria-label="Open containing folder"
               title="Open folder"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/30"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-ready-soft text-island-ready transition-colors hover:bg-island-sky-soft hover:text-island-sky"
             >
               <FolderOpen className="h-3.5 w-3.5" />
             </button>
@@ -238,11 +238,11 @@ export function IslandCompactPills({
             paused={isPaused || isBreak}
           />
           {isBreak ? (
-            <Coffee className="h-3.5 w-3.5 shrink-0 text-[#F5B69E]" weight="duotone" />
+            <Coffee className="h-3.5 w-3.5 shrink-0 text-island-sunset" weight="duotone" />
           ) : (
-            <Timer className="h-3.5 w-3.5 shrink-0 text-[#8DB9F0]" weight="duotone" />
+            <Timer className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
           )}
-          <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+          <span className="truncate text-[12px] font-medium text-island-ink">
             {isPaused ? "Paused" : isBreak ? "Break" : "Focus"}
           </span>
         </div>
@@ -250,7 +250,7 @@ export function IslandCompactPills({
         <span
           data-testid="island-focus-pill-time"
           className={`shrink-0 font-mono text-[12px] font-semibold tabular-nums ${
-            isPaused || isBreak ? "text-[#F5B69E]" : "text-[#8DB9F0]"
+            isPaused || isBreak ? "text-island-sunset" : "text-island-sky"
           }`}
         >
           {focusTimer.formattedTime}
@@ -277,13 +277,13 @@ export function IslandCompactPills({
               alt=""
               className={`h-5.5 w-5.5 shrink-0 rounded-md object-cover ring-1 transition-all duration-300 ${
                 media.playbackState === "playing"
-                  ? "scale-100 ring-[#8DB9F0]/60"
-                  : "scale-95 opacity-70 ring-[#E9E8F8]/20"
+                  ? "scale-100 ring-island-sky/60"
+                  : "scale-95 opacity-70 ring-island-chip-border"
               }`}
             />
           ) : (
             <span
-              className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#8DB9F0]/35 via-[#E9E8F8]/20 to-[#F5B69E]/35 text-[#E9E8F8] ring-1 ring-[#E9E8F8]/15 ${
+              className={`flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-island-sky-soft text-island-sky ring-1 ring-island-chip-border ${
                 media.playbackState === "playing"
                   ? "kestrel-vinyl-spin"
                   : "opacity-65"
@@ -292,7 +292,7 @@ export function IslandCompactPills({
               <VinylRecord className="h-3.5 w-3.5" />
             </span>
           )}
-          <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+          <span className="truncate text-[12px] font-medium text-island-ink">
             {media.title || media.artist}
           </span>
         </div>
@@ -316,16 +316,16 @@ export function IslandCompactPills({
         className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#8DB9F0]/20 text-[#8DB9F0]">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-island-sky-soft text-island-sky">
             <Paperclip className="h-3 w-3" />
           </span>
-          <span className="truncate text-[12px] font-medium text-[#E9E8F8]">
+          <span className="truncate text-[12px] font-medium text-island-ink">
             {shelfItems.length === 1
               ? shelfItems[0].name
               : `${shelfItems.length} items on Shelf`}
           </span>
         </div>
-        <span className="shrink-0 rounded-full bg-[#8DB9F0]/18 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#8DB9F0]">
+        <span className="shrink-0 rounded-full bg-island-sky-soft px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-island-sky">
           Shelf
         </span>
       </motion.div>

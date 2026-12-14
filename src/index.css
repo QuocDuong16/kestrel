@@ -32,6 +32,26 @@
   --color-status-error-soft: var(--status-error-soft);
   --color-status-error-border: var(--status-error-border);
   --color-track: var(--track-bg);
+  --color-island-bg: var(--island-bg);
+  --color-island-border: var(--island-border);
+  --color-island-ink: var(--island-ink);
+  --color-island-ink-secondary: var(--island-ink-secondary);
+  --color-island-ink-muted: var(--island-ink-muted);
+  --color-island-ink-faint: var(--island-ink-faint);
+  --color-island-chip: var(--island-chip);
+  --color-island-chip-hover: var(--island-chip-hover);
+  --color-island-chip-border: var(--island-chip-border);
+  --color-island-recessed: var(--island-recessed);
+  --color-island-track: var(--island-track);
+  --color-island-sky: var(--island-sky);
+  --color-island-sky-soft: var(--island-sky-soft);
+  --color-island-sunset: var(--island-sunset);
+  --color-island-sunset-soft: var(--island-sunset-soft);
+  --color-island-ready: var(--island-ready);
+  --color-island-ready-soft: var(--island-ready-soft);
+  --color-island-cta: var(--island-cta);
+  --color-island-cta-hover: var(--island-cta-hover);
+  --color-island-cta-ink: var(--island-cta-ink);
 }
 
 /* Twilight Air (Light) — signature Soft Lavender (#E9E8F8), Sky Blue (#8DB9F0), Sunset Peach (#F5B69E) */
@@ -120,6 +140,64 @@
   --scrollbar-hover: #464a6c;
   --backdrop-scrim: rgba(7, 8, 16, 0.68);
   caret-color: #8db9f0;
+}
+
+/* Dynamic Island Semantic Surface Tokens — Midnight Twilight (Dark) */
+:root,
+:root[data-island-theme="dark"] {
+  --island-bg: rgba(19, 20, 34, 0.96);
+  --island-border: #2e314a;
+  --island-shadow:
+    0 16px 38px -12px rgba(10, 11, 24, 0.88),
+    inset 0 1px 0 rgba(233, 232, 248, 0.14);
+  --island-specular: rgba(233, 232, 248, 0.35);
+  --island-ink: #e9e8f8;
+  --island-ink-secondary: #c9cbe6;
+  --island-ink-muted: #a2a4c6;
+  --island-ink-faint: #74779c;
+  --island-chip: rgba(233, 232, 248, 0.06);
+  --island-chip-hover: rgba(233, 232, 248, 0.14);
+  --island-chip-border: rgba(233, 232, 248, 0.13);
+  --island-recessed: #1b1d30;
+  --island-track: rgba(233, 232, 248, 0.13);
+  --island-sky: #8db9f0;
+  --island-sky-soft: rgba(141, 185, 240, 0.18);
+  --island-sunset: #f5b69e;
+  --island-sunset-soft: rgba(245, 182, 158, 0.18);
+  --island-ready: #34d399;
+  --island-ready-soft: rgba(52, 211, 153, 0.16);
+  --island-cta: #8db9f0;
+  --island-cta-hover: #a4c8f5;
+  --island-cta-ink: #11182b;
+}
+
+/* Dynamic Island Semantic Surface Tokens — Twilight Air (Light) */
+:root[data-island-theme="light"] {
+  --island-bg: rgba(247, 246, 253, 0.96);
+  --island-border: #c5c2e2;
+  --island-shadow:
+    0 14px 30px -10px rgba(30, 29, 58, 0.24),
+    0 2px 8px -2px rgba(30, 29, 58, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --island-specular: rgba(255, 255, 255, 0.92);
+  --island-ink: #1e1d3a;
+  --island-ink-secondary: #3b3a5e;
+  --island-ink-muted: #5a597c;
+  --island-ink-faint: #7b7a9e;
+  --island-chip: rgba(43, 41, 86, 0.055);
+  --island-chip-hover: rgba(43, 41, 86, 0.11);
+  --island-chip-border: rgba(43, 41, 86, 0.14);
+  --island-recessed: #eceaf8;
+  --island-track: rgba(43, 41, 86, 0.12);
+  --island-sky: #2a5ea8;
+  --island-sky-soft: rgba(141, 185, 240, 0.28);
+  --island-sunset: #9e4a2b;
+  --island-sunset-soft: rgba(245, 182, 158, 0.34);
+  --island-ready: #0d8a62;
+  --island-ready-soft: rgba(16, 185, 129, 0.16);
+  --island-cta: #2b2956;
+  --island-cta-hover: #38356e;
+  --island-cta-ink: #ffffff;
 }
 
 html,

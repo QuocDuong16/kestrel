@@ -4,6 +4,18 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-14
+
+### Added
+- **Movable Dynamic Island with Magnetic Side Notch & One-Click Re-center**:
+  - Added a dedicated top grip handle (`DotsSix`) on the expanded Dynamic Island (and bottom grip on Side Notch) powered by native window dragging (`begin_island_drag` → `startDragging` → `finish_island_drag`) so moving the Island never conflicts with File Shelf drags or clicks.
+  - Added magnetic edge snapping (`src-tauri/src/island.rs`) with persistent anchor ratios (`settings.json`): releasing near the left or right screen edge transforms the collapsed Island into a sleek vertical **Side Notch** (`IslandSideNotch.tsx`) showing stacked clock digits, vertical download ring, spinning vinyl + equalizer, vertical Focus countdown, or Shelf badge, and smoothly expands cards inward (left edge expands right; right edge expands left; lower floating pills expand upward).
+  - Updated transparent click-through hit-testing and Auto-hide peek strips to adapt dynamically to the active dock edge (`Top`, `Left`, `Right`, `Floating`).
+  - Added one-click **Center** re-center button directly on the Island when off-center, **Reset Island Position (Center)** in the System Tray menu, and **Dynamic Island dock position** (`Top Center` / `Left Notch` / `Right Notch` / `Reset`) in **Settings**.
+- **Dynamic Island Light & Dark Theme Support**:
+  - Built a dedicated `--island-*` semantic surface token palette in `src/index.css` covering both **Twilight Air (Light)** frosted lavender-white glass (`#F7F6FD/96`, `#1E1D3A` ink, WCAG AA Sky `#2A5EA8` & Sunset `#9E4A2B` accents) and **Midnight Twilight (Dark)** across `Island.tsx`, all Island cards, `IslandSideNotch`, `IslandShelfView`, `SystemGlanceStrip`, `ProgressRing`, `AudioVisualizer`, and `ChunkProgressBar`.
+  - Added real-time `app:theme-changed` synchronization from Rust plus a **Dynamic Island theme** selector in **Settings** (`Follow App`, `Always Light`, `Always Dark`).
+
 ## [0.4.2] - 2026-12-14
 
 ### Added

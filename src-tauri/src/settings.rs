@@ -7,9 +7,61 @@ use tracing::warn;
 
 pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
 pub const DEFAULT_THEME: &str = "light";
+pub const DEFAULT_ISLAND_THEME: &str = "follow";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
 pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
 pub const DEFAULT_AUTO_CATEGORIZE_DOWNLOADS: bool = true;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandDock {
+    #[default]
+    Top,
+    Left,
+    Right,
+    Floating,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandPosition {
+    #[serde(default)]
+    pub dock: IslandDock,
+    /// Horizontal anchor ratio in permille (`0..=1000`), used for Floating mode.
+    #[serde(default = "default_x_permille")]
+    pub x_permille: u16,
+    /// Vertical anchor ratio in permille (`0..=1000`), used for Left/Right Edge and Floating modes.
+    #[serde(default = "default_y_permille")]
+    pub y_permille: u16,
+}
+
+fn default_x_permille() -> u16 {
+    500
+}
+
+fn default_y_permille() -> u16 {
+    360
+}
+
+impl Default for IslandPosition {
+    fn default() -> Self {
+        Self {
+            dock: IslandDock::Top,
+            x_permille: default_x_permille(),
+            y_permille: default_y_permille(),
+        }
+    }
+}
+
+impl IslandPosition {
+    pub fn sanitized(self) -> Self {
+        Self {
+            dock: self.dock,
+            x_permille: self.x_permille.clamp(40, 960),
+            y_permille: self.y_permille.clamp(60, 940),
+        }
+    }
+}
 
 pub fn normalize_download_connections(raw: u32) -> u32 {
     match raw {
@@ -25,6 +77,16 @@ pub fn normalize_theme(raw: &str) -> &'static str {
         "dark"
     } else {
         "light"
+    }
+}
+
+pub fn normalize_island_theme(raw: &str) -> &'static str {
+    if raw.eq_ignore_ascii_case("dark") {
+        "dark"
+    } else if raw.eq_ignore_ascii_case("light") {
+        "light"
+    } else {
+        "follow"
     }
 }
 
@@ -51,6 +113,10 @@ pub struct AppSettings {
     pub pending_release_notes: Option<PendingReleaseNotes>,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_island_theme")]
+    pub island_theme: String,
+    #[serde(default)]
+    pub island_position: IslandPosition,
     #[serde(default)]
     pub smart_boost_enabled: bool,
     #[serde(default = "default_smart_boost_threshold")]
@@ -67,6 +133,10 @@ fn default_shortcut() -> String {
 
 fn default_theme() -> String {
     DEFAULT_THEME.to_string()
+}
+
+fn default_island_theme() -> String {
+    DEFAULT_ISLAND_THEME.to_string()
 }
 
 fn default_smart_boost_threshold() -> u8 {
@@ -90,6 +160,8 @@ impl Default for AppSettings {
             last_seen_version: None,
             pending_release_notes: None,
             theme: default_theme(),
+            island_theme: default_island_theme(),
+            island_position: IslandPosition::default(),
             smart_boost_enabled: false,
             smart_boost_threshold_percent: DEFAULT_SMART_BOOST_THRESHOLD,
             download_connections: DEFAULT_DOWNLOAD_CONNECTIONS,
@@ -179,8 +251,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AppSettings, DEFAULT_DOWNLOAD_CONNECTIONS, DEFAULT_GLOBAL_SHORTCUT, DEFAULT_THEME,
-        SettingsStore, normalize_download_connections, normalize_theme,
+        AppSettings, DEFAULT_DOWNLOAD_CONNECTIONS, DEFAULT_GLOBAL_SHORTCUT, DEFAULT_ISLAND_THEME,
+        DEFAULT_THEME, IslandDock, IslandPosition, SettingsStore, normalize_download_connections,
+        normalize_island_theme, normalize_theme,
     };
 
     #[test]
@@ -192,6 +265,8 @@ mod tests {
         assert_eq!(store.get(), AppSettings::default());
         assert_eq!(store.get().global_shortcut, DEFAULT_GLOBAL_SHORTCUT);
         assert_eq!(store.get().theme, DEFAULT_THEME);
+        assert_eq!(store.get().island_theme, DEFAULT_ISLAND_THEME);
+        assert_eq!(store.get().island_position, IslandPosition::default());
         assert!(!store.get().auto_hide_when_idle);
         assert!(!store.get().smart_boost_enabled);
         assert_eq!(store.get().smart_boost_threshold_percent, 85);
@@ -206,6 +281,13 @@ mod tests {
                 s.auto_hide_when_idle = true;
                 s.default_download_dir = Some("/tmp/kestrel-dl".to_string());
                 s.theme = normalize_theme("DARK").to_string();
+                s.island_theme = normalize_island_theme("LIGHT").to_string();
+                s.island_position = IslandPosition {
+                    dock: IslandDock::Right,
+                    x_permille: 950,
+                    y_permille: 420,
+                }
+                .sanitized();
                 s.smart_boost_enabled = true;
                 s.smart_boost_threshold_percent = 80;
                 s.download_connections = normalize_download_connections(8);
@@ -218,7 +300,11 @@ mod tests {
         assert_eq!(updated.download_connections, 8);
         assert!(!updated.auto_categorize_downloads);
         assert_eq!(updated.theme, "dark");
+        assert_eq!(updated.island_theme, "light");
+        assert_eq!(updated.island_position.dock, IslandDock::Right);
         assert_eq!(normalize_theme("anything-else"), "light");
+        assert_eq!(normalize_island_theme("dark"), "dark");
+        assert_eq!(normalize_island_theme("unknown"), "follow");
         assert_eq!(normalize_download_connections(2), 4);
         assert_eq!(normalize_download_connections(8), 8);
         assert_eq!(normalize_download_connections(32), 16);

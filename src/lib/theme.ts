@@ -1,11 +1,62 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { setAppTheme, type KestrelTheme } from "./tauri";
+import {
+  setAppTheme,
+  type IslandThemeMode,
+  type KestrelTheme,
+} from "./tauri";
 
 const THEME_STORAGE_KEY = "kestrel:theme";
+const ISLAND_THEME_STORAGE_KEY = "kestrel:island-theme";
 
 export function normalizeTheme(raw: string | null | undefined): KestrelTheme {
   return raw === "dark" ? "dark" : "light";
+}
+
+export function normalizeIslandTheme(
+  raw: string | null | undefined,
+): IslandThemeMode {
+  if (raw === "dark" || raw === "light") {
+    return raw;
+  }
+  return "follow";
+}
+
+export function resolveEffectiveIslandTheme(
+  appTheme: KestrelTheme,
+  islandTheme: IslandThemeMode,
+): KestrelTheme {
+  if (islandTheme === "dark" || islandTheme === "light") {
+    return islandTheme;
+  }
+  return appTheme;
+}
+
+export function getInitialIslandTheme(): IslandThemeMode {
+  if (typeof window === "undefined") {
+    return "follow";
+  }
+  try {
+    const stored = window.localStorage.getItem(ISLAND_THEME_STORAGE_KEY);
+    return normalizeIslandTheme(stored);
+  } catch {
+    return "follow";
+  }
+}
+
+export function applyIslandTheme(effectiveTheme: KestrelTheme): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  document.documentElement.dataset.islandTheme = effectiveTheme;
+}
+
+export function persistIslandThemeLocal(mode: IslandThemeMode): void {
+  try {
+    window.localStorage.setItem(ISLAND_THEME_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage write errors.
+  }
 }
 
 export function getInitialTheme(): KestrelTheme {
@@ -33,6 +84,7 @@ export function applyTheme(theme: KestrelTheme): void {
   }
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
+  applyIslandTheme(resolveEffectiveIslandTheme(theme, getInitialIslandTheme()));
 }
 
 export function useTheme() {

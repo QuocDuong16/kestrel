@@ -34,7 +34,7 @@ export function ChunkProgressBar({
         ? "h-1.5"
         : "h-[5px]";
 
-  const trackBg = tone === "island" ? "bg-[#E9E8F8]/[0.11]" : "bg-track";
+  const trackBg = tone === "island" ? "bg-island-track" : "bg-track";
 
   if (isMerging) {
     return (
@@ -57,18 +57,18 @@ export function ChunkProgressBar({
     const segRadius = size === "inspector" ? "rounded-[3px]" : "rounded-[1.5px]";
     const fillColor = isComplete
       ? tone === "island"
-        ? "bg-emerald-400"
+        ? "bg-island-ready"
         : "bg-status-ready-dot"
       : isError
         ? tone === "island"
-          ? "bg-rose-400"
+          ? "bg-rose-500"
           : "bg-status-error"
         : isPaused
           ? tone === "island"
-            ? "bg-[#F5B69E]"
+            ? "bg-island-sunset"
             : "bg-sunset-accent"
           : tone === "island"
-            ? "bg-[#8DB9F0]"
+            ? "bg-island-sky"
             : "bg-sky-accent";
 
     return (
@@ -103,18 +103,18 @@ export function ChunkProgressBar({
 
   const solidFill = isComplete
     ? tone === "island"
-      ? "bg-emerald-400"
+      ? "bg-island-ready"
       : "bg-status-ready-dot"
     : isError
       ? tone === "island"
-        ? "bg-rose-400"
+        ? "bg-rose-500"
         : "bg-status-error"
       : isPaused
         ? tone === "island"
-          ? "bg-[#F5B69E]"
+          ? "bg-island-sunset"
           : "bg-sunset-accent"
         : tone === "island"
-          ? "bg-[#8DB9F0]"
+          ? "bg-island-sky"
           : "bg-sky-accent";
 
   return (

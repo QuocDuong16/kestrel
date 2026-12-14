@@ -715,4 +715,90 @@ describe("Island", () => {
       expect(openFolderSpy).toHaveBeenCalledWith("gid-done-2");
     });
   });
+
+  it("renders vertical Side Notch when docked to edge, exposes drag handle, and recenters to Top", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getIslandPosition").mockResolvedValue({
+      dock: "right",
+      xPermille: 1000,
+      yPermille: 450,
+    });
+    const beginDragSpy = vi
+      .spyOn(tauriBridge, "beginIslandDrag")
+      .mockResolvedValue();
+    const nativeDragSpy = vi
+      .spyOn(tauriBridge, "startIslandNativeDrag")
+      .mockResolvedValue();
+    const finishDragSpy = vi
+      .spyOn(tauriBridge, "finishIslandDrag")
+      .mockResolvedValue({ dock: "left", xPermille: 0, yPermille: 480 });
+    const resetSpy = vi
+      .spyOn(tauriBridge, "resetIslandPosition")
+      .mockResolvedValue({ dock: "top", xPermille: 500, yPermille: 360 });
+
+    render(<Island />);
+
+    const island = screen.getByTestId("dynamic-island");
+    await waitFor(() => {
+      expect(island).toHaveAttribute("data-dock", "right");
+    });
+    expect(screen.getByTestId("island-side-notch")).toBeInTheDocument();
+
+    // Hover expands the card and reveals the drag handle + Center button.
+    fireEvent.mouseEnter(island);
+    const dragHandle = await screen.findByTestId("island-drag-handle");
+    fireEvent.mouseDown(dragHandle, { button: 0 });
+
+    await waitFor(() => {
+      expect(beginDragSpy).toHaveBeenCalledTimes(1);
+      expect(nativeDragSpy).toHaveBeenCalledTimes(1);
+      expect(finishDragSpy).toHaveBeenCalledTimes(1);
+      expect(island).toHaveAttribute("data-dock", "left");
+    });
+
+    const recenterBtn = screen.getByTestId("island-recenter-btn");
+    fireEvent.click(recenterBtn);
+
+    await waitFor(() => {
+      expect(resetSpy).toHaveBeenCalledTimes(1);
+      expect(island).toHaveAttribute("data-dock", "top");
+    });
+    expect(screen.queryByTestId("island-recenter-btn")).not.toBeInTheDocument();
+  });
+
+  it("syncs Dynamic Island light/dark theme from settings and live app:theme-changed events", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getAppSettings").mockResolvedValue({
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      islandTheme: "follow",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+    });
+    const themeListenerRef: {
+      current?: (payload: tauriBridge.ThemeChangedPayload) => void;
+    } = {};
+    vi.spyOn(tauriBridge, "onAppThemeChanged").mockImplementation(async (cb) => {
+      themeListenerRef.current = cb;
+      return () => {};
+    });
+
+    render(<Island />);
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.islandTheme).toBe("light");
+    });
+
+    // Switching app theme to dark with follow mode flips Island to dark.
+    themeListenerRef.current?.({ theme: "dark", islandTheme: "follow" });
+    expect(document.documentElement.dataset.islandTheme).toBe("dark");
+
+    // Explicit Always Light override keeps Island light even on dark app theme.
+    themeListenerRef.current?.({ theme: "dark", islandTheme: "light" });
+    expect(document.documentElement.dataset.islandTheme).toBe("light");
+  });
 });

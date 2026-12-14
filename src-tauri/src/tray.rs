@@ -17,6 +17,7 @@ const TRAY_ID: &str = "kestrel-tray";
 const MENU_UPDATE_AVAILABLE: &str = "update_available";
 const MENU_RESUME_UNINSTALL: &str = "resume_uninstall";
 const MENU_TOGGLE_ISLAND: &str = "toggle_island";
+const MENU_RESET_ISLAND_POSITION: &str = "reset_island_position";
 const MENU_OPEN_DASHBOARD: &str = "open_dashboard";
 const MENU_AUTO_HIDE: &str = "toggle_auto_hide";
 const MENU_AUTOSTART: &str = "toggle_autostart";
@@ -95,6 +96,14 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
     };
     let toggle_item = MenuItem::with_id(app, MENU_TOGGLE_ISLAND, toggle_label, true, None::<&str>)
         .map_err(|err| format!("failed to create toggle tray item: {err}"))?;
+    let reset_position_item = MenuItem::with_id(
+        app,
+        MENU_RESET_ISLAND_POSITION,
+        "Reset Island Position (Center)",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| format!("failed to create reset position tray item: {err}"))?;
     let open_dashboard_item = MenuItem::with_id(
         app,
         MENU_OPEN_DASHBOARD,
@@ -132,6 +141,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         app,
         &[
             &toggle_item,
+            &reset_position_item,
             &open_dashboard_item,
             &sep1,
             &auto_hide_item,
@@ -175,6 +185,11 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                 }
                 Err(err) => warn!(error = %err, "failed to toggle island from tray menu"),
             },
+            MENU_RESET_ISLAND_POSITION => {
+                if let Err(err) = island::reset_island_position(app_handle) {
+                    warn!(error = %err, "failed to reset island position from tray menu");
+                }
+            }
             MENU_OPEN_DASHBOARD => {
                 dashboard::open_dashboard_async(app_handle.clone(), None);
             }

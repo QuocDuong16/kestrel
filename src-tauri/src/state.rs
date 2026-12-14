@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::download::{DownloadPrefill, PendingIntercept};
+use crate::settings::IslandPosition;
 
 /// Visual display footprint of the Dynamic Island host window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,9 @@ pub struct AppState {
     has_pending_intercept: AtomicBool,
     has_shelf_items: AtomicBool,
     ignoring_cursor: AtomicBool,
+    island_dragging: AtomicBool,
     island_mode: AtomicU8,
+    island_position: Mutex<IslandPosition>,
     pending_download_prefill: Mutex<Option<DownloadPrefill>>,
     pending_intercepts: Mutex<VecDeque<PendingIntercept>>,
 }
@@ -160,12 +163,33 @@ impl AppState {
         self.ignoring_cursor.store(ignoring, Ordering::Relaxed);
     }
 
+    pub fn is_island_dragging(&self) -> bool {
+        self.island_dragging.load(Ordering::Relaxed)
+    }
+
+    pub fn set_island_dragging(&self, dragging: bool) {
+        self.island_dragging.store(dragging, Ordering::Relaxed);
+    }
+
     pub fn island_mode(&self) -> IslandMode {
         IslandMode::from_u8(self.island_mode.load(Ordering::Relaxed))
     }
 
     pub fn set_island_mode(&self, mode: IslandMode) {
         self.island_mode.store(mode as u8, Ordering::Relaxed);
+    }
+
+    pub fn island_position(&self) -> IslandPosition {
+        self.island_position
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or_default()
+    }
+
+    pub fn set_island_position(&self, position: IslandPosition) {
+        if let Ok(mut guard) = self.island_position.lock() {
+            *guard = position.sanitized();
+        }
     }
 
     /// Island is effectively visible unless hidden by the user, fullscreen app, or idle auto-hide.

@@ -54,19 +54,19 @@ interface IslandShelfViewProps {
 function ShelfKindIcon({ kind }: { kind: ShelfItemKind }) {
   switch (kind) {
     case "video":
-      return <FileVideo className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+      return <FileVideo className="h-3.5 w-3.5 text-island-sky" />;
     case "image":
-      return <FileImage className="h-3.5 w-3.5 text-[#F5B69E]" />;
+      return <FileImage className="h-3.5 w-3.5 text-island-sunset" />;
     case "audio":
-      return <FileAudio className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+      return <FileAudio className="h-3.5 w-3.5 text-island-sky" />;
     case "archive":
-      return <Archive className="h-3.5 w-3.5 text-[#F5B69E]" />;
+      return <Archive className="h-3.5 w-3.5 text-island-sunset" />;
     case "folder":
-      return <Folder className="h-3.5 w-3.5 text-[#8DB9F0]" />;
+      return <Folder className="h-3.5 w-3.5 text-island-sky" />;
     case "text":
-      return <FileText className="h-3.5 w-3.5 text-[#E9E8F8]" />;
+      return <FileText className="h-3.5 w-3.5 text-island-ink" />;
     default:
-      return <File className="h-3.5 w-3.5 text-[#A8AACB]" />;
+      return <File className="h-3.5 w-3.5 text-island-ink-muted" />;
   }
 }
 
@@ -162,13 +162,13 @@ export function IslandShelfView({
       {/* Header row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#8DB9F0]/30 bg-[#8DB9F0]/15 text-[#8DB9F0]">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-island-sky/30 bg-island-sky-soft text-island-sky">
             <Paperclip className="h-3.5 w-3.5" weight="duotone" />
           </span>
-          <span className="text-[12.5px] font-semibold text-[#E9E8F8]">
+          <span className="text-[12.5px] font-semibold text-island-ink">
             File Shelf
           </span>
-          <span className="rounded-full bg-[#E9E8F8]/10 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[#A8AACB]">
+          <span className="rounded-full bg-island-chip-hover px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-island-ink-muted">
             {items.length}
           </span>
           <button
@@ -177,7 +177,7 @@ export function IslandShelfView({
               event.stopPropagation();
               onSwitchToMain();
             }}
-            className="cursor-pointer rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/40 hover:text-[#E9E8F8]"
+            className="cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2 py-0.5 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:text-island-ink"
           >
             {hasOtherActivity ? "Now Playing" : "Overview"}
           </button>
@@ -194,7 +194,7 @@ export function IslandShelfView({
               }}
               onClick={(event) => event.stopPropagation()}
               title="Drag all shelf files into another app"
-              className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-[#8DB9F0]/35 bg-[#8DB9F0]/16 px-2 text-[11px] font-semibold text-[#8DB9F0] transition-colors hover:bg-[#8DB9F0]/26 active:cursor-grabbing"
+              className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-island-sky/35 bg-island-sky-soft px-2 text-[11px] font-semibold text-island-sky transition-colors hover:border-island-sky/60 active:cursor-grabbing"
             >
               <DotsSixVertical className="h-3 w-3" />
               <span>Drag All</span>
@@ -209,7 +209,7 @@ export function IslandShelfView({
               }}
               aria-label="Clear File Shelf"
               title="Clear all items from Shelf"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-status-error-border hover:text-status-error"
             >
               <Trash className="h-3 w-3" />
             </button>
@@ -222,7 +222,7 @@ export function IslandShelfView({
             }}
             aria-label={pinned ? "Unpin and collapse Island" : "Pin Island open"}
             title={pinned ? "Unpin and collapse" : "Pin open"}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-border hover:text-island-ink"
           >
             {pinned ? <PushPinSlash className="h-3 w-3" /> : <PushPin className="h-3 w-3" />}
           </button>
@@ -232,11 +232,11 @@ export function IslandShelfView({
       {/* Shelf item list / drop zone */}
       <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
         {items.length === 0 ? (
-          <div className="flex h-full min-h-[78px] flex-col items-center justify-center rounded-xl border border-dashed border-[#E9E8F8]/16 bg-[#E9E8F8]/[0.03] px-3 text-center">
-            <span className="text-[11.5px] font-medium text-[#C9CBE6]">
+          <div className="flex h-full min-h-[78px] flex-col items-center justify-center rounded-xl border border-dashed border-island-chip-border bg-island-chip px-3 text-center">
+            <span className="text-[11.5px] font-medium text-island-ink-secondary">
               Drop files, images, or press Ctrl+V
             </span>
-            <span className="mt-0.5 text-[11px] text-[#7C7FA4]">
+            <span className="mt-0.5 text-[11px] text-island-ink-faint">
               Hold items here, compress, or drag straight into Zalo / Discord / Gmail
             </span>
           </div>
@@ -254,18 +254,18 @@ export function IslandShelfView({
                   onDragItems([item.id]);
                 }}
                 title="Drag out into Zalo, Discord, Gmail, or Explorer"
-                className="group flex cursor-grab items-center justify-between gap-2 rounded-xl border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.045] px-2 py-1.5 transition-colors hover:border-[#8DB9F0]/45 hover:bg-[#8DB9F0]/[0.09] active:cursor-grabbing"
+                className="group flex cursor-grab items-center justify-between gap-2 rounded-xl border border-island-chip-border bg-island-chip px-2 py-1.5 transition-colors hover:border-island-sky/45 hover:bg-island-sky-soft active:cursor-grabbing"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <DotsSixVertical className="h-3 w-3 shrink-0 text-[#686B8F] group-hover:text-[#8DB9F0]" />
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#E9E8F8]/[0.07]">
+                  <DotsSixVertical className="h-3 w-3 shrink-0 text-island-ink-faint group-hover:text-island-sky" />
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-island-chip-hover">
                     <ShelfKindIcon kind={item.kind} />
                   </span>
                   <div className="min-w-0 flex-1 leading-tight">
-                    <div className="truncate text-[11.5px] font-medium text-[#E9E8F8]">
+                    <div className="truncate text-[11.5px] font-medium text-island-ink">
                       {item.name}
                     </div>
-                    <div className="truncate text-[11px] tabular-nums text-[#8F93B5]">
+                    <div className="truncate text-[11px] tabular-nums text-island-ink-muted">
                       {item.kind === "folder"
                         ? `Folder · ${formatBytes(item.sizeBytes)}`
                         : item.textPreview
@@ -284,10 +284,10 @@ export function IslandShelfView({
                     }}
                     aria-label={`Copy ${item.name}`}
                     title="Copy to Clipboard (Ctrl+V in Zalo/Discord)"
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#8DB9F0]/45 hover:text-[#8DB9F0]"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-sky/45 hover:text-island-sky"
                   >
                     {copiedId === item.id ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
+                      <Check className="h-3 w-3 text-island-ready" />
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
@@ -301,7 +301,7 @@ export function IslandShelfView({
                       }}
                       aria-label={`Reveal ${item.name}`}
                       title="Show in Explorer"
-                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-[#E9E8F8]/25 hover:text-[#E9E8F8]"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-border hover:text-island-ink"
                     >
                       <FolderOpen className="h-3 w-3" />
                     </button>
@@ -314,7 +314,7 @@ export function IslandShelfView({
                     }}
                     aria-label={`Remove ${item.name}`}
                     title="Remove from Shelf"
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-[#E9E8F8]/10 bg-[#E9E8F8]/[0.05] text-[#A8AACB] transition-colors hover:border-rose-400/40 hover:text-rose-300"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-status-error-border hover:text-status-error"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -329,27 +329,27 @@ export function IslandShelfView({
       {isConverting && convertProgress ? (
         <div
           data-testid="shelf-convert-progress"
-          className="space-y-1 rounded-xl border border-[#8DB9F0]/30 bg-[#8DB9F0]/10 px-2.5 py-1.5"
+          className="space-y-1 rounded-xl border border-island-sky/35 bg-island-sky-soft px-2.5 py-1.5"
         >
-          <div className="flex items-center justify-between text-[11px] font-medium text-[#E9E8F8]">
+          <div className="flex items-center justify-between text-[11px] font-medium text-island-ink">
             <span className="inline-flex items-center gap-1.5 truncate">
-              <CircleNotch className="h-3 w-3 shrink-0 animate-spin text-[#8DB9F0]" />
+              <CircleNotch className="h-3 w-3 shrink-0 animate-spin text-island-sky" />
               <span className="truncate">{convertProgress.label}</span>
             </span>
-            <span className="tabular-nums text-[#8DB9F0]">
+            <span className="tabular-nums text-island-sky">
               {Math.round(convertProgress.percent)}%
             </span>
           </div>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-[#E9E8F8]/12">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-island-track">
             <div
-              className="h-full rounded-full bg-[#8DB9F0] transition-[width] duration-200"
+              className="h-full rounded-full bg-island-sky transition-[width] duration-200"
               style={{ width: `${Math.min(100, Math.max(4, convertProgress.percent))}%` }}
             />
           </div>
         </div>
       ) : ffmpegMissing ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F5B69E]/35 bg-[#F5B69E]/10 px-2.5 py-1.5 text-[11px]">
-          <span className="truncate text-[#F5B69E]">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-island-sunset/35 bg-island-sunset-soft px-2.5 py-1.5 text-[11px]">
+          <span className="truncate text-island-sunset">
             FFmpeg required for video/image convert
           </span>
           <button
@@ -359,7 +359,7 @@ export function IslandShelfView({
               event.stopPropagation();
               onInstallFfmpeg();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#8DB9F0] px-2 py-1 text-[11px] font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-60"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-island-cta px-2 py-1 text-[11px] font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover disabled:opacity-60"
           >
             {installingFfmpeg ? (
               <CircleNotch className="h-3 w-3 animate-spin" />
@@ -379,7 +379,7 @@ export function IslandShelfView({
                 event.stopPropagation();
                 onConvert(qa.targetIds, qa.action);
               }}
-              className="cursor-pointer rounded-lg border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2 py-1 text-[11px] font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/18 hover:text-[#8DB9F0]"
+              className="cursor-pointer rounded-lg border border-island-chip-border bg-island-chip px-2 py-1 text-[11px] font-medium text-island-ink transition-colors hover:border-island-sky/55 hover:bg-island-sky-soft hover:text-island-sky"
             >
               {qa.label}
             </button>

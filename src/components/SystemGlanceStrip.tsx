@@ -35,12 +35,12 @@ export function SystemGlanceStrip({
   return (
     <div
       data-testid="system-glance-strip"
-      className="flex items-center justify-between gap-2 border-t border-[#E9E8F8]/10 pt-1.5 text-[11px] font-medium tabular-nums text-[#A8AACB]"
+      className="flex items-center justify-between gap-2 border-t border-island-chip-border pt-1.5 text-[11px] font-medium tabular-nums text-island-ink-muted"
     >
       <div className="flex items-center gap-2">
         <span
           className={`inline-flex items-center gap-1 ${
-            cpuHigh ? "text-[#F5B69E]" : "text-[#C9CBE6]"
+            cpuHigh ? "text-island-sunset" : "text-island-ink-secondary"
           }`}
           title={`CPU usage: ${glance.cpuPercent.toFixed(1)}%`}
         >
@@ -49,7 +49,7 @@ export function SystemGlanceStrip({
         </span>
         <span
           className={`inline-flex items-center gap-1 ${
-            ramHigh ? "text-[#F5B69E]" : "text-[#C9CBE6]"
+            ramHigh ? "text-island-sunset" : "text-island-ink-secondary"
           }`}
           title={`Memory usage: ${glance.memoryPercent.toFixed(1)}%`}
         >
@@ -69,8 +69,8 @@ export function SystemGlanceStrip({
             title="PC Boost: trim background RAM & clean safe temp files"
             className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
               ramHigh
-                ? "border-[#F5B69E]/55 bg-[#F5B69E]/20 text-[#F5B69E] hover:bg-[#F5B69E]/30"
-                : "border-[#8DB9F0]/30 bg-[#8DB9F0]/12 text-[#8DB9F0] hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/22"
+                ? "border-island-sunset/55 bg-island-sunset-soft text-island-sunset hover:border-island-sunset"
+                : "border-island-sky/35 bg-island-sky-soft text-island-sky hover:border-island-sky/65"
             }`}
           >
             {boosting ? (
@@ -86,7 +86,7 @@ export function SystemGlanceStrip({
       <div className="flex items-center gap-1.5">
         <span
           className={`inline-flex items-center gap-0.5 ${
-            downActive ? "text-[#8DB9F0]" : "text-[#7C7FA4]"
+            downActive ? "text-island-sky" : "text-island-ink-faint"
           }`}
           title="Network download throughput"
         >
@@ -95,7 +95,7 @@ export function SystemGlanceStrip({
         </span>
         <span
           className={`inline-flex items-center gap-0.5 ${
-            upActive ? "text-[#E9E8F8]" : "text-[#7C7FA4]"
+            upActive ? "text-island-ink" : "text-island-ink-faint"
           }`}
           title="Network upload throughput"
         >

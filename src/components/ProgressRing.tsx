@@ -29,7 +29,7 @@ export function ProgressRing({
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke="rgba(233,232,248,0.16)"
+        stroke="var(--island-track)"
         strokeWidth={strokeWidth}
       />
       <circle
@@ -37,7 +37,7 @@ export function ProgressRing({
         cy={size / 2}
         r={radius}
         fill="none"
-        stroke={paused ? "#F5B69E" : "#8DB9F0"}
+        stroke={paused ? "var(--island-sunset)" : "var(--island-sky)"}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}

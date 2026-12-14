@@ -4,7 +4,26 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type DashboardTab = "downloads" | "uninstaller" | "cleaner" | "settings";
 export type KestrelTheme = "light" | "dark";
+export type IslandThemeMode = "follow" | "dark" | "light";
+export type IslandDock = "top" | "left" | "right" | "floating";
 export type IslandMode = "idle" | "active" | "expanded" | "shelf";
+
+export interface IslandPosition {
+  dock: IslandDock;
+  xPermille: number;
+  yPermille: number;
+}
+
+export const DEFAULT_ISLAND_POSITION: IslandPosition = {
+  dock: "top",
+  xPermille: 500,
+  yPermille: 360,
+};
+
+export interface ThemeChangedPayload {
+  theme: KestrelTheme;
+  islandTheme: IslandThemeMode;
+}
 export type DownloadEngine = "aria2" | "ytdlp";
 export type DownloadStatus =
   | "queued"
@@ -31,6 +50,8 @@ export interface AppSettings {
   defaultDownloadDir: string | null;
   globalShortcut: string;
   theme: KestrelTheme;
+  islandTheme?: IslandThemeMode;
+  islandPosition?: IslandPosition;
   smartBoostEnabled: boolean;
   smartBoostThresholdPercent: number;
   downloadConnections?: number;
@@ -517,6 +538,92 @@ export async function onIslandToggleExpand(
   return listen("island:toggle-expand", () => {
     handler();
   });
+}
+
+export async function getIslandPosition(): Promise<IslandPosition> {
+  if (!isTauriRuntime()) {
+    return { ...DEFAULT_ISLAND_POSITION };
+  }
+  return invoke<IslandPosition>("get_island_position");
+}
+
+export async function beginIslandDrag(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("begin_island_drag");
+}
+
+export async function startIslandNativeDrag(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await getCurrentWindow().startDragging();
+}
+
+export async function finishIslandDrag(): Promise<IslandPosition> {
+  if (!isTauriRuntime()) {
+    return { ...DEFAULT_ISLAND_POSITION };
+  }
+  return invoke<IslandPosition>("finish_island_drag");
+}
+
+export async function setIslandPosition(
+  position: IslandPosition,
+): Promise<IslandPosition> {
+  if (!isTauriRuntime()) {
+    return position;
+  }
+  return invoke<IslandPosition>("set_island_position", { position });
+}
+
+export async function resetIslandPosition(): Promise<IslandPosition> {
+  if (!isTauriRuntime()) {
+    return { ...DEFAULT_ISLAND_POSITION };
+  }
+  return invoke<IslandPosition>("reset_island_position");
+}
+
+export async function onIslandPositionChanged(
+  handler: (position: IslandPosition) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<IslandPosition>("island:position-changed", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onAppThemeChanged(
+  handler: (payload: ThemeChangedPayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<ThemeChangedPayload>("app:theme-changed", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function setIslandTheme(
+  islandTheme: IslandThemeMode,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      islandTheme,
+      islandPosition: { ...DEFAULT_ISLAND_POSITION },
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+    };
+  }
+  return invoke<AppSettings>("set_island_theme", { islandTheme });
 }
 
 export async function getAppSettings(): Promise<AppSettings> {
