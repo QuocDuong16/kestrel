@@ -457,6 +457,14 @@ describe("CleanerView", () => {
           "Chrome/Edge History is locked by a running browser — close the browser first.",
         ],
       });
+    const closeBrowserTracesSpy = vi
+      .spyOn(tauriBridge, "closeBrowsersAndCleanTraces")
+      .mockResolvedValue({
+        cleanedItems: 37,
+        freedBytes: 16_500_000,
+        clearedIds: ["trace-chrome-history", "trace-chrome-session"],
+        errors: [],
+      });
     const openUninstallerSpy = vi.fn();
 
     render(<CleanerView onOpenUninstallerApp={openUninstallerSpy} />);
@@ -495,6 +503,17 @@ describe("CleanerView", () => {
     expect(screen.getByTestId("health-traces-errors")).toHaveTextContent(
       /locked by a running browser/i,
     );
+
+    // 2b. Clicking Close Browser & Clean gracefully closes browsers & cleans browser traces
+    fireEvent.click(
+      await screen.findByTestId("health-close-browser-clean-traces-btn"),
+    );
+    await waitFor(() => {
+      expect(closeBrowserTracesSpy).toHaveBeenCalledWith([
+        "trace-chrome-history",
+        "trace-chrome-session",
+      ]);
+    });
 
     // 3. Expand Unused Apps -> clicking Uninstall hands off exact app to Deep Uninstaller
     fireEvent.click(screen.getByTestId("health-unused-toggle"));

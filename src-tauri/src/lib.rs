@@ -60,6 +60,9 @@ pub fn try_run_cli_worker() -> Option<i32> {
     if let Some(out_path) = cleaner::rules::parse_elevated_cleaner_scan_args(&args) {
         return Some(cleaner::run_elevated_cleaner_scan_job(&out_path));
     }
+    if let Some((req_path, out_path)) = health::rules::parse_elevated_startup_args(&args) {
+        return Some(health::run_elevated_startup_job(&req_path, &out_path));
+    }
     None
 }
 
@@ -230,6 +233,7 @@ pub fn run() {
             commands::toggle_startup_app,
             commands::open_windows_security,
             commands::clean_usage_traces,
+            commands::close_browsers_and_clean_traces,
             commands::start_screen_capture,
             commands::get_active_capture_frame,
             commands::get_capture_frame_bytes,

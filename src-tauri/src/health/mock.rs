@@ -137,7 +137,7 @@ pub fn list_startup_apps() -> Vec<StartupAppItem> {
         .unwrap_or_default()
 }
 
-pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
+pub fn set_startup_app_enabled_direct(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
     let mut guard = MOCK_STARTUPS
         .lock()
         .map_err(|_| "startup mock lock poisoned".to_string())?;
@@ -150,6 +150,22 @@ pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem
     }
     item.enabled = enabled;
     Ok(item.clone())
+}
+
+pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
+    set_startup_app_enabled_direct(id, enabled)
+}
+
+pub fn set_startup_apps_enabled_batch(entries: &[(String, bool)]) -> (usize, Vec<String>) {
+    let mut updated = 0usize;
+    let mut errors = Vec::new();
+    for (id, enabled) in entries {
+        match set_startup_app_enabled_direct(id, *enabled) {
+            Ok(_) => updated += 1,
+            Err(err) => errors.push(format!("Startup ({id}): {err}")),
+        }
+    }
+    (updated, errors)
 }
 
 pub fn check_security_status() -> SecurityHealthSummary {
@@ -272,4 +288,8 @@ pub fn clean_usage_traces_direct(trace_ids: &[String]) -> UsageTraceCleanReport 
         }
     }
     report
+}
+
+pub fn close_browsers_and_clean_traces(trace_ids: &[String]) -> UsageTraceCleanReport {
+    clean_usage_traces_direct(trace_ids)
 }

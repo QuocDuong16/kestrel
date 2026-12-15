@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::cleaner::DeepCleanScanResult;
 use crate::uninstaller::BrokenShortcutScanResult;
 
@@ -5,6 +7,20 @@ use super::types::{
     HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary, StartupAppItem,
     StartupImpact,
 };
+
+pub const ELEVATED_STARTUP_FLAG: &str = "--elevated-startup";
+
+/// Parses CLI arguments for the short-lived elevated machine-wide startup helper:
+/// `kestrel.exe --elevated-startup <request.json> <output.json>`.
+pub fn parse_elevated_startup_args(args: &[String]) -> Option<(PathBuf, PathBuf)> {
+    let idx = args.iter().position(|arg| arg == ELEVATED_STARTUP_FLAG)?;
+    let req = args.get(idx + 1)?;
+    let out = args.get(idx + 2)?;
+    if req.trim().is_empty() || out.trim().is_empty() {
+        return None;
+    }
+    Some((PathBuf::from(req), PathBuf::from(out)))
+}
 
 const PROTECTED_STARTUP_PATTERNS: &[&str] = &[
     "securityhealth",
@@ -338,5 +354,27 @@ mod tests {
         // 100 - 14 (RAM >= 85%) - 3 (1 High startup) = 83
         let score = compute_health_score(&pc, &net, &space, &startups, &shortcuts, &security);
         assert_eq!(score, 83);
+    }
+
+    #[test]
+    fn parses_elevated_startup_cli_arguments() {
+        let args = vec![
+            "kestrel.exe".to_string(),
+            super::ELEVATED_STARTUP_FLAG.to_string(),
+            r"C:\Temp\req.json".to_string(),
+            r"C:\Temp\out.json".to_string(),
+        ];
+        let parsed = super::parse_elevated_startup_args(&args);
+        assert_eq!(
+            parsed,
+            Some((
+                std::path::PathBuf::from(r"C:\Temp\req.json"),
+                std::path::PathBuf::from(r"C:\Temp\out.json")
+            ))
+        );
+        assert_eq!(
+            super::parse_elevated_startup_args(&["kestrel.exe".to_string()]),
+            None
+        );
     }
 }

@@ -1032,6 +1032,15 @@ pub async fn clean_usage_traces(trace_ids: Vec<String>) -> Result<UsageTraceClea
 }
 
 #[tauri::command]
+pub async fn close_browsers_and_clean_traces(
+    trace_ids: Vec<String>,
+) -> Result<UsageTraceCleanReport, String> {
+    tokio::task::spawn_blocking(move || health::close_browsers_and_clean_traces(&trace_ids))
+        .await
+        .map_err(|err| format!("close browser and trace cleanup task failed: {err}"))
+}
+
+#[tauri::command]
 pub async fn start_screen_capture(app: AppHandle) -> Result<CaptureFrameMeta, String> {
     tokio::task::spawn_blocking(move || capture::start_screen_capture(&app))
         .await

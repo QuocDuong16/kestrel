@@ -15,31 +15,139 @@ const MAX_UNUSED_SUGGESTIONS: usize = 8;
 const WINDOWS_TO_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 
 const EXCLUDED_APP_PATTERNS: &[&str] = &[
+    // Windows / Microsoft core runtimes & SDKs
     "microsoft visual c++",
     "microsoft .net",
     "windows sdk",
     "windows software development kit",
     "windows driver",
+    "windows app runtime",
+    "windows subsystem for linux",
     "microsoft edge webview2",
     "microsoft update health",
     "microsoft windows desktop runtime",
     "microsoft asp.net",
-    "nvidia graphics driver",
+    "microsoft gameinput",
+    "gaming services",
+    "hevc video extension",
+    "av1 video extension",
+    "vp9 video extension",
+    "web media extension",
+    // Hardware, GPU, audio, network drivers & vendor suites
+    "nvidia graphics",
     "nvidia physx",
     "nvidia hd audio",
     "nvidia frameview",
+    "nvidia app",
+    "nvidia control panel",
+    "nvidia broadcast",
     "amd chipset",
     "amd software",
+    "amd radeon",
+    "amd adrenalin",
     "realtek",
-    "intel(r) management engine",
-    "intel(r) graphics",
-    "intel(r) wireless",
-    "intel(r) serial io",
+    "intel management engine",
+    "intel graphics",
+    "intel wireless",
+    "intel serial io",
+    "intel rapid storage",
+    "intel chipset",
+    "intel bluetooth",
+    "intel network",
+    "killer ",
+    "dolby ",
+    "nahimic",
+    "synaptics",
     "vulkan run time",
     "openal",
     "directx",
+    // Game companion services & anti-cheat
+    "epic online services",
+    "steamworks common redistributables",
+    "rockstar games social club",
+    "easyanticheat",
+    "battleye",
+    "riot vanguard",
+    // CLI tools & developer runtimes/toolchains (never tracked by Windows UserAssist)
+    "node.js",
+    "nodejs",
+    "python ",
+    "python launcher",
+    "pypy",
+    "anaconda",
+    "miniconda",
+    "openjdk",
+    "java se",
+    "java(tm)",
+    "java ",
+    "temurin",
+    "corretto",
+    "azul zulu",
+    "go programming language",
+    "rustup",
+    "llvm",
+    "cmake",
+    "mingw",
+    "msys2",
+    "cygwin",
+    "strawberry perl",
+    "activeperl",
+    "openssl",
+    "openssh",
+    "powershell",
+    "windows terminal",
+    "github cli",
+    "aws cli",
+    "azure cli",
+    "google cloud sdk",
+    "android sdk",
+    "build tools",
+    "wix toolset",
+    "nvm for windows",
+    "scoop",
+    "chocolatey",
+    "composer",
     "kestrel",
 ];
+
+/// Exact or version-prefixed CLI/toolchain names that are only run from terminals or IDEs.
+const EXCLUDED_EXACT_OR_PREFIX_CLI: &[&str] = &[
+    "git",
+    "node",
+    "python",
+    "ruby",
+    "perl",
+    "php",
+    "go",
+    "rust",
+    "cargo",
+    "jdk",
+    "jre",
+    "bun",
+    "deno",
+    "pnpm",
+    "yarn",
+    "npm",
+    "mise",
+    "volta",
+    "fnm",
+    "kubectl",
+    "helm",
+    "terraform",
+    "gradle",
+    "maven",
+    "ffmpeg",
+];
+
+fn normalize_app_name(raw: &str) -> String {
+    let lowered = raw
+        .trim()
+        .replace(['®', '™', '©'], " ")
+        .to_ascii_lowercase()
+        .replace("(r)", " ")
+        .replace("(tm)", " ");
+    lowered.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 /// Decodes ROT13-obfuscated registry value names stored under Windows `Explorer\UserAssist`.
 pub fn decode_rot13(input: &str) -> String {
@@ -98,9 +206,10 @@ pub fn parse_registry_install_date(raw: &str) -> Option<u64> {
     u64::try_from(days).ok().map(|d| d * SECS_PER_DAY)
 }
 
-/// Filters out Windows components, runtimes, redistributables, hardware drivers, and Kestrel.
+/// Filters out Windows components, runtimes, redistributables, hardware drivers, CLI toolchains,
+/// and Kestrel itself.
 pub fn is_system_or_runtime_app(display_name: &str, publisher: Option<&str>) -> bool {
-    let lower_name = display_name.trim().to_ascii_lowercase();
+    let lower_name = normalize_app_name(display_name);
     if lower_name.is_empty() {
         return true;
     }
@@ -110,20 +219,39 @@ pub fn is_system_or_runtime_app(display_name: &str, publisher: Option<&str>) -> 
     {
         return true;
     }
+    if EXCLUDED_EXACT_OR_PREFIX_CLI.iter().any(|cli| {
+        lower_name == *cli
+            || lower_name
+                .strip_prefix(cli)
+                .is_some_and(|rest| rest.starts_with(' ') || rest.starts_with(" version"))
+    }) {
+        return true;
+    }
     if lower_name.contains("redistributable")
         || lower_name.contains("runtime")
         || lower_name.contains("driver package")
+        || lower_name.contains("graphics software")
+        || lower_name.contains("toolchain")
+        || lower_name.contains("command line")
+        || lower_name.contains("command-line")
     {
         return true;
     }
     if let Some(pub_str) = publisher {
-        let lower_pub = pub_str.trim().to_ascii_lowercase();
+        let lower_pub = normalize_app_name(pub_str);
         if lower_pub == "microsoft corporation"
             && (lower_name.starts_with("microsoft ")
                 && (lower_name.contains("sdk")
                     || lower_name.contains("targeting pack")
                     || lower_name.contains("tools")
                     || lower_name.contains("webview")))
+        {
+            return true;
+        }
+        if lower_pub == "python software foundation"
+            || lower_pub == "node.js foundation"
+            || lower_pub == "openjs foundation"
+            || lower_pub == "the git development community"
         {
             return true;
         }
@@ -170,11 +298,9 @@ pub fn extract_exe_stem(raw_path: &str) -> Option<String> {
     None
 }
 
-fn dir_latest_exe_mtime_secs(install_dir: &Path) -> (Vec<String>, Option<u64>) {
-    let mut stems = Vec::new();
-    let mut latest: Option<u64> = None;
-    let Ok(entries) = std::fs::read_dir(install_dir) else {
-        return (stems, latest);
+fn scan_dir_for_exes(dir: &Path, stems: &mut Vec<String>, latest: &mut Option<u64>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
     for entry in entries.flatten().take(48) {
         let Ok(meta) = entry.metadata() else {
@@ -189,8 +315,20 @@ fn dir_latest_exe_mtime_secs(install_dir: &Path) -> (Vec<String>, Option<u64>) {
             if let Ok(modified) = meta.modified()
                 && let Ok(secs) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs())
             {
-                latest = Some(latest.map_or(secs, |prev| prev.max(secs)));
+                *latest = Some(latest.map_or(secs, |prev| prev.max(secs)));
             }
+        }
+    }
+}
+
+fn dir_latest_exe_mtime_secs(install_dir: &Path) -> (Vec<String>, Option<u64>) {
+    let mut stems = Vec::new();
+    let mut latest: Option<u64> = None;
+    scan_dir_for_exes(install_dir, &mut stems, &mut latest);
+    for sub in ["bin", "cmd"] {
+        let sub_dir = install_dir.join(sub);
+        if sub_dir.is_dir() {
+            scan_dir_for_exes(&sub_dir, &mut stems, &mut latest);
         }
     }
     (stems, latest)
@@ -361,9 +499,63 @@ mod tests {
             Some("Microsoft Corporation")
         ));
         assert!(is_system_or_runtime_app("Kestrel", Some("Kestrel")));
+        // CLI developer toolchains & vendor hardware/companion software must never be suggested.
+        assert!(is_system_or_runtime_app(
+            "Git",
+            Some("The Git Development Community")
+        ));
+        assert!(is_system_or_runtime_app("Git version 2.47.1", None));
+        assert!(is_system_or_runtime_app(
+            "Node.js",
+            Some("Node.js Foundation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Python 3.15.0",
+            Some("Python Software Foundation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Intel® Graphics Software",
+            Some("Intel Corporation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Epic Online Services",
+            Some("Epic Games, Inc.")
+        ));
+        // Real user GUI apps remain eligible.
+        // CLI developer toolchains & vendor hardware/companion software must never be suggested.
+        assert!(is_system_or_runtime_app(
+            "Git",
+            Some("The Git Development Community")
+        ));
+        assert!(is_system_or_runtime_app("Git version 2.47.1", None));
+        assert!(is_system_or_runtime_app(
+            "Node.js",
+            Some("Node.js Foundation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Python 3.15.0",
+            Some("Python Software Foundation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Intel® Graphics Software",
+            Some("Intel Corporation")
+        ));
+        assert!(is_system_or_runtime_app(
+            "Epic Online Services",
+            Some("Epic Games, Inc.")
+        ));
+        // Real user GUI apps remain eligible.
         assert!(!is_system_or_runtime_app(
             "WinSCP 6.7.1",
             Some("Martin Prikryl")
+        ));
+        assert!(!is_system_or_runtime_app(
+            "ONLYOFFICE 10.0.0 (x64)",
+            Some("Ascensio System SIA")
+        ));
+        assert!(!is_system_or_runtime_app(
+            "Epic Games Launcher",
+            Some("Epic Games, Inc.")
         ));
 
         let now = parse_registry_install_date("20261215").expect("now");

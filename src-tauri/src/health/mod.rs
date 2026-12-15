@@ -9,6 +9,8 @@ pub mod unused;
 mod win;
 
 use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,18 +22,21 @@ use crate::uninstaller::{self, BrokenShortcutScanResult};
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    check_network, check_security_status, clean_usage_traces_direct, detect_unused_apps,
-    flush_dns_cache, list_startup_apps, open_windows_security, read_pc_info, scan_usage_traces,
-    set_startup_app_enabled,
+    check_network, check_security_status, clean_usage_traces_direct,
+    close_browsers_and_clean_traces, detect_unused_apps, flush_dns_cache, list_startup_apps,
+    open_windows_security, read_pc_info, scan_usage_traces, set_startup_app_enabled,
+    set_startup_app_enabled_direct, set_startup_apps_enabled_batch,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    check_network, check_security_status, clean_usage_traces_direct, detect_unused_apps,
-    flush_dns_cache, list_startup_apps, open_windows_security, read_pc_info, scan_usage_traces,
-    set_startup_app_enabled,
+    check_network, check_security_status, clean_usage_traces_direct,
+    close_browsers_and_clean_traces, detect_unused_apps, flush_dns_cache, list_startup_apps,
+    open_windows_security, read_pc_info, scan_usage_traces, set_startup_app_enabled,
+    set_startup_app_enabled_direct, set_startup_apps_enabled_batch,
 };
 
 pub use types::{
+    ElevatedStartupOutput, ElevatedStartupResultEntry, ElevatedStartupToggleEntry,
     HealthCheckReport, HealthOptimizeReport, HealthOptimizeRequest, HealthProgressEvent,
     HealthStageId, HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary,
     StartupAppItem, UsageTraceCleanReport,
@@ -476,11 +481,15 @@ pub fn execute_health_optimize_sync(
         }
     }
 
-    for startup_id in &req.disable_startup_ids {
-        match set_startup_app_enabled(startup_id, false) {
-            Ok(_) => disabled_startup_count += 1,
-            Err(err) => errors.push(format!("Startup ({startup_id}): {err}")),
-        }
+    if !req.disable_startup_ids.is_empty() {
+        let batch: Vec<(String, bool)> = req
+            .disable_startup_ids
+            .iter()
+            .map(|id| (id.clone(), false))
+            .collect();
+        let (count, startup_errors) = set_startup_apps_enabled_batch(&batch);
+        disabled_startup_count = count;
+        errors.extend(startup_errors);
     }
 
     if !req.broken_shortcuts.is_empty() {
@@ -515,6 +524,54 @@ pub fn execute_health_optimize_sync(
     }
 }
 
+/// Short-lived elevated CLI worker invoked via
+/// `kestrel.exe --elevated-startup <request.json> <output.json>`.
+/// Strictly toggles `StartupApproved\Run` / `Run32` binary flags for non-protected entries.
+pub fn run_elevated_startup_job(req_path: &Path, out_path: &Path) -> i32 {
+    let outcome = fs::read_to_string(req_path)
+        .map_err(|err| format!("Failed to read elevated startup request: {err}"))
+        .and_then(|raw| {
+            serde_json::from_str::<Vec<ElevatedStartupToggleEntry>>(&raw)
+                .map_err(|err| format!("Failed to parse elevated startup request: {err}"))
+        })
+        .map(|entries| {
+            entries
+                .into_iter()
+                .map(
+                    |entry| match set_startup_app_enabled_direct(&entry.id, entry.enabled) {
+                        Ok(updated) => ElevatedStartupResultEntry {
+                            id: entry.id,
+                            updated: Some(updated),
+                            error: None,
+                        },
+                        Err(err) => ElevatedStartupResultEntry {
+                            id: entry.id,
+                            updated: None,
+                            error: Some(err),
+                        },
+                    },
+                )
+                .collect::<Vec<_>>()
+        });
+
+    let payload = match outcome {
+        Ok(results) => ElevatedStartupOutput {
+            results,
+            error: None,
+        },
+        Err(err) => ElevatedStartupOutput {
+            results: Vec::new(),
+            error: Some(err),
+        },
+    };
+
+    if let Ok(json) = serde_json::to_string_pretty(&payload) {
+        let _ = fs::write(out_path, json);
+    }
+
+    if payload.error.is_none() { 0 } else { 1 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{list_startup_apps, set_startup_app_enabled};
@@ -538,5 +595,43 @@ mod tests {
         assert!(!off.enabled);
         let on = set_startup_app_enabled("hkcu:Discord", true).unwrap_or_else(|_| unreachable!());
         assert!(on.enabled);
+
+        // Elevated startup CLI worker round-trips JSON and rejects protected entries.
+        let dir = std::env::temp_dir().join(format!("kestrel-test-{}", uuid::Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&dir);
+        let req_path = dir.join("req.json");
+        let out_path = dir.join("out.json");
+        let req = vec![
+            super::ElevatedStartupToggleEntry {
+                id: "hkcu:Discord".to_string(),
+                enabled: false,
+            },
+            super::ElevatedStartupToggleEntry {
+                id: "hklm:SecurityHealth".to_string(),
+                enabled: false,
+            },
+        ];
+        assert!(
+            std::fs::write(
+                &req_path,
+                serde_json::to_string(&req).unwrap_or_else(|_| unreachable!())
+            )
+            .is_ok()
+        );
+        let code = super::run_elevated_startup_job(&req_path, &out_path);
+        assert_eq!(code, 0);
+        let raw = std::fs::read_to_string(&out_path).unwrap_or_else(|_| unreachable!());
+        let parsed: super::ElevatedStartupOutput =
+            serde_json::from_str(&raw).unwrap_or_else(|_| unreachable!());
+        assert_eq!(parsed.results.len(), 2);
+        assert!(
+            parsed.results[0]
+                .updated
+                .as_ref()
+                .is_some_and(|u| !u.enabled)
+        );
+        assert!(parsed.results[1].error.is_some());
+        let _ = set_startup_app_enabled("hkcu:Discord", true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

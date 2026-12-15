@@ -4,6 +4,22 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-15
+
+### Fixed
+- **Excluded CLI Developer Toolchains & Hardware Vendor Utilities from Unused Apps**:
+  - Normalized trademark symbols (`®`, `™`, `(r)`, `(tm)`) and expanded `is_system_or_runtime_app` (`src-tauri/src/health/unused.rs`) so CLI tools/runtimes never tracked by Windows `UserAssist` (`Git`, `Node.js`, `Python`, `Java/JDK`, `Go`, `Rust`, `CMake`, `LLVM`, `PowerShell`, etc.) and vendor/companion packages (`Intel® Graphics Software`, `NVIDIA App`, `AMD Adrenalin`, `Epic Online Services`, anti-cheat services) are never falsely flagged as unused.
+  - Extended `install_location` executable scanning into immediate `bin/` and `cmd/` subfolders for more accurate `UserAssist`/`Prefetch` matching.
+- **Native Win32 DNS Flush (`DnsFlushResolverCache`)**:
+  - Upgraded `flush_dns_cache` (`src-tauri/src/health/win.rs`) to invoke `dnsapi.dll!DnsFlushResolverCache` directly without spawning a console subprocess, falling back to `ipconfig.exe /flushdns` and surfacing the actual Windows diagnostic message if DNS Client (`Dnscache`) is unavailable.
+- **Machine-Wide (`HKLM` / `HKLM32`) Startup App Toggling via Batched UAC Worker**:
+  - Fixed a Registry access bug where falling back to `RegCreateKeyW` opened `HKLM\...\StartupApproved\Run` read-only and failed with `code 5` (`ERROR_ACCESS_DENIED`), replacing it with `RegCreateKeyExW(..., KEY_SET_VALUE)`.
+  - Added a one-shot `--elevated-startup` CLI worker (`src-tauri/src/health/win.rs`, `mod.rs`, `lib.rs`) that batches all machine-wide (`HKLM`/`HKLM32`) startup toggles into a single native UAC prompt (with an `Admin UAC` badge in `HealthCheckTab.tsx`) instead of failing with Access Denied.
+
+### Added
+- **1-Click "Close Browser & Clean" for Locked Browser Usage Traces**:
+  - Added `close_browsers_and_clean_traces` (`src-tauri/src/commands.rs`, `health/win.rs`) reusing Kestrel's graceful two-phase `WM_CLOSE` → fallback closer for Chrome/Edge/Brave, surfaced via a **Close Browser & Clean** button in **PC Health Check → Usage Traces** whenever browser traces are selected or skipped while a browser is open.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

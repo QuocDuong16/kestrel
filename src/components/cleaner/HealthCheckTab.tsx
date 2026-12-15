@@ -13,6 +13,7 @@ import {
   LinkBreak,
   LockSimple,
   Package,
+  Power,
   RocketLaunch,
   ShieldCheck,
   Trash,
@@ -50,6 +51,7 @@ interface HealthCheckTabProps {
   onToggleStartupApp: (id: string, enabled: boolean) => Promise<void>;
   onOpenWindowsSecurity: () => Promise<void>;
   onCleanUsageTraces?: (traceIds: string[]) => Promise<void>;
+  onCloseBrowsersAndCleanTraces?: (traceIds: string[]) => Promise<void>;
   onUninstallUnusedApp?: (appId: string, displayName: string) => void;
 }
 
@@ -156,6 +158,7 @@ export function HealthCheckTab({
   onToggleStartupApp,
   onOpenWindowsSecurity,
   onCleanUsageTraces,
+  onCloseBrowsersAndCleanTraces,
   onUninstallUnusedApp,
 }: HealthCheckTabProps) {
   const [ramBoostChecked, setRamBoostChecked] = useState<boolean | null>(null);
@@ -247,6 +250,17 @@ export function HealthCheckTab({
     if (!onCleanUsageTraces || selectedTraceIds.size === 0) return;
     const ids = Array.from(selectedTraceIds);
     await onCleanUsageTraces(ids);
+    setSelectedTraceIds(new Set());
+  };
+
+  const handleCloseBrowsersAndClean = async (overrideIds?: string[]) => {
+    if (!onCloseBrowsersAndCleanTraces) return;
+    const ids =
+      overrideIds && overrideIds.length > 0
+        ? overrideIds
+        : Array.from(selectedTraceIds);
+    if (ids.length === 0) return;
+    await onCloseBrowsersAndCleanTraces(ids);
     setSelectedTraceIds(new Set());
   };
 
@@ -861,6 +875,13 @@ export function HealthCheckTab({
                           <span className="font-mono text-[11px] text-ink-muted">
                             {app.scope}
                           </span>
+                          {!app.protected &&
+                            (app.scope === "HKLM" ||
+                              app.scope === "HKLM32") && (
+                              <span className="rounded border border-sunset-accent/40 bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text">
+                                Admin UAC
+                              </span>
+                            )}
                         </div>
                         <div className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                           {app.command}
@@ -1183,7 +1204,38 @@ export function HealthCheckTab({
                     ))}
 
                   {onCleanUsageTraces && (
-                    <div className="flex items-center justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {onCloseBrowsersAndCleanTraces &&
+                        browserTraces.some(
+                          (t) =>
+                            t.isBrowserRunning &&
+                            (selectedTraceIds.has(t.id) ||
+                              (traceReport?.errors.some((e) =>
+                                /browser/i.test(e),
+                              ) ??
+                                false)),
+                        ) && (
+                          <button
+                            type="button"
+                            data-testid="health-close-browser-clean-traces-btn"
+                            disabled={cleaningTraces || optimizing}
+                            onClick={() => {
+                              const ids =
+                                selectedTraceIds.size > 0
+                                  ? Array.from(selectedTraceIds)
+                                  : browserTraces.map((t) => t.id);
+                              void handleCloseBrowsersAndClean(ids);
+                            }}
+                            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent/55 bg-sunset-soft px-3 text-[11.5px] font-semibold text-sunset-text transition-colors hover:border-sunset-accent hover:bg-sunset-soft/80 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {cleaningTraces ? (
+                              <CircleNotch className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Power className="h-3 w-3" />
+                            )}
+                            <span>Close Browser &amp; Clean</span>
+                          </button>
+                        )}
                       <button
                         type="button"
                         data-testid="health-clean-traces-btn"

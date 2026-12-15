@@ -206,3 +206,25 @@ pub struct HealthOptimizeReport {
     pub cleaned_traces_count: usize,
     pub errors: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedStartupToggleEntry {
+    pub id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedStartupResultEntry {
+    pub id: String,
+    pub updated: Option<StartupAppItem>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedStartupOutput {
+    pub results: Vec<ElevatedStartupResultEntry>,
+    pub error: Option<String>,
+}

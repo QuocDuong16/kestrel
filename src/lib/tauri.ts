@@ -2534,6 +2534,22 @@ export async function cleanUsageTraces(
   return invoke<UsageTraceCleanReport>("clean_usage_traces", { traceIds });
 }
 
+export async function closeBrowsersAndCleanTraces(
+  traceIds: string[],
+): Promise<UsageTraceCleanReport> {
+  if (!isTauriRuntime()) {
+    return {
+      cleanedItems: traceIds.length * 6,
+      freedBytes: traceIds.length * 256_000,
+      clearedIds: traceIds,
+      errors: [],
+    };
+  }
+  return invoke<UsageTraceCleanReport>("close_browsers_and_clean_traces", {
+    traceIds,
+  });
+}
+
 export async function onHealthProgress(
   handler: (event: HealthProgressEvent) => void,
 ): Promise<UnlistenFn> {

@@ -67,7 +67,7 @@ fn wide_buf_to_string(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
-fn is_process_elevated() -> bool {
+pub(crate) fn is_process_elevated() -> bool {
     // SAFETY: `IsUserAnAdmin` takes no pointers and returns a Win32 BOOL.
     unsafe { IsUserAnAdmin().as_bool() }
 }
@@ -360,7 +360,7 @@ unsafe extern "system" fn post_wm_close_for_matching_pids(hwnd: HWND, lparam: LP
 /// so browsers (Chrome/Edge/Brave) persist tabs/sessions cleanly and editors (VS Code) flush
 /// hot-exit drafts. Any straggler background/child processes still holding file locks after 2s
 /// are terminated via `TerminateProcess`.
-fn terminate_processes_by_exe(exe_names: &[&str]) -> usize {
+pub(crate) fn terminate_processes_by_exe(exe_names: &[&str]) -> usize {
     if exe_names.is_empty() {
         return 0;
     }

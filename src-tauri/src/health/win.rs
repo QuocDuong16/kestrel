@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_CANCELLED, ERROR_SUCCESS, FreeLibrary, GetLastError,
+};
 use windows::Win32::NetworkManagement::IpHelper::{
     GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses,
     IP_ADAPTER_ADDRESSES_LH,
@@ -22,30 +24,35 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE,
-    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyW,
-    RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows_core::PCWSTR;
+use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+use windows::Win32::UI::Shell::{
+    SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+use windows_core::{PCWSTR, s, w};
 
-use crate::cleaner::get_system_drive_info;
+use crate::cleaner::{get_system_drive_info, is_process_elevated, terminate_processes_by_exe};
 use crate::telemetry::sample_system_glance;
 use crate::uninstaller;
 
 use super::rules::{
-    classify_startup_impact, encode_startup_approved_bytes, is_protected_startup_app,
-    is_startup_approved_disabled, prefix_len_to_ipv4_mask,
+    ELEVATED_STARTUP_FLAG, classify_startup_impact, encode_startup_approved_bytes,
+    is_protected_startup_app, is_startup_approved_disabled, prefix_len_to_ipv4_mask,
 };
 use super::traces::{
     clean_recent_access_dir, collect_chromium_history_files, collect_chromium_session_files,
     collect_user_etl_trace_files, is_allowed_usage_trace_id, measure_recent_access_dir,
 };
 use super::types::{
-    HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary, StartupAppItem,
+    ElevatedStartupOutput, ElevatedStartupResultEntry, ElevatedStartupToggleEntry, HealthStatus,
+    NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary, StartupAppItem,
     UnusedAppSuggestion, UsageTraceCategory, UsageTraceCleanReport, UsageTraceItem,
 };
 use super::unused::{
@@ -698,7 +705,28 @@ pub fn check_network() -> NetworkHealthSummary {
     }
 }
 
+fn try_native_dns_flush() -> bool {
+    // SAFETY: Dynamically loads standard system library `dnsapi.dll` and invokes
+    // `BOOL WINAPI DnsFlushResolverCache(void)` (zero arguments, returns non-zero on success).
+    let Ok(module) = (unsafe { LoadLibraryW(w!("dnsapi.dll")) }) else {
+        return false;
+    };
+    let flushed =
+        if let Some(proc_ptr) = unsafe { GetProcAddress(module, s!("DnsFlushResolverCache")) } {
+            let func: unsafe extern "system" fn() -> i32 = unsafe { std::mem::transmute(proc_ptr) };
+            unsafe { func() != 0 }
+        } else {
+            false
+        };
+    let _ = unsafe { FreeLibrary(module) };
+    flushed
+}
+
 pub fn flush_dns_cache() -> Result<(), String> {
+    if try_native_dns_flush() {
+        return Ok(());
+    }
+
     let output = Command::new("ipconfig.exe")
         .arg("/flushdns")
         .creation_flags(CREATE_NO_WINDOW)
@@ -707,7 +735,17 @@ pub fn flush_dns_cache() -> Result<(), String> {
     if output.status.success() {
         Ok(())
     } else {
-        Err("Windows DNS cache flush returned a non-zero exit status.".to_string())
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = stderr
+            .lines()
+            .chain(stdout.lines())
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.eq_ignore_ascii_case("Windows IP Configuration"))
+            .unwrap_or(
+                "Windows DNS Client service (Dnscache) may be disabled or blocked by policy.",
+            );
+        Err(detail.to_string())
     }
 }
 
@@ -739,7 +777,7 @@ pub fn list_startup_apps() -> Vec<StartupAppItem> {
     items
 }
 
-pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
+pub fn set_startup_app_enabled_direct(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
     let existing = list_startup_apps()
         .into_iter()
         .find(|item| item.id == id)
@@ -774,11 +812,23 @@ pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem
         )
     };
     if open_status != ERROR_SUCCESS {
-        open_status = unsafe { RegCreateKeyW(root, PCWSTR(wide_sub.as_ptr()), &mut handle) };
+        open_status = unsafe {
+            RegCreateKeyExW(
+                root,
+                PCWSTR(wide_sub.as_ptr()),
+                Some(0),
+                None,
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut handle,
+                None,
+            )
+        };
     }
     if open_status != ERROR_SUCCESS {
         return Err(if is_machine_scope {
-            "Administrator permission is required to toggle machine-wide (HKLM) startup items. You can disable it in Windows Task Manager → Startup apps."
+            "Administrator permission (UAC) is required to toggle machine-wide (HKLM) startup items."
                 .to_string()
         } else {
             format!(
@@ -810,6 +860,161 @@ pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem
     let mut updated = existing;
     updated.enabled = enabled;
     Ok(updated)
+}
+
+fn spawn_elevated_startup_helper(
+    entries: &[ElevatedStartupToggleEntry],
+) -> Result<Vec<ElevatedStartupResultEntry>, String> {
+    let exe_path =
+        env::current_exe().map_err(|err| format!("Failed to locate Kestrel executable: {err}"))?;
+    let job_dir = env::temp_dir().join(format!("kestrel-startup-job-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&job_dir)
+        .map_err(|err| format!("Failed to create elevated startup job directory: {err}"))?;
+
+    let req_path = job_dir.join("request.json");
+    let out_path = job_dir.join("output.json");
+
+    let req_json = serde_json::to_string(entries)
+        .map_err(|err| format!("Failed to serialize elevated startup request: {err}"))?;
+    fs::write(&req_path, req_json)
+        .map_err(|err| format!("Failed to write elevated startup request: {err}"))?;
+
+    let exe_wide = to_wide(&exe_path.display().to_string());
+    let params = format!(
+        "{ELEVATED_STARTUP_FLAG} \"{}\" \"{}\"",
+        req_path.display(),
+        out_path.display()
+    );
+    let params_wide = to_wide(&params);
+
+    let mut exec_info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(exe_wide.as_ptr()),
+        lpParameters: PCWSTR(params_wide.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+
+    // SAFETY: `exec_info` holds valid NUL-terminated UTF-16 pointers alive across the call.
+    let launch_res = unsafe { ShellExecuteExW(&mut exec_info) };
+    if let Err(err) = launch_res {
+        let win_err = unsafe { GetLastError() };
+        let _ = fs::remove_dir_all(&job_dir);
+        if win_err == ERROR_CANCELLED {
+            return Err(
+                "Administrator permission (UAC) was cancelled for machine-wide startup item(s)."
+                    .to_string(),
+            );
+        }
+        return Err(format!("Failed to launch elevated startup helper: {err}"));
+    }
+
+    if !exec_info.hProcess.is_invalid() {
+        // SAFETY: `hProcess` was returned by `ShellExecuteExW` with `SEE_MASK_NOCLOSEPROCESS`.
+        unsafe {
+            let _ = WaitForSingleObject(exec_info.hProcess, INFINITE);
+            let _ = CloseHandle(exec_info.hProcess);
+        }
+    }
+
+    let raw_output = fs::read_to_string(&out_path);
+    let _ = fs::remove_dir_all(&job_dir);
+
+    let raw = raw_output.map_err(|err| {
+        format!("Elevated startup helper exited without returning a report ({err}).")
+    })?;
+    let parsed: ElevatedStartupOutput = serde_json::from_str(&raw)
+        .map_err(|err| format!("Invalid report from elevated startup helper: {err}"))?;
+
+    if let Some(err) = parsed.error {
+        Err(err)
+    } else {
+        Ok(parsed.results)
+    }
+}
+
+pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem, String> {
+    let existing = list_startup_apps()
+        .into_iter()
+        .find(|item| item.id == id)
+        .ok_or_else(|| format!("Startup app '{id}' not found."))?;
+    if existing.protected {
+        return Err("Protected system startup items cannot be modified.".to_string());
+    }
+    let is_machine_scope = existing.scope.eq_ignore_ascii_case("HKLM")
+        || existing.scope.eq_ignore_ascii_case("HKLM32");
+    if is_machine_scope && !is_process_elevated() {
+        let entry = ElevatedStartupToggleEntry {
+            id: id.to_string(),
+            enabled,
+        };
+        let results = spawn_elevated_startup_helper(&[entry])?;
+        let first = results
+            .into_iter()
+            .next()
+            .ok_or_else(|| "Elevated startup helper returned no result.".to_string())?;
+        if let Some(updated) = first.updated {
+            return Ok(updated);
+        }
+        return Err(first
+            .error
+            .unwrap_or_else(|| format!("Failed to update machine-wide startup item '{id}'.")));
+    }
+    set_startup_app_enabled_direct(id, enabled)
+}
+
+/// Toggles multiple startup entries, executing `HKCU` items directly (Zero-UAC) and batching any
+/// `HKLM`/`HKLM32` entries into a single UAC prompt.
+pub fn set_startup_apps_enabled_batch(entries: &[(String, bool)]) -> (usize, Vec<String>) {
+    let mut updated_count = 0usize;
+    let mut errors = Vec::new();
+    if entries.is_empty() {
+        return (0, errors);
+    }
+
+    let current = list_startup_apps();
+    let mut elevated_batch: Vec<ElevatedStartupToggleEntry> = Vec::new();
+
+    for (id, enabled) in entries {
+        let is_machine_scope = current
+            .iter()
+            .find(|item| item.id == *id)
+            .is_some_and(|item| {
+                item.scope.eq_ignore_ascii_case("HKLM") || item.scope.eq_ignore_ascii_case("HKLM32")
+            });
+        if is_machine_scope && !is_process_elevated() {
+            elevated_batch.push(ElevatedStartupToggleEntry {
+                id: id.clone(),
+                enabled: *enabled,
+            });
+        } else {
+            match set_startup_app_enabled_direct(id, *enabled) {
+                Ok(_) => updated_count += 1,
+                Err(err) => errors.push(format!("Startup ({id}): {err}")),
+            }
+        }
+    }
+
+    if !elevated_batch.is_empty() {
+        match spawn_elevated_startup_helper(&elevated_batch) {
+            Ok(results) => {
+                for res in results {
+                    if res.updated.is_some() {
+                        updated_count += 1;
+                    } else if let Some(err) = res.error {
+                        errors.push(format!("Startup ({}): {err}", res.id));
+                    }
+                }
+            }
+            Err(err) => {
+                errors.push(format!("Machine Startup (HKLM): {err}"));
+            }
+        }
+    }
+
+    (updated_count, errors)
 }
 
 pub fn check_security_status() -> SecurityHealthSummary {
@@ -1267,4 +1472,20 @@ pub fn clean_usage_traces_direct(trace_ids: &[String]) -> UsageTraceCleanReport 
     }
 
     report
+}
+
+/// Gracefully closes running Chromium browsers (Chrome / Edge / Brave via `WM_CLOSE` + fallback)
+/// when the user explicitly clicks "Close Browser & Clean", then cleans the requested usage traces.
+pub fn close_browsers_and_clean_traces(trace_ids: &[String]) -> UsageTraceCleanReport {
+    let includes_browser = trace_ids.iter().any(|raw| {
+        let id = raw.trim();
+        id == "trace-chrome-history" || id == "trace-chrome-session"
+    });
+    if includes_browser {
+        let closed = terminate_processes_by_exe(&["chrome.exe", "msedge.exe", "brave.exe"]);
+        if closed > 0 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    clean_usage_traces_direct(trace_ids)
 }

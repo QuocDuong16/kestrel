@@ -16,6 +16,7 @@ import {
   cancelHealthCheck,
   cleanUsageTraces,
   closeAndCleanTarget,
+  closeBrowsersAndCleanTraces,
   executeDeepCleanup,
   executeHealthOptimize,
   getLastHealthReport,
@@ -347,6 +348,36 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
       setCleaningTraces(false);
     }
   }, []);
+
+  const handleCloseBrowsersAndCleanTraces = useCallback(
+    async (traceIds: string[]) => {
+      if (traceIds.length === 0) return;
+      setCleaningTraces(true);
+      setErrorMsg(null);
+      try {
+        const report = await closeBrowsersAndCleanTraces(traceIds);
+        setTraceReport(report);
+        const cleared = new Set(report.clearedIds);
+        setHealthReport((prev) => {
+          if (!prev || !prev.usageTraces) return prev;
+          return {
+            ...prev,
+            usageTraces: prev.usageTraces.map((item) => ({
+              ...item,
+              isBrowserRunning:
+                item.category === "browser" ? false : item.isBrowserRunning,
+              ...(cleared.has(item.id) ? { itemCount: 0, sizeBytes: 0 } : {}),
+            })),
+          };
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setCleaningTraces(false);
+      }
+    },
+    [],
+  );
 
   const handleBoostNow = useCallback(async () => {
     setBoosting(true);
@@ -749,6 +780,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           onToggleStartupApp={handleToggleStartupApp}
           onOpenWindowsSecurity={handleOpenWindowsSecurity}
           onCleanUsageTraces={handleCleanUsageTraces}
+          onCloseBrowsersAndCleanTraces={handleCloseBrowsersAndCleanTraces}
           onUninstallUnusedApp={onOpenUninstallerApp}
         />
       ) : subTab === "deep" ? (
