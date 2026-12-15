@@ -2149,6 +2149,14 @@ export interface NetworkHealthSummary {
   summary: string;
   recommendDnsFlush: boolean;
   status: HealthStatus;
+  adapterName?: string | null;
+  connectionType?: string | null;
+  ipv4Address?: string | null;
+  ipv6Address?: string | null;
+  subnetMask?: string | null;
+  defaultGateway?: string | null;
+  dnsServers?: string[];
+  linkSpeedMbps?: number | null;
 }
 
 export type StartupImpact = "high" | "medium" | "low";
@@ -2172,6 +2180,37 @@ export interface SecurityHealthSummary {
   status: HealthStatus;
 }
 
+export interface UnusedAppSuggestion {
+  appId: string;
+  displayName: string;
+  publisher: string | null;
+  displayVersion: string | null;
+  estimatedSizeBytes: number;
+  unusedDays: number;
+  lastUsedSource: string;
+  iconDataUrl?: string | null;
+}
+
+export type UsageTraceCategory = "system" | "browser";
+
+export interface UsageTraceItem {
+  id: string;
+  category: UsageTraceCategory;
+  title: string;
+  description: string;
+  itemCount: number;
+  sizeBytes: number;
+  warningNote?: string | null;
+  isBrowserRunning?: boolean;
+}
+
+export interface UsageTraceCleanReport {
+  cleanedItems: number;
+  freedBytes: number;
+  clearedIds: string[];
+  errors: string[];
+}
+
 export interface HealthCheckReport {
   checkedAtMs: number;
   score: number;
@@ -2181,6 +2220,8 @@ export interface HealthCheckReport {
   startupApps: StartupAppItem[];
   brokenShortcuts: BrokenShortcutScanResult;
   security: SecurityHealthSummary;
+  unusedApps?: UnusedAppSuggestion[];
+  usageTraces?: UsageTraceItem[];
   cancelled: boolean;
 }
 
@@ -2190,6 +2231,7 @@ export interface HealthOptimizeRequest {
   cleanupTargetIds: string[];
   disableStartupIds: string[];
   brokenShortcuts: BrokenShortcutItem[];
+  cleanUsageTraceIds?: string[];
 }
 
 export interface HealthOptimizeReport {
@@ -2200,6 +2242,7 @@ export interface HealthOptimizeReport {
   cleanupDeletedFiles: number;
   disabledStartupCount: number;
   removedShortcutsCount: number;
+  cleanedTracesCount?: number;
   errors: string[];
 }
 
@@ -2229,6 +2272,14 @@ const PREVIEW_HEALTH_REPORT: HealthCheckReport = {
     summary: "Online · DNS healthy · 16 ms",
     recommendDnsFlush: false,
     status: "normal",
+    adapterName: "Intel(R) Ethernet Controller I226-V",
+    connectionType: "Ethernet",
+    ipv4Address: "192.168.1.5",
+    ipv6Address: "fe80::2e4d:54ff:fe6a:1c20",
+    subnetMask: "255.255.255.0",
+    defaultGateway: "192.168.1.1",
+    dnsServers: ["1.1.1.1", "8.8.8.8"],
+    linkSpeedMbps: 2500,
   },
   spaceCleanup: {
     targets: [
@@ -2321,6 +2372,82 @@ const PREVIEW_HEALTH_REPORT: HealthCheckReport = {
     summary: "Windows Defender & Firewall active",
     status: "normal",
   },
+  unusedApps: [
+    {
+      appId: "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord",
+      displayName: "Discord",
+      publisher: "Discord Inc.",
+      displayVersion: "1.0.9175",
+      estimatedSizeBytes: 418_200 * 1024,
+      unusedDays: 47,
+      lastUsedSource: "UserAssist",
+      iconDataUrl: null,
+    },
+    {
+      appId: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinSCP",
+      displayName: "WinSCP 6.7.1",
+      publisher: "Martin Prikryl",
+      displayVersion: "6.7.1",
+      estimatedSizeBytes: 95_000 * 1024,
+      unusedDays: 63,
+      lastUsedSource: "Prefetch",
+      iconDataUrl: null,
+    },
+  ],
+  usageTraces: [
+    {
+      id: "trace-recent-access",
+      category: "system",
+      title: "Windows Recent Access",
+      description: "Quick Access recent file shortcuts and Jump Lists.",
+      itemCount: 9,
+      sizeBytes: 42_000,
+      warningNote: "Clears recent files list in File Explorer Quick Access.",
+      isBrowserRunning: false,
+    },
+    {
+      id: "trace-clipboard",
+      category: "system",
+      title: "Windows Clipboard",
+      description: "Current text or image sitting in the system clipboard.",
+      itemCount: 1,
+      sizeBytes: 0,
+      warningNote: null,
+      isBrowserRunning: false,
+    },
+    {
+      id: "trace-event-etl",
+      category: "system",
+      title: "Windows User Trace Logs (.etl)",
+      description: "Old diagnostic `.etl` trace files older than 15 minutes.",
+      itemCount: 27,
+      sizeBytes: 1_850_000,
+      warningNote: null,
+      isBrowserRunning: false,
+    },
+    {
+      id: "trace-chrome-history",
+      category: "browser",
+      title: "Browser History (Chrome / Edge / Brave)",
+      description:
+        "Visited URLs and Top Sites history (keeps bookmarks, passwords & cookies).",
+      itemCount: 4,
+      sizeBytes: 12_400_000,
+      warningNote:
+        "Clears browsing history; close open browsers for complete cleanup.",
+      isBrowserRunning: true,
+    },
+    {
+      id: "trace-chrome-session",
+      category: "browser",
+      title: "Browser Tab Sessions",
+      description: "Saved tab-restore session snapshots across Chromium profiles.",
+      itemCount: 33,
+      sizeBytes: 4_100_000,
+      warningNote: "Clears saved tab restore history; close browser first.",
+      isBrowserRunning: true,
+    },
+  ],
   cancelled: false,
 };
 
@@ -2391,6 +2518,20 @@ export async function openWindowsSecurity(): Promise<void> {
     return;
   }
   await invoke("open_windows_security");
+}
+
+export async function cleanUsageTraces(
+  traceIds: string[],
+): Promise<UsageTraceCleanReport> {
+  if (!isTauriRuntime()) {
+    return {
+      cleanedItems: traceIds.length * 5,
+      freedBytes: traceIds.length * 128_000,
+      clearedIds: traceIds,
+      errors: [],
+    };
+  }
+  return invoke<UsageTraceCleanReport>("clean_usage_traces", { traceIds });
 }
 
 export async function onHealthProgress(

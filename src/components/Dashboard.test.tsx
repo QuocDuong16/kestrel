@@ -733,4 +733,55 @@ describe("Dashboard", () => {
       });
     });
   });
+
+  it("hands off an Unused App from Health Check directly into Uninstaller Step 1 confirmation", async () => {
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue([
+      {
+        id: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord",
+        displayName: "Discord",
+        publisher: "Discord Inc.",
+        displayVersion: "1.0.9163",
+        installDate: "20260110",
+        installLocation: "C:\\Users\\dev\\AppData\\Local\\Discord",
+        uninstallString:
+          '"C:\\Users\\dev\\AppData\\Local\\Discord\\Update.exe" --uninstall',
+        quietUninstallString: null,
+        displayIcon: null,
+        iconDataUrl: null,
+        estimatedSizeKb: 312_000,
+        hive: "hkcu",
+        registryKeyPath:
+          "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord",
+        architecture: "x64",
+      },
+    ]);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "checkRunningProcesses").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "checkMsiHealth").mockResolvedValue({
+      isMsi: false,
+      productGuid: null,
+      rewriteIToX: false,
+      missingSourceDetected: false,
+      missingPath: null,
+      reason: null,
+    });
+
+    render(<Dashboard initialTab="cleaner" />);
+
+    fireEvent.click(await screen.findByTestId("health-start-btn"));
+    await screen.findByTestId("health-report-view");
+
+    fireEvent.click(screen.getByTestId("health-unused-toggle"));
+    const discordUninstallBtn = await screen.findByTestId(
+      "unused-app-uninstall-Discord",
+    );
+    fireEvent.click(discordUninstallBtn);
+
+    expect(
+      await screen.findByRole("heading", { name: "Deep Uninstaller" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Uninstall Discord?" }),
+    ).toBeInTheDocument();
+  });
 });

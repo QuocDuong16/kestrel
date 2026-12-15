@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-15
+
+### Added
+- **Health Check Pro — Rich Network Diagnostics & Real-Time Speed Graph**:
+  - Extended `NetworkHealthSummary` (`src-tauri/src/health/types.rs`, `win.rs`) using native Win32 `GetAdaptersAddresses` (`Win32_Networking_WinSock`) to inspect the active primary adapter: **Adapter Name**, **Connection Type** (Ethernet / Wi-Fi), **IPv4 Address**, **IPv6 Address**, **Subnet Mask**, **Default Gateway**, **DNS Servers**, and **Link Speed (Mbps)**.
+  - Built `NetworkHealthCard` (`src/components/cleaner/NetworkHealthCard.tsx`) with a zero-dependency dual-series SVG real-time throughput sparkline (Upload ↑ / Download ↓ polled every 1s strictly while expanded) alongside the structured adapter details card and 1-click IPv4 copy.
+- **Health Check Pro — Unused Apps (> 30 Days) → Deep Uninstaller Handoff**:
+  - Added read-only unused-application detection (`src-tauri/src/health/unused.rs`, `win.rs`) cross-referencing `HKCU\...\Explorer\UserAssist` (ROT13 path decoding + 64-bit `FILETIME` timestamps), `C:\Windows\Prefetch\*.pf` timestamps (piggybacking elevated Prefetch mtimes from the existing Stage 3 `--elevated-cleaner-scan` worker with zero extra UAC prompts), and `InstallDate` against installed applications while excluding OS components, runtimes, drivers, and Kestrel itself.
+  - Added an expandable **Apps Recommended for Uninstall** section in **PC Health Check** (`src/components/cleaner/HealthCheckTab.tsx`) where clicking **Uninstall** hands the exact app straight to **Kestrel Deep Uninstaller** (`Dashboard.tsx` → `UninstallerView.tsx`) and opens Step 1 confirmation (preserving full manual confirmation and Layer 1/2 safety protections).
+- **Health Check Pro — Opt-In Usage Traces Cleanup (Unchecked by Default)**:
+  - Added allowlisted privacy trace scanning & cleanup (`src-tauri/src/health/traces.rs`, `win.rs`, `clean_usage_traces` Tauri command) covering **System Usage Traces** (`Windows Recent Access`, `Windows Clipboard`, `Windows Event Trace Log *.etl > 15m`) and **Browser Usage Traces** (`Chrome / Edge History` & `Chrome / Edge Session`, with active-browser detection and clear locked-file error reporting instead of false success when Chrome/Edge is open).
+  - Strictly **unchecked by default** in **PC Health Check** so users never accidentally wipe clipboard contents, recent files, or browser history; supports both standalone **Clean Selected Traces** and inclusion in **Optimize Selected** only when explicitly ticked.
+
 ## [0.5.6] - 2026-12-15
 
 ### Added

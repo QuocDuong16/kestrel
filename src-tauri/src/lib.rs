@@ -229,6 +229,7 @@ pub fn run() {
             commands::execute_health_optimize,
             commands::toggle_startup_app,
             commands::open_windows_security,
+            commands::clean_usage_traces,
             commands::start_screen_capture,
             commands::get_active_capture_frame,
             commands::get_capture_frame_bytes,

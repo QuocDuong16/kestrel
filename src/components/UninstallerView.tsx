@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent,
 } from "react";
@@ -57,7 +58,15 @@ import {
   type WorkflowStage,
 } from "./uninstaller/types";
 
-export function UninstallerView() {
+interface UninstallerViewProps {
+  initialUninstallTarget?: { appId: string; displayName: string } | null;
+  onConsumedInitialTarget?: () => void;
+}
+
+export function UninstallerView({
+  initialUninstallTarget = null,
+  onConsumedInitialTarget,
+}: UninstallerViewProps = {}) {
   const [subTab, setSubTab] = useState<UninstallerSubTab>("desktop");
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [storeApps, setStoreApps] = useState<InstalledApp[]>([]);
@@ -76,6 +85,8 @@ export function UninstallerView() {
 
   const [stage, setStage] = useState<WorkflowStage>({ kind: "list" });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const initialTargetRef = useRef(initialUninstallTarget);
+  const onConsumedInitialTargetRef = useRef(onConsumedInitialTarget);
 
   const loadStoreAppsList = useCallback(async () => {
     setLoadingStore(true);
@@ -128,12 +139,54 @@ export function UninstallerView() {
 
   useEffect(() => {
     let active = true;
+    const pendingTarget = initialTargetRef.current;
     void Promise.all([listInstalledApps(), listPendingUninstallSessions()])
       .then(([list, sessions]) => {
-        if (active) {
-          setApps(list);
-          setPendingSessions(sessions);
-          setError(null);
+        if (!active) return;
+        setApps(list);
+        setPendingSessions(sessions);
+        setError(null);
+        if (pendingTarget) {
+          initialTargetRef.current = null;
+          const targetId = pendingTarget.appId;
+          const targetLower = pendingTarget.displayName.toLowerCase();
+          const matched =
+            list.find((item) => item.id === targetId) ??
+            list.find(
+              (item) => item.displayName.toLowerCase() === targetLower,
+            );
+          if (matched) {
+            setStage({
+              kind: "confirm-uninstall",
+              app: matched,
+              processes: [],
+              msiHealth: null,
+              checkingProcesses: true,
+              createRestorePoint: true,
+              closeProcessesFirst: true,
+              busy: false,
+              busyLabel: "",
+            });
+            void Promise.all([
+              checkRunningProcesses(matched).catch(() => []),
+              checkMsiHealth(matched).catch(() => null),
+            ]).then(([running, msiHealth]) => {
+              if (!active) return;
+              setStage((prev) =>
+                prev.kind === "confirm-uninstall" && prev.app.id === matched.id
+                  ? {
+                      ...prev,
+                      processes: running,
+                      msiHealth,
+                      checkingProcesses: false,
+                    }
+                  : prev,
+              );
+            });
+          } else {
+            setSearchQuery(pendingTarget.displayName);
+          }
+          onConsumedInitialTargetRef.current?.();
         }
       })
       .catch((err) => {

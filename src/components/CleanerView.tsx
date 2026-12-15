@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatBytes } from "../lib/format";
 import {
   cancelHealthCheck,
+  cleanUsageTraces,
   closeAndCleanTarget,
   executeDeepCleanup,
   executeHealthOptimize,
@@ -45,6 +46,7 @@ import {
   type HealthProgressEvent,
   type LargeFileItem,
   type SystemGlance,
+  type UsageTraceCleanReport,
 } from "../lib/tauri";
 import { DeepCleanupTab } from "./cleaner/DeepCleanupTab";
 import { DevProjectsTab } from "./cleaner/DevProjectsTab";
@@ -77,7 +79,11 @@ function saveDevRoots(roots: string[]) {
   }
 }
 
-export function CleanerView() {
+interface CleanerViewProps {
+  onOpenUninstallerApp?: (appId: string, displayName: string) => void;
+}
+
+export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   const [subTab, setSubTab] = useState<CleanerSubTab>("health");
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [driveInfo, setDriveInfo] = useState<DriveSpaceInfo | null>(null);
@@ -95,6 +101,10 @@ export function CleanerView() {
     useState<HealthProgressEvent | null>(null);
   const [healthOptimizeReport, setHealthOptimizeReport] =
     useState<HealthOptimizeReport | null>(null);
+  const [cleaningTraces, setCleaningTraces] = useState(false);
+  const [traceReport, setTraceReport] = useState<UsageTraceCleanReport | null>(
+    null,
+  );
   const [togglingStartupId, setTogglingStartupId] = useState<string | null>(
     null,
   );
@@ -213,6 +223,7 @@ export function CleanerView() {
     setHealthScanning(true);
     setHealthProgress(null);
     setHealthOptimizeReport(null);
+    setTraceReport(null);
     setErrorMsg(null);
     try {
       const next = await runHealthCheck(true);
@@ -308,6 +319,32 @@ export function CleanerView() {
       await openWindowsSecurity();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handleCleanUsageTraces = useCallback(async (traceIds: string[]) => {
+    if (traceIds.length === 0) return;
+    setCleaningTraces(true);
+    setErrorMsg(null);
+    try {
+      const report = await cleanUsageTraces(traceIds);
+      setTraceReport(report);
+      const cleared = new Set(report.clearedIds);
+      setHealthReport((prev) => {
+        if (!prev || !prev.usageTraces) return prev;
+        return {
+          ...prev,
+          usageTraces: prev.usageTraces.map((item) =>
+            cleared.has(item.id)
+              ? { ...item, itemCount: 0, sizeBytes: 0 }
+              : item,
+          ),
+        };
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCleaningTraces(false);
     }
   }, []);
 
@@ -701,6 +738,8 @@ export function CleanerView() {
           report={healthReport}
           scanning={healthScanning}
           optimizing={healthOptimizing}
+          cleaningTraces={cleaningTraces}
+          traceReport={traceReport}
           progress={healthProgress}
           optimizeReport={healthOptimizeReport}
           togglingStartupId={togglingStartupId}
@@ -709,6 +748,8 @@ export function CleanerView() {
           onOptimize={handleOptimizeHealth}
           onToggleStartupApp={handleToggleStartupApp}
           onOpenWindowsSecurity={handleOpenWindowsSecurity}
+          onCleanUsageTraces={handleCleanUsageTraces}
+          onUninstallUnusedApp={onOpenUninstallerApp}
         />
       ) : subTab === "deep" ? (
         <DeepCleanupTab

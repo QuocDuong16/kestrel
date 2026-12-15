@@ -8,11 +8,14 @@ import {
   CheckCircle,
   CircleNotch,
   Cpu,
+  Fingerprint,
   Heartbeat,
   LinkBreak,
   LockSimple,
+  Package,
   RocketLaunch,
   ShieldCheck,
+  Trash,
   WarningCircle,
   WifiHigh,
 } from "@phosphor-icons/react";
@@ -27,13 +30,17 @@ import type {
   HealthStageId,
   HealthStatus,
   StartupAppItem,
+  UsageTraceCleanReport,
 } from "../../lib/tauri";
 import { HealthCheckHero } from "./HealthCheckHero";
+import { NetworkHealthCard } from "./NetworkHealthCard";
 
 interface HealthCheckTabProps {
   report: HealthCheckReport | null;
   scanning: boolean;
   optimizing: boolean;
+  cleaningTraces?: boolean;
+  traceReport?: UsageTraceCleanReport | null;
   progress: HealthProgressEvent | null;
   optimizeReport: HealthOptimizeReport | null;
   togglingStartupId: string | null;
@@ -42,6 +49,8 @@ interface HealthCheckTabProps {
   onOptimize: (request: HealthOptimizeRequest) => Promise<void>;
   onToggleStartupApp: (id: string, enabled: boolean) => Promise<void>;
   onOpenWindowsSecurity: () => Promise<void>;
+  onCleanUsageTraces?: (traceIds: string[]) => Promise<void>;
+  onUninstallUnusedApp?: (appId: string, displayName: string) => void;
 }
 
 const SCAN_STEPS: {
@@ -136,6 +145,8 @@ export function HealthCheckTab({
   report,
   scanning,
   optimizing,
+  cleaningTraces = false,
+  traceReport = null,
   progress,
   optimizeReport,
   togglingStartupId,
@@ -144,6 +155,8 @@ export function HealthCheckTab({
   onOptimize,
   onToggleStartupApp,
   onOpenWindowsSecurity,
+  onCleanUsageTraces,
+  onUninstallUnusedApp,
 }: HealthCheckTabProps) {
   const [ramBoostChecked, setRamBoostChecked] = useState<boolean | null>(null);
   const [flushDnsChecked, setFlushDnsChecked] = useState<boolean | null>(null);
@@ -155,8 +168,12 @@ export function HealthCheckTab({
   );
   const [shortcutIdsOverride, setShortcutIdsOverride] =
     useState<Set<string> | null>(null);
+  // Strictly unchecked by default to protect open browser sessions & recent files.
+  const [selectedTraceIds, setSelectedTraceIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [expandedSection, setExpandedSection] = useState<
-    "space" | "startup" | "shortcuts" | null
+    "network" | "space" | "startup" | "shortcuts" | "traces" | "unused" | null
   >("startup");
 
   // Derive safe default selections whenever a fresh report arrives.
@@ -193,7 +210,8 @@ export function HealthCheckTab({
     (effectiveFlushDns ? 1 : 0) +
     effectiveCleanupIds.size +
     startupDisableIds.size +
-    effectiveShortcutIds.size;
+    effectiveShortcutIds.size +
+    selectedTraceIds.size;
 
   const resetLocalSelection = () => {
     setRamBoostChecked(null);
@@ -201,6 +219,7 @@ export function HealthCheckTab({
     setCleanupIdsOverride(null);
     setStartupDisableIds(new Set());
     setShortcutIdsOverride(null);
+    setSelectedTraceIds(new Set());
   };
 
   const handleRunScan = async () => {
@@ -219,8 +238,16 @@ export function HealthCheckTab({
       cleanupTargetIds: Array.from(effectiveCleanupIds),
       disableStartupIds: Array.from(startupDisableIds),
       brokenShortcuts: selectedShortcuts,
+      cleanUsageTraceIds: Array.from(selectedTraceIds),
     });
     resetLocalSelection();
+  };
+
+  const handleCleanSelectedTraces = async () => {
+    if (!onCleanUsageTraces || selectedTraceIds.size === 0) return;
+    const ids = Array.from(selectedTraceIds);
+    await onCleanUsageTraces(ids);
+    setSelectedTraceIds(new Set());
   };
 
   // State B: Live Scanning View (Microsoft PC Manager style)
@@ -415,6 +442,8 @@ export function HealthCheckTab({
                   ` · Disabled ${optimizeReport.disabledStartupCount} startup app${optimizeReport.disabledStartupCount > 1 ? "s" : ""}`}
                 {optimizeReport.removedShortcutsCount > 0 &&
                   ` · Trashed ${optimizeReport.removedShortcutsCount} broken shortcut${optimizeReport.removedShortcutsCount > 1 ? "s" : ""}`}
+                {(optimizeReport.cleanedTracesCount ?? 0) > 0 &&
+                  ` · Cleared ${optimizeReport.cleanedTracesCount} usage trace${(optimizeReport.cleanedTracesCount ?? 0) > 1 ? "s" : ""}`}
                 {optimizeReport.dnsFlushed && " · Flushed DNS cache"}
               </span>
             </span>
@@ -563,40 +592,76 @@ export function HealthCheckTab({
           </span>
         </div>
 
-        {/* 2. Network Check */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex min-w-0 items-start gap-3">
-            <input
-              type="checkbox"
-              aria-label="Flush Windows DNS cache"
-              checked={effectiveFlushDns}
-              onChange={(e) => setFlushDnsChecked(e.target.checked)}
-              className="mt-1 h-4 w-4 cursor-pointer rounded accent-sky-accent"
-            />
-            <WifiHigh
-              className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
-              weight="duotone"
-            />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
-                <span>Network Check</span>
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusPillClass(report.network.status)}`}
-                >
-                  {statusLabel(report.network.status)}
-                </span>
+        {/* 2. Network Check (Expandable with live speed sparkline & adapter info) */}
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+            <div className="flex min-w-0 items-start gap-3">
+              <input
+                type="checkbox"
+                aria-label="Flush Windows DNS cache"
+                checked={effectiveFlushDns}
+                onChange={(e) => setFlushDnsChecked(e.target.checked)}
+                className="mt-1 h-4 w-4 cursor-pointer rounded accent-sky-accent"
+              />
+              <WifiHigh
+                className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
+                weight="duotone"
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+                  <span>Network Check</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusPillClass(report.network.status)}`}
+                  >
+                    {statusLabel(report.network.status)}
+                  </span>
+                  {report.network.ipv4Address && (
+                    <span className="font-mono text-[11px] text-ink-secondary tabular-nums">
+                      {report.network.ipv4Address}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
+                  {report.network.summary}
+                  {report.network.adapterName
+                    ? ` · ${report.network.adapterName}`
+                    : ""}
+                  {report.network.proxyEnabled && report.network.proxyServer
+                    ? ` · Proxy: ${report.network.proxyServer}`
+                    : ""}
+                </p>
               </div>
-              <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
-                {report.network.summary}
-                {report.network.proxyEnabled && report.network.proxyServer
-                  ? ` · Proxy: ${report.network.proxyServer}`
-                  : ""}
-              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] font-medium text-ink-secondary">
+                {effectiveFlushDns ? "Will flush DNS cache" : "Optional DNS flush"}
+              </span>
+              <button
+                type="button"
+                data-testid="health-network-toggle"
+                onClick={() =>
+                  setExpandedSection((prev) =>
+                    prev === "network" ? null : "network",
+                  )
+                }
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-ink-secondary transition-colors hover:text-ink"
+              >
+                <span>
+                  {expandedSection === "network" ? "Hide" : "Details"}
+                </span>
+                {expandedSection === "network" ? (
+                  <CaretUp className="h-3.5 w-3.5" />
+                ) : (
+                  <CaretDown className="h-3.5 w-3.5" />
+                )}
+              </button>
             </div>
           </div>
-          <span className="text-[11px] font-medium text-ink-secondary">
-            {effectiveFlushDns ? "Will flush DNS cache" : "Optional DNS flush"}
-          </span>
+
+          {expandedSection === "network" && (
+            <NetworkHealthCard network={report.network} />
+          )}
         </div>
 
         {/* 3. Space Cleanup (Expandable) */}
@@ -943,7 +1008,311 @@ export function HealthCheckTab({
             )}
         </div>
 
-        {/* 6. Windows Security (Read-only) */}
+        {/* 6. Opt-In Usage Traces Cleanup (Unchecked by Default) */}
+        {(() => {
+          const traces = report.usageTraces ?? [];
+          const totalTraceItems = traces.reduce(
+            (acc, item) => acc + item.itemCount,
+            0,
+          );
+          const systemTraces = traces.filter((t) => t.category === "system");
+          const browserTraces = traces.filter((t) => t.category === "browser");
+          if (traces.length === 0) return null;
+          return (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                <div className="flex min-w-0 items-start gap-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all usage traces"
+                    checked={
+                      traces.length > 0 &&
+                      traces.every((t) => selectedTraceIds.has(t.id))
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedTraceIds(new Set(traces.map((t) => t.id)));
+                      } else {
+                        setSelectedTraceIds(new Set());
+                      }
+                    }}
+                    className="mt-1 h-4 w-4 cursor-pointer rounded accent-sky-accent"
+                  />
+                  <Fingerprint
+                    className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
+                    weight="duotone"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+                      <span>Usage Traces</span>
+                      <span className="font-mono text-xs text-ink-secondary tabular-nums">
+                        {totalTraceItems} item{totalTraceItems === 1 ? "" : "s"}
+                      </span>
+                      <span className="rounded-full border border-border-subtle bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                        Opt-in
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      Recent files, clipboard, trace logs &amp; optional browser
+                      history — unchecked by default for safety.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="health-traces-toggle"
+                  onClick={() =>
+                    setExpandedSection((prev) =>
+                      prev === "traces" ? null : "traces",
+                    )
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-ink-secondary transition-colors hover:text-ink"
+                >
+                  <span>{expandedSection === "traces" ? "Hide" : "Review"}</span>
+                  {expandedSection === "traces" ? (
+                    <CaretUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <CaretDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {expandedSection === "traces" && (
+                <div
+                  data-testid="health-traces-panel"
+                  className="space-y-3 border-t border-border-subtle bg-recessed/70 px-5 py-3.5"
+                >
+                  {traceReport &&
+                    (traceReport.clearedIds.length > 0 ||
+                      traceReport.errors.length > 0) && (
+                      <div className="space-y-2">
+                        {traceReport.clearedIds.length > 0 && (
+                          <div
+                            data-testid="health-traces-report"
+                            className="rounded-lg border border-status-ready-dot/35 bg-status-ready-soft px-3 py-2 text-xs font-medium text-status-ready"
+                          >
+                            Cleared {traceReport.cleanedItems} usage trace item
+                            {traceReport.cleanedItems === 1 ? "" : "s"}
+                            {traceReport.freedBytes > 0
+                              ? ` (${formatBytes(traceReport.freedBytes)})`
+                              : ""}
+                            .
+                          </div>
+                        )}
+                        {traceReport.errors.length > 0 && (
+                          <div
+                            data-testid="health-traces-errors"
+                            className="rounded-lg border border-sunset-accent/45 bg-sunset-soft px-3 py-2 text-xs text-sunset-text"
+                          >
+                            <div className="font-semibold">
+                              Some traces could not be cleared:
+                            </div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11.5px]">
+                              {traceReport.errors.map((err, idx) => (
+                                <li key={idx}>{err}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  {[
+                    { label: "System Usage Traces", list: systemTraces },
+                    { label: "Browser Usage Traces", list: browserTraces },
+                  ]
+                    .filter((g) => g.list.length > 0)
+                    .map((group) => (
+                      <div
+                        key={group.label}
+                        className="overflow-hidden rounded-lg border border-border-subtle bg-panel"
+                      >
+                        <div className="border-b border-border-subtle bg-panel-alt px-3.5 py-2 text-[11.5px] font-semibold text-ink">
+                          {group.label}
+                        </div>
+                        <div className="divide-y divide-border-subtle">
+                          {group.list.map((trace) => (
+                            <label
+                              key={trace.id}
+                              className="flex cursor-pointer items-start justify-between gap-3 px-3.5 py-2.5 text-xs transition-colors hover:bg-row-hover"
+                            >
+                              <span className="flex min-w-0 items-start gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  data-testid={`trace-checkbox-${trace.id}`}
+                                  checked={selectedTraceIds.has(trace.id)}
+                                  onChange={() => {
+                                    setSelectedTraceIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(trace.id)) {
+                                        next.delete(trace.id);
+                                      } else {
+                                        next.add(trace.id);
+                                      }
+                                      return next;
+                                    });
+                                  }}
+                                  className="mt-0.5 h-3.5 w-3.5 cursor-pointer rounded accent-sky-accent"
+                                />
+                                <span className="min-w-0">
+                                  <span className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
+                                    <span>{trace.title}</span>
+                                    {trace.isBrowserRunning && (
+                                      <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-semibold text-sunset-text">
+                                        Browser open
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] text-ink-muted">
+                                    {trace.warningNote ?? trace.description}
+                                  </span>
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-right font-mono text-[11px] text-ink-secondary tabular-nums">
+                                {trace.itemCount} item
+                                {trace.itemCount === 1 ? "" : "s"}
+                                {trace.sizeBytes > 0
+                                  ? ` · ${formatBytes(trace.sizeBytes)}`
+                                  : ""}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+
+                  {onCleanUsageTraces && (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        data-testid="health-clean-traces-btn"
+                        disabled={
+                          cleaningTraces ||
+                          optimizing ||
+                          selectedTraceIds.size === 0
+                        }
+                        onClick={() => void handleCleanSelectedTraces()}
+                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3 text-[11.5px] font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {cleaningTraces ? (
+                          <CircleNotch className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Trash className="h-3 w-3" />
+                        )}
+                        <span>
+                          {cleaningTraces
+                            ? "Cleaning Traces..."
+                            : `Clean Selected Traces (${selectedTraceIds.size})`}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* 7. Unused Apps Recommendations (> 30 days) -> Deep Uninstaller */}
+        {(report.unusedApps?.length ?? 0) > 0 && (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <div className="flex min-w-0 items-start gap-3">
+                <Package
+                  className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text"
+                  weight="duotone"
+                />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+                    <span>Apps Recommended for Uninstall</span>
+                    <span className="rounded-full border border-sunset-accent/45 bg-sunset-soft px-2 py-0.5 font-mono text-[11px] font-medium text-sunset-text tabular-nums">
+                      {report.unusedApps?.length} unused &gt; 30d
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Long-unused apps detected via Windows usage timestamps —
+                    opens Kestrel Deep Uninstaller for full leftover removal.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="health-unused-toggle"
+                onClick={() =>
+                  setExpandedSection((prev) =>
+                    prev === "unused" ? null : "unused",
+                  )
+                }
+                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-ink-secondary transition-colors hover:text-ink"
+              >
+                <span>{expandedSection === "unused" ? "Hide" : "View"}</span>
+                {expandedSection === "unused" ? (
+                  <CaretUp className="h-3.5 w-3.5" />
+                ) : (
+                  <CaretDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+
+            {expandedSection === "unused" && (
+              <div
+                data-testid="health-unused-apps-panel"
+                className="grid grid-cols-1 gap-2.5 border-t border-border-subtle bg-recessed/70 px-5 py-3.5 md:grid-cols-2"
+              >
+                {(report.unusedApps ?? []).map((app) => (
+                  <div
+                    key={app.appId}
+                    data-testid={`unused-app-card-${app.displayName}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-recessed">
+                        {app.iconDataUrl ? (
+                          <img
+                            src={app.iconDataUrl}
+                            alt=""
+                            className="h-6 w-6 object-contain"
+                          />
+                        ) : (
+                          <Package
+                            className="h-4 w-4 text-ink-muted"
+                            weight="duotone"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-ink">
+                          {app.displayName}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-sunset-text tabular-nums">
+                          Unused for over {app.unusedDays} days ·{" "}
+                          <span className="font-mono text-ink-secondary">
+                            {formatBytes(app.estimatedSizeBytes)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid={`unused-app-uninstall-${app.displayName}`}
+                      onClick={() =>
+                        onUninstallUnusedApp?.(app.appId, app.displayName)
+                      }
+                      className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-sunset-accent/60 hover:bg-sunset-soft hover:text-sunset-text"
+                    >
+                      Uninstall
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 8. Windows Security (Read-only) */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex min-w-0 items-start gap-3">
             {report.security.status === "normal" ? (

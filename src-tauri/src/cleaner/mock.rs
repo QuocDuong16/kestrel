@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::rules::is_allowed_elevated_target;
 use super::types::{
     BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanProgressEvent,
@@ -277,7 +279,12 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
         total_reclaimable_bytes,
         drive_info: get_system_drive_info(),
         elevated_scan: false,
+        prefetch_mtimes: HashMap::new(),
     })
+}
+
+pub fn collect_elevated_prefetch_mtimes() -> HashMap<String, u64> {
+    HashMap::new()
 }
 
 pub fn scan_elevated_system_targets_direct() -> Result<Vec<ElevatedScanMeasurement>, String> {

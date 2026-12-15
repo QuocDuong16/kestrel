@@ -17,7 +17,7 @@ use crate::download::{
 };
 use crate::health::{
     HealthCheckReport, HealthCheckState, HealthOptimizeReport, HealthOptimizeRequest,
-    StartupAppItem,
+    StartupAppItem, UsageTraceCleanReport,
 };
 use crate::media::{
     MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
@@ -1022,6 +1022,13 @@ pub async fn toggle_startup_app(
 #[tauri::command]
 pub fn open_windows_security() -> Result<(), String> {
     health::open_windows_security()
+}
+
+#[tauri::command]
+pub async fn clean_usage_traces(trace_ids: Vec<String>) -> Result<UsageTraceCleanReport, String> {
+    tokio::task::spawn_blocking(move || health::clean_usage_traces_direct(&trace_ids))
+        .await
+        .map_err(|err| format!("usage trace cleanup task failed: {err}"))
 }
 
 #[tauri::command]

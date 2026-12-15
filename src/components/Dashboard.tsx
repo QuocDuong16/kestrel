@@ -97,6 +97,10 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [downloadPrefill, setDownloadPrefill] =
     useState<DownloadPrefill | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [pendingUninstallTarget, setPendingUninstallTarget] = useState<{
+    appId: string;
+    displayName: string;
+  } | null>(null);
 
   // Dashboard keyboard shortcuts: `?` opens Shortcuts modal, `Ctrl+,` jumps to Settings.
   useEffect(() => {
@@ -716,9 +720,17 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onItemAction={handleItemAction}
             />
           ) : activeTab === "uninstaller" ? (
-            <UninstallerView />
+            <UninstallerView
+              initialUninstallTarget={pendingUninstallTarget}
+              onConsumedInitialTarget={() => setPendingUninstallTarget(null)}
+            />
           ) : activeTab === "cleaner" ? (
-            <CleanerView />
+            <CleanerView
+              onOpenUninstallerApp={(appId, displayName) => {
+                setPendingUninstallTarget({ appId, displayName });
+                setActiveTab("uninstaller");
+              }}
+            />
           ) : (
             <SettingsView
               theme={theme}

@@ -1,11 +1,14 @@
+use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use crate::cleaner::get_system_drive_info;
 use crate::telemetry::sample_system_glance;
 
 use super::rules::{classify_startup_impact, is_protected_startup_app};
+use super::traces::is_allowed_usage_trace_id;
 use super::types::{
     HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary, StartupAppItem,
+    UnusedAppSuggestion, UsageTraceCategory, UsageTraceCleanReport, UsageTraceItem,
 };
 
 static MOCK_STARTUPS: LazyLock<Mutex<Vec<StartupAppItem>>> = LazyLock::new(|| {
@@ -112,6 +115,14 @@ pub fn check_network() -> NetworkHealthSummary {
         summary: "Online · DNS healthy · 14 ms".to_string(),
         recommend_dns_flush: false,
         status: HealthStatus::Normal,
+        adapter_name: Some("Intel(R) Ethernet Controller I226-V".to_string()),
+        connection_type: Some("Ethernet".to_string()),
+        ipv4_address: Some("192.168.1.5".to_string()),
+        ipv6_address: Some("fe80::2e4d:54ff:fe6a:1c20".to_string()),
+        subnet_mask: Some("255.255.255.0".to_string()),
+        default_gateway: Some("192.168.1.1".to_string()),
+        dns_servers: vec!["1.1.1.1".to_string(), "8.8.8.8".to_string()],
+        link_speed_mbps: Some(2500),
     }
 }
 
@@ -152,4 +163,113 @@ pub fn check_security_status() -> SecurityHealthSummary {
 
 pub fn open_windows_security() -> Result<(), String> {
     Ok(())
+}
+
+pub fn detect_unused_apps(_elevated_prefetch: &HashMap<String, u64>) -> Vec<UnusedAppSuggestion> {
+    vec![
+        UnusedAppSuggestion {
+            app_id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Discord".to_string(),
+            display_name: "Discord".to_string(),
+            publisher: Some("Discord Inc.".to_string()),
+            display_version: Some("1.0.9175".to_string()),
+            estimated_size_bytes: 418_200 * 1024,
+            unused_days: 47,
+            last_used_source: "UserAssist".to_string(),
+            icon_data_url: None,
+        },
+        UnusedAppSuggestion {
+            app_id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinSCP".to_string(),
+            display_name: "WinSCP 6.7.1".to_string(),
+            publisher: Some("Martin Prikryl".to_string()),
+            display_version: Some("6.7.1".to_string()),
+            estimated_size_bytes: 95_000 * 1024,
+            unused_days: 63,
+            last_used_source: "Prefetch".to_string(),
+            icon_data_url: None,
+        },
+    ]
+}
+
+pub fn scan_usage_traces() -> Vec<UsageTraceItem> {
+    vec![
+        UsageTraceItem {
+            id: "trace-recent-access".to_string(),
+            category: UsageTraceCategory::System,
+            title: "Windows Recent Access".to_string(),
+            description: "Quick Access recent file shortcuts and Jump Lists.".to_string(),
+            item_count: 9,
+            size_bytes: 42_000,
+            warning_note: Some(
+                "Clears recent files list in File Explorer Quick Access.".to_string(),
+            ),
+            is_browser_running: false,
+        },
+        UsageTraceItem {
+            id: "trace-clipboard".to_string(),
+            category: UsageTraceCategory::System,
+            title: "Windows Clipboard".to_string(),
+            description: "Current text or image sitting in the system clipboard.".to_string(),
+            item_count: 1,
+            size_bytes: 0,
+            warning_note: None,
+            is_browser_running: false,
+        },
+        UsageTraceItem {
+            id: "trace-event-etl".to_string(),
+            category: UsageTraceCategory::System,
+            title: "Windows User Trace Logs (.etl)".to_string(),
+            description: "Old diagnostic `.etl` trace files older than 15 minutes.".to_string(),
+            item_count: 27,
+            size_bytes: 1_850_000,
+            warning_note: None,
+            is_browser_running: false,
+        },
+        UsageTraceItem {
+            id: "trace-chrome-history".to_string(),
+            category: UsageTraceCategory::Browser,
+            title: "Browser History (Chrome / Edge / Brave)".to_string(),
+            description:
+                "Visited URLs and Top Sites history (keeps bookmarks, passwords & cookies)."
+                    .to_string(),
+            item_count: 4,
+            size_bytes: 12_400_000,
+            warning_note: Some(
+                "Clears browsing history; close open browsers for complete cleanup.".to_string(),
+            ),
+            is_browser_running: true,
+        },
+        UsageTraceItem {
+            id: "trace-chrome-session".to_string(),
+            category: UsageTraceCategory::Browser,
+            title: "Browser Tab Sessions".to_string(),
+            description: "Saved tab-restore session snapshots across Chromium profiles."
+                .to_string(),
+            item_count: 33,
+            size_bytes: 4_100_000,
+            warning_note: Some(
+                "Clears saved tab restore history; close browser first.".to_string(),
+            ),
+            is_browser_running: true,
+        },
+    ]
+}
+
+pub fn clean_usage_traces_direct(trace_ids: &[String]) -> UsageTraceCleanReport {
+    let available = scan_usage_traces();
+    let mut report = UsageTraceCleanReport::default();
+    for raw_id in trace_ids {
+        let id = raw_id.trim();
+        if !is_allowed_usage_trace_id(id) {
+            report
+                .errors
+                .push(format!("Rejected non-allowlisted trace target '{id}'."));
+            continue;
+        }
+        if let Some(found) = available.iter().find(|t| t.id == id) {
+            report.cleaned_items += found.item_count;
+            report.freed_bytes = report.freed_bytes.saturating_add(found.size_bytes);
+            report.cleared_ids.push(id.to_string());
+        }
+    }
+    report
 }

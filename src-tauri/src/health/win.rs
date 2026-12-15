@@ -1,10 +1,27 @@
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::env;
+use std::fs;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+use windows::Win32::NetworkManagement::IpHelper::{
+    GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GetAdaptersAddresses,
+    IP_ADAPTER_ADDRESSES_LH,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Networking::WinSock::{
+    AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
+};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, CountClipboardFormats, EmptyClipboard, OpenClipboard,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE,
     REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyW,
@@ -17,13 +34,22 @@ use windows_core::PCWSTR;
 
 use crate::cleaner::get_system_drive_info;
 use crate::telemetry::sample_system_glance;
+use crate::uninstaller;
 
 use super::rules::{
     classify_startup_impact, encode_startup_approved_bytes, is_protected_startup_app,
-    is_startup_approved_disabled,
+    is_startup_approved_disabled, prefix_len_to_ipv4_mask,
+};
+use super::traces::{
+    clean_recent_access_dir, collect_chromium_history_files, collect_chromium_session_files,
+    collect_user_etl_trace_files, is_allowed_usage_trace_id, measure_recent_access_dir,
 };
 use super::types::{
     HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary, StartupAppItem,
+    UnusedAppSuggestion, UsageTraceCategory, UsageTraceCleanReport, UsageTraceItem,
+};
+use super::unused::{
+    compute_unused_suggestions, decode_rot13, extract_exe_stem, parse_user_assist_last_run_secs,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -368,7 +394,212 @@ pub fn read_pc_info() -> PcHealthSummary {
     }
 }
 
+#[derive(Default)]
+struct AdapterDetails {
+    adapter_name: Option<String>,
+    connection_type: Option<String>,
+    ipv4_address: Option<String>,
+    ipv6_address: Option<String>,
+    subnet_mask: Option<String>,
+    default_gateway: Option<String>,
+    dns_servers: Vec<String>,
+    link_speed_mbps: Option<u64>,
+}
+
+unsafe fn parse_sockaddr_ipv4(sa: *const SOCKADDR) -> Option<Ipv4Addr> {
+    if sa.is_null() {
+        return None;
+    }
+    // SAFETY: Caller guarantees `sa` points to a valid `SOCKADDR` from `GetAdaptersAddresses`.
+    if unsafe { (*sa).sa_family } != AF_INET {
+        return None;
+    }
+    // SAFETY: `sa_family == AF_INET` guarantees layout matches `SOCKADDR_IN`.
+    let sin = unsafe { &*(sa.cast::<SOCKADDR_IN>()) };
+    let bytes = unsafe { sin.sin_addr.S_un.S_un_b };
+    Some(Ipv4Addr::new(
+        bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4,
+    ))
+}
+
+unsafe fn parse_sockaddr_ipv6(sa: *const SOCKADDR) -> Option<Ipv6Addr> {
+    if sa.is_null() {
+        return None;
+    }
+    // SAFETY: Caller guarantees `sa` points to a valid `SOCKADDR` from `GetAdaptersAddresses`.
+    if unsafe { (*sa).sa_family } != AF_INET6 {
+        return None;
+    }
+    // SAFETY: `sa_family == AF_INET6` guarantees layout matches `SOCKADDR_IN6`.
+    let sin6 = unsafe { &*(sa.cast::<SOCKADDR_IN6>()) };
+    let bytes = unsafe { sin6.sin6_addr.u.Byte };
+    Some(Ipv6Addr::from(bytes))
+}
+
+fn read_primary_network_adapter() -> AdapterDetails {
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_INCLUDE_PREFIX;
+    let mut buf_len: u32 = 32 * 1024;
+    let mut buf: Vec<u8> = vec![0u8; buf_len as usize];
+
+    for _ in 0..3 {
+        // SAFETY: `buf` is allocated with `buf_len` bytes for `GetAdaptersAddresses`.
+        let status = unsafe {
+            GetAdaptersAddresses(
+                u32::from(AF_UNSPEC.0),
+                flags,
+                None,
+                Some(buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>()),
+                &mut buf_len,
+            )
+        };
+        if status == ERROR_SUCCESS.0 {
+            break;
+        }
+        if status == ERROR_BUFFER_OVERFLOW.0 && buf_len > 0 && buf_len <= 4 * 1024 * 1024 {
+            buf.resize(buf_len as usize, 0);
+            continue;
+        }
+        return AdapterDetails::default();
+    }
+
+    let mut best: Option<(u8, AdapterDetails)> = None;
+    let mut cursor = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+
+    while !cursor.is_null() {
+        // SAFETY: Linked-list nodes live inside `buf` populated by `GetAdaptersAddresses`.
+        let node = unsafe { &*cursor };
+        cursor = node.Next;
+
+        // Skip down interfaces & software loopback (IfType == 24).
+        if node.OperStatus != IfOperStatusUp || node.IfType == 24 {
+            continue;
+        }
+
+        let adapter_name = if !node.Description.is_null() {
+            unsafe { node.Description.to_string().ok() }
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        let connection_type = Some(match node.IfType {
+            6 => "Ethernet".to_string(),
+            71 => "Wi-Fi".to_string(),
+            _ => "Other".to_string(),
+        });
+
+        let mut ipv4: Option<String> = None;
+        let mut subnet_mask: Option<String> = None;
+        let mut ipv6_global: Option<String> = None;
+        let mut ipv6_link: Option<String> = None;
+
+        let mut uni = node.FirstUnicastAddress;
+        while !uni.is_null() {
+            // SAFETY: Valid unicast list node inside `buf`.
+            let u = unsafe { &*uni };
+            uni = u.Next;
+            let sa = u.Address.lpSockaddr;
+            if ipv4.is_none()
+                && let Some(v4) = unsafe { parse_sockaddr_ipv4(sa) }
+                && !v4.is_loopback()
+                && !v4.is_link_local()
+            {
+                ipv4 = Some(v4.to_string());
+                subnet_mask = Some(prefix_len_to_ipv4_mask(u.OnLinkPrefixLength));
+            } else if let Some(v6) = unsafe { parse_sockaddr_ipv6(sa) }
+                && !v6.is_loopback()
+            {
+                let is_link_local = (v6.segments()[0] & 0xffc0) == 0xfe80;
+                if !is_link_local && ipv6_global.is_none() {
+                    ipv6_global = Some(v6.to_string());
+                } else if is_link_local && ipv6_link.is_none() {
+                    ipv6_link = Some(v6.to_string());
+                }
+            }
+        }
+
+        let mut gateway_v4: Option<String> = None;
+        let mut gw = node.FirstGatewayAddress;
+        while !gw.is_null() {
+            // SAFETY: Valid gateway list node inside `buf`.
+            let g = unsafe { &*gw };
+            gw = g.Next;
+            if let Some(v4) = unsafe { parse_sockaddr_ipv4(g.Address.lpSockaddr) }
+                && !v4.is_unspecified()
+            {
+                gateway_v4 = Some(v4.to_string());
+                break;
+            }
+        }
+
+        let mut dns_servers = Vec::new();
+        let mut dns = node.FirstDnsServerAddress;
+        while !dns.is_null() {
+            // SAFETY: Valid DNS list node inside `buf`.
+            let d = unsafe { &*dns };
+            dns = d.Next;
+            let parsed = unsafe { parse_sockaddr_ipv4(d.Address.lpSockaddr) }
+                .map(|a| a.to_string())
+                .or_else(|| {
+                    unsafe { parse_sockaddr_ipv6(d.Address.lpSockaddr) }.and_then(|a| {
+                        // Skip Windows site-local legacy fec0:: DNS placeholders.
+                        if (a.segments()[0] & 0xffc0) == 0xfec0 {
+                            None
+                        } else {
+                            Some(a.to_string())
+                        }
+                    })
+                });
+            if let Some(addr) = parsed
+                && !dns_servers.contains(&addr)
+                && dns_servers.len() < 4
+            {
+                dns_servers.push(addr);
+            }
+        }
+
+        let link_speed_mbps = if node.TransmitLinkSpeed > 0 && node.TransmitLinkSpeed != u64::MAX {
+            Some(node.TransmitLinkSpeed / 1_000_000)
+        } else {
+            None
+        };
+
+        // Rank: active IPv4 + default gateway (3) > active IPv4 (2) > active IPv6 (1).
+        let score: u8 = if ipv4.is_some() && gateway_v4.is_some() {
+            3
+        } else if ipv4.is_some() {
+            2
+        } else if ipv6_global.is_some() || ipv6_link.is_some() {
+            1
+        } else {
+            0
+        };
+        if score == 0 {
+            continue;
+        }
+        let candidate = AdapterDetails {
+            adapter_name,
+            connection_type,
+            ipv4_address: ipv4,
+            ipv6_address: ipv6_global.or(ipv6_link),
+            subnet_mask,
+            default_gateway: gateway_v4,
+            dns_servers,
+            link_speed_mbps,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((score, candidate));
+        }
+    }
+
+    best.map(|(_, details)| details).unwrap_or_default()
+}
+
 pub fn check_network() -> NetworkHealthSummary {
+    let adapter = read_primary_network_adapter();
     let proxy_enabled = reg_read_dword(
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
@@ -456,6 +687,14 @@ pub fn check_network() -> NetworkHealthSummary {
         summary,
         recommend_dns_flush,
         status,
+        adapter_name: adapter.adapter_name,
+        connection_type: adapter.connection_type,
+        ipv4_address: adapter.ipv4_address,
+        ipv6_address: adapter.ipv6_address,
+        subnet_mask: adapter.subnet_mask,
+        default_gateway: adapter.default_gateway,
+        dns_servers: adapter.dns_servers,
+        link_speed_mbps: adapter.link_speed_mbps,
     }
 }
 
@@ -654,4 +893,378 @@ pub fn open_windows_security() -> Result<(), String> {
         return Err("Failed to open Windows Security.".to_string());
     }
     Ok(())
+}
+
+fn read_user_assist_map() -> HashMap<String, u64> {
+    let mut map = HashMap::new();
+    const USER_ASSIST_SUBKEYS: &[&str] = &[
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\Count",
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}\Count",
+    ];
+
+    for subkey in USER_ASSIST_SUBKEYS {
+        let wide_sub = to_wide(subkey);
+        let mut handle = HKEY::default();
+        if unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(wide_sub.as_ptr()),
+                Some(0),
+                KEY_QUERY_VALUE,
+                &mut handle,
+            )
+        } != ERROR_SUCCESS
+        {
+            continue;
+        }
+
+        let mut index: u32 = 0;
+        loop {
+            let mut name_buf = vec![0u16; 1024];
+            let mut name_len = name_buf.len() as u32;
+            let mut reg_type: u32 = 0;
+            let mut data_buf = vec![0u8; 128];
+            let mut data_len = data_buf.len() as u32;
+            let status = unsafe {
+                RegEnumValueW(
+                    handle,
+                    index,
+                    Some(windows_core::PWSTR(name_buf.as_mut_ptr())),
+                    &mut name_len,
+                    None,
+                    Some(&mut reg_type),
+                    Some(data_buf.as_mut_ptr()),
+                    Some(&mut data_len),
+                )
+            };
+            if status != ERROR_SUCCESS {
+                break;
+            }
+            if REG_VALUE_TYPE(reg_type) == REG_BINARY && data_len >= 68 {
+                let encoded = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                let decoded = decode_rot13(&encoded);
+                if let Some(stem) = extract_exe_stem(&decoded)
+                    && let Some(ts) =
+                        parse_user_assist_last_run_secs(&data_buf[..data_len as usize])
+                {
+                    map.entry(stem)
+                        .and_modify(|prev: &mut u64| *prev = (*prev).max(ts))
+                        .or_insert(ts);
+                }
+            }
+            index = index.saturating_add(1);
+        }
+        let _ = unsafe { RegCloseKey(handle) };
+    }
+    map
+}
+
+fn read_prefetch_mtime_map() -> HashMap<String, u64> {
+    let mut map = HashMap::new();
+    let system_root = env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let Ok(entries) = fs::read_dir(system_root.join("Prefetch")) else {
+        return map;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !name.ends_with(".pf") {
+            continue;
+        }
+        // Prefetch filenames have format `APPNAME.EXE-HASH.pf`.
+        let Some((prefix, _)) = name.rsplit_once('-') else {
+            continue;
+        };
+        if let Some(stem) = extract_exe_stem(prefix)
+            && let Ok(meta) = entry.metadata()
+            && let Ok(modified) = meta.modified()
+            && let Ok(secs) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs())
+        {
+            map.entry(stem)
+                .and_modify(|prev: &mut u64| *prev = (*prev).max(secs))
+                .or_insert(secs);
+        }
+    }
+    map
+}
+
+pub fn detect_unused_apps(elevated_prefetch: &HashMap<String, u64>) -> Vec<UnusedAppSuggestion> {
+    let apps = uninstaller::list_installed_apps().unwrap_or_default();
+    let ua = read_user_assist_map();
+    let mut pf = read_prefetch_mtime_map();
+    for (stem, &ts) in elevated_prefetch {
+        pf.entry(stem.clone())
+            .and_modify(|prev| *prev = (*prev).max(ts))
+            .or_insert(ts);
+    }
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    compute_unused_suggestions(&apps, &ua, &pf, now_secs)
+}
+
+fn is_any_exe_running(targets: &[&str]) -> bool {
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return false;
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    let mut found = false;
+    if unsafe { Process32FirstW(snap, &mut entry).is_ok() } {
+        loop {
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..end]).to_ascii_lowercase();
+            if targets.iter().any(|t| exe == *t) {
+                found = true;
+                break;
+            }
+            if unsafe { Process32NextW(snap, &mut entry).is_err() } {
+                break;
+            }
+        }
+    }
+    let _ = unsafe { CloseHandle(snap) };
+    found
+}
+
+fn chromium_user_data_dirs() -> Vec<PathBuf> {
+    let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    [
+        local.join(r"Google\Chrome\User Data"),
+        local.join(r"Microsoft\Edge\User Data"),
+        local.join(r"BraveSoftware\Brave-Browser\User Data"),
+    ]
+    .into_iter()
+    .filter(|p| p.is_dir())
+    .collect()
+}
+
+fn user_etl_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![env::temp_dir()];
+    if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        dirs.push(local.join(r"Microsoft\Windows\WebCache"));
+        dirs.push(local.join("CrashDumps"));
+    }
+    dirs
+}
+
+pub fn scan_usage_traces() -> Vec<UsageTraceItem> {
+    let mut items = Vec::new();
+
+    if let Some(roaming) = env::var_os("APPDATA").map(PathBuf::from) {
+        let recent = roaming.join(r"Microsoft\Windows\Recent");
+        let (count, bytes) = measure_recent_access_dir(&recent);
+        items.push(UsageTraceItem {
+            id: "trace-recent-access".to_string(),
+            category: UsageTraceCategory::System,
+            title: "Windows Recent Access".to_string(),
+            description: "Quick Access recent file shortcuts and Jump Lists.".to_string(),
+            item_count: count,
+            size_bytes: bytes,
+            warning_note: Some(
+                "Clears recent files list in File Explorer Quick Access.".to_string(),
+            ),
+            is_browser_running: false,
+        });
+    }
+
+    let clipboard_formats = unsafe { CountClipboardFormats() };
+    items.push(UsageTraceItem {
+        id: "trace-clipboard".to_string(),
+        category: UsageTraceCategory::System,
+        title: "Windows Clipboard".to_string(),
+        description: "Current text or image sitting in the system clipboard.".to_string(),
+        item_count: usize::from(clipboard_formats > 0),
+        size_bytes: 0,
+        warning_note: None,
+        is_browser_running: false,
+    });
+
+    let etl_files = collect_user_etl_trace_files(&user_etl_dirs());
+    let etl_bytes = etl_files
+        .iter()
+        .fold(0u64, |acc, (_, sz)| acc.saturating_add(*sz));
+    items.push(UsageTraceItem {
+        id: "trace-event-etl".to_string(),
+        category: UsageTraceCategory::System,
+        title: "Windows User Trace Logs (.etl)".to_string(),
+        description: "Old diagnostic `.etl` trace files older than 15 minutes.".to_string(),
+        item_count: etl_files.len(),
+        size_bytes: etl_bytes,
+        warning_note: None,
+        is_browser_running: false,
+    });
+
+    let browser_dirs = chromium_user_data_dirs();
+    let browser_running = is_any_exe_running(&["chrome.exe", "msedge.exe", "brave.exe"]);
+
+    let hist_files = collect_chromium_history_files(&browser_dirs);
+    let hist_bytes = hist_files
+        .iter()
+        .fold(0u64, |acc, (_, sz)| acc.saturating_add(*sz));
+    if !browser_dirs.is_empty() {
+        items.push(UsageTraceItem {
+            id: "trace-chrome-history".to_string(),
+            category: UsageTraceCategory::Browser,
+            title: "Browser History (Chrome / Edge / Brave)".to_string(),
+            description:
+                "Visited URLs and Top Sites history (keeps bookmarks, passwords & cookies)."
+                    .to_string(),
+            item_count: hist_files.len(),
+            size_bytes: hist_bytes,
+            warning_note: Some(
+                "Clears browsing history; close open browsers for complete cleanup.".to_string(),
+            ),
+            is_browser_running: browser_running,
+        });
+
+        let sess_files = collect_chromium_session_files(&browser_dirs);
+        let sess_bytes = sess_files
+            .iter()
+            .fold(0u64, |acc, (_, sz)| acc.saturating_add(*sz));
+        items.push(UsageTraceItem {
+            id: "trace-chrome-session".to_string(),
+            category: UsageTraceCategory::Browser,
+            title: "Browser Tab Sessions".to_string(),
+            description: "Saved tab-restore session snapshots across Chromium profiles."
+                .to_string(),
+            item_count: sess_files.len(),
+            size_bytes: sess_bytes,
+            warning_note: Some(
+                "Clears saved tab restore history; close browser first.".to_string(),
+            ),
+            is_browser_running: browser_running,
+        });
+    }
+
+    items
+}
+
+pub fn clean_usage_traces_direct(trace_ids: &[String]) -> UsageTraceCleanReport {
+    let mut report = UsageTraceCleanReport::default();
+    let browser_dirs = chromium_user_data_dirs();
+
+    for raw_id in trace_ids {
+        let id = raw_id.trim();
+        if !is_allowed_usage_trace_id(id) {
+            report
+                .errors
+                .push(format!("Rejected non-allowlisted trace target '{id}'."));
+            continue;
+        }
+        match id {
+            "trace-recent-access" => {
+                if let Some(roaming) = env::var_os("APPDATA").map(PathBuf::from) {
+                    let (deleted, freed) =
+                        clean_recent_access_dir(&roaming.join(r"Microsoft\Windows\Recent"));
+                    report.cleaned_items += deleted;
+                    report.freed_bytes = report.freed_bytes.saturating_add(freed);
+                    report.cleared_ids.push(id.to_string());
+                }
+            }
+            "trace-clipboard" => {
+                let had_data = unsafe { CountClipboardFormats() } > 0;
+                if unsafe { OpenClipboard(None).is_ok() } {
+                    let ok = unsafe { EmptyClipboard().is_ok() };
+                    let _ = unsafe { CloseClipboard() };
+                    if ok {
+                        if had_data {
+                            report.cleaned_items += 1;
+                        }
+                        report.cleared_ids.push(id.to_string());
+                    } else {
+                        report
+                            .errors
+                            .push("Could not clear Windows Clipboard.".to_string());
+                    }
+                } else {
+                    report
+                        .errors
+                        .push("Clipboard is currently locked by another app.".to_string());
+                }
+            }
+            "trace-event-etl" => {
+                let files = collect_user_etl_trace_files(&user_etl_dirs());
+                let mut deleted = 0usize;
+                for (path, sz) in &files {
+                    if fs::remove_file(path).is_ok() {
+                        deleted += 1;
+                        report.cleaned_items += 1;
+                        report.freed_bytes = report.freed_bytes.saturating_add(*sz);
+                    }
+                }
+                if !files.is_empty() && deleted == 0 {
+                    report.errors.push(
+                        "User Trace Logs (.etl): files are currently locked by active processes."
+                            .to_string(),
+                    );
+                } else {
+                    report.cleared_ids.push(id.to_string());
+                }
+            }
+            "trace-chrome-history" => {
+                let files = collect_chromium_history_files(&browser_dirs);
+                let mut deleted = 0usize;
+                for (path, sz) in &files {
+                    if fs::remove_file(path).is_ok() {
+                        deleted += 1;
+                        report.cleaned_items += 1;
+                        report.freed_bytes = report.freed_bytes.saturating_add(*sz);
+                    }
+                }
+                if !files.is_empty() && deleted == 0 {
+                    report.errors.push(
+                        "Browser History: files are locked — close Chrome/Edge/Brave first."
+                            .to_string(),
+                    );
+                } else {
+                    if deleted < files.len() {
+                        report.errors.push(format!(
+                            "Browser History: skipped {} locked file(s) from an open browser.",
+                            files.len() - deleted
+                        ));
+                    }
+                    report.cleared_ids.push(id.to_string());
+                }
+            }
+            "trace-chrome-session" => {
+                let files = collect_chromium_session_files(&browser_dirs);
+                let mut deleted = 0usize;
+                for (path, sz) in &files {
+                    if fs::remove_file(path).is_ok() {
+                        deleted += 1;
+                        report.cleaned_items += 1;
+                        report.freed_bytes = report.freed_bytes.saturating_add(*sz);
+                    }
+                }
+                if !files.is_empty() && deleted == 0 {
+                    report.errors.push(
+                        "Browser Tab Sessions: files are locked — close Chrome/Edge/Brave first."
+                            .to_string(),
+                    );
+                } else {
+                    if deleted < files.len() {
+                        report.errors.push(format!(
+                            "Browser Tab Sessions: skipped {} locked file(s) from an open browser.",
+                            files.len() - deleted
+                        ));
+                    }
+                    report.cleared_ids.push(id.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    report
 }

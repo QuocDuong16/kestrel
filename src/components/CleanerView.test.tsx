@@ -434,4 +434,77 @@ describe("CleanerView", () => {
     ).toHaveTextContent("Admin Verified");
     expect(screen.queryByTestId("admin-scan-callout")).not.toBeInTheDocument();
   });
+
+  it("displays Network Diagnostics sparkline, opt-in Usage Traces (unchecked by default), and Unused Apps -> Uninstaller handoff", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 16,
+      memoryPercent: 55,
+      memoryUsedBytes: 8_800_000_000,
+      memoryTotalBytes: 16_384_000_000,
+      netDownBytesPerSec: 860_000,
+      netUpBytesPerSec: 140_000,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+    const cleanTracesSpy = vi
+      .spyOn(tauriBridge, "cleanUsageTraces")
+      .mockResolvedValue({
+        cleanedItems: 9,
+        freedBytes: 42_000,
+        clearedIds: ["trace-recent-access"],
+        errors: [
+          "Chrome/Edge History is locked by a running browser — close the browser first.",
+        ],
+      });
+    const openUninstallerSpy = vi.fn();
+
+    render(<CleanerView onOpenUninstallerApp={openUninstallerSpy} />);
+    fireEvent.click(screen.getByTestId("health-start-btn"));
+    await screen.findByTestId("health-report-view");
+
+    // 1. Expand Network Check -> adapter info + live SVG sparkline
+    fireEvent.click(screen.getByTestId("health-network-toggle"));
+    const netPanel = await screen.findByTestId("health-network-details");
+    expect(netPanel).toHaveTextContent("Intel(R) Ethernet Controller I226-V");
+    expect(netPanel).toHaveTextContent("192.168.1.5");
+    expect(netPanel).toHaveTextContent("255.255.255.0");
+    expect(netPanel).toHaveTextContent("192.168.1.1");
+    expect(screen.getByTestId("health-network-sparkline")).toBeInTheDocument();
+
+    // 2. Expand Usage Traces -> strictly unchecked by default; clean only opted-in trace
+    fireEvent.click(screen.getByTestId("health-traces-toggle"));
+    const recentCb = await screen.findByTestId(
+      "trace-checkbox-trace-recent-access",
+    );
+    const historyCb = screen.getByTestId(
+      "trace-checkbox-trace-chrome-history",
+    );
+    expect(recentCb).not.toBeChecked();
+    expect(historyCb).not.toBeChecked();
+    expect(screen.getByTestId("health-clean-traces-btn")).toBeDisabled();
+
+    fireEvent.click(recentCb);
+    fireEvent.click(screen.getByTestId("health-clean-traces-btn"));
+    await waitFor(() => {
+      expect(cleanTracesSpy).toHaveBeenCalledWith(["trace-recent-access"]);
+    });
+    expect(await screen.findByTestId("health-traces-report")).toHaveTextContent(
+      /Cleared 9 usage trace/i,
+    );
+    expect(screen.getByTestId("health-traces-errors")).toHaveTextContent(
+      /locked by a running browser/i,
+    );
+
+    // 3. Expand Unused Apps -> clicking Uninstall hands off exact app to Deep Uninstaller
+    fireEvent.click(screen.getByTestId("health-unused-toggle"));
+    const winscpBtn = await screen.findByTestId(
+      "unused-app-uninstall-WinSCP 6.7.1",
+    );
+    fireEvent.click(winscpBtn);
+    expect(openUninstallerSpy).toHaveBeenCalledWith(
+      "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinSCP",
+      "WinSCP 6.7.1",
+    );
+  });
 });

@@ -1,7 +1,10 @@
 #[cfg(not(target_os = "windows"))]
 mod mock;
 pub mod rules;
+pub mod traces;
 pub mod types;
+#[cfg(any(target_os = "windows", test))]
+pub mod unused;
 #[cfg(target_os = "windows")]
 mod win;
 
@@ -17,19 +20,21 @@ use crate::uninstaller::{self, BrokenShortcutScanResult};
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    check_network, check_security_status, flush_dns_cache, list_startup_apps,
-    open_windows_security, read_pc_info, set_startup_app_enabled,
+    check_network, check_security_status, clean_usage_traces_direct, detect_unused_apps,
+    flush_dns_cache, list_startup_apps, open_windows_security, read_pc_info, scan_usage_traces,
+    set_startup_app_enabled,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    check_network, check_security_status, flush_dns_cache, list_startup_apps,
-    open_windows_security, read_pc_info, set_startup_app_enabled,
+    check_network, check_security_status, clean_usage_traces_direct, detect_unused_apps,
+    flush_dns_cache, list_startup_apps, open_windows_security, read_pc_info, scan_usage_traces,
+    set_startup_app_enabled,
 };
 
 pub use types::{
     HealthCheckReport, HealthOptimizeReport, HealthOptimizeRequest, HealthProgressEvent,
     HealthStageId, HealthStatus, NetworkHealthSummary, PcHealthSummary, SecurityHealthSummary,
-    StartupAppItem,
+    StartupAppItem, UsageTraceCleanReport,
 };
 
 pub const HEALTH_PROGRESS_EVENT: &str = "health:progress";
@@ -132,6 +137,7 @@ fn empty_space_cleanup(drive: DriveSpaceInfo) -> DeepCleanScanResult {
         total_reclaimable_bytes: 0,
         drive_info: Some(drive),
         elevated_scan: false,
+        prefetch_mtimes: HashMap::new(),
     }
 }
 
@@ -328,6 +334,8 @@ pub fn run_health_check_sync(
         94,
     );
     let security = check_security_status();
+    let unused_apps = detect_unused_apps(&space_cleanup.prefetch_mtimes);
+    let usage_traces = scan_usage_traces();
     badges.insert(
         HealthStageId::Security,
         if security.status == HealthStatus::Normal {
@@ -366,6 +374,8 @@ pub fn run_health_check_sync(
         startup_apps,
         broken_shortcuts,
         security,
+        unused_apps,
+        usage_traces,
         cancelled: false,
     })
 }
@@ -391,6 +401,14 @@ fn build_cancelled_report(pc: PcHealthSummary) -> HealthCheckReport {
             summary: "Cancelled".to_string(),
             recommend_dns_flush: false,
             status: HealthStatus::Normal,
+            adapter_name: None,
+            connection_type: None,
+            ipv4_address: None,
+            ipv6_address: None,
+            subnet_mask: None,
+            default_gateway: None,
+            dns_servers: Vec::new(),
+            link_speed_mbps: None,
         },
         space_cleanup: empty_space_cleanup(drive),
         startup_apps: Vec::new(),
@@ -405,6 +423,8 @@ fn build_cancelled_report(pc: PcHealthSummary) -> HealthCheckReport {
             summary: "Cancelled".to_string(),
             status: HealthStatus::Normal,
         },
+        unused_apps: Vec::new(),
+        usage_traces: Vec::new(),
         cancelled: true,
     }
 }
@@ -421,6 +441,7 @@ pub fn execute_health_optimize_sync(
     let mut cleanup_deleted_files = 0usize;
     let mut disabled_startup_count = 0usize;
     let mut removed_shortcuts_count = 0usize;
+    let mut cleaned_traces_count = 0usize;
     let mut errors = Vec::new();
 
     if req.run_ram_boost {
@@ -474,6 +495,13 @@ pub fn execute_health_optimize_sync(
         }
     }
 
+    if !req.clean_usage_trace_ids.is_empty() {
+        let trace_report = clean_usage_traces_direct(&req.clean_usage_trace_ids);
+        cleaned_traces_count = trace_report.cleaned_items;
+        cleanup_freed_bytes = cleanup_freed_bytes.saturating_add(trace_report.freed_bytes);
+        errors.extend(trace_report.errors);
+    }
+
     HealthOptimizeReport {
         freed_ram_bytes,
         trimmed_processes,
@@ -482,6 +510,7 @@ pub fn execute_health_optimize_sync(
         cleanup_deleted_files,
         disabled_startup_count,
         removed_shortcuts_count,
+        cleaned_traces_count,
         errors,
     }
 }

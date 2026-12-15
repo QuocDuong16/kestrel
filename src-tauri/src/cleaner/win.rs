@@ -1232,7 +1232,40 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
         total_reclaimable_bytes,
         drive_info: get_system_drive_info(),
         elevated_scan: is_process_elevated(),
+        prefetch_mtimes: HashMap::new(),
     })
+}
+
+/// Strictly reads executable last-modified timestamps from `C:\Windows\Prefetch\*.pf`
+/// (succeeds when elevated) for Unused Apps detection. Read-only.
+pub fn collect_elevated_prefetch_mtimes() -> HashMap<String, u64> {
+    let mut map = HashMap::new();
+    let system_root = env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let Ok(entries) = fs::read_dir(system_root.join("Prefetch")) else {
+        return map;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !name.ends_with(".pf") {
+            continue;
+        }
+        let Some((prefix, _)) = name.rsplit_once('-') else {
+            continue;
+        };
+        let stem = prefix.trim_end_matches(".exe");
+        if stem.len() >= 3
+            && let Ok(meta) = entry.metadata()
+            && let Ok(modified) = meta.modified()
+            && let Ok(secs) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs())
+        {
+            map.entry(stem.to_string())
+                .and_modify(|prev: &mut u64| *prev = (*prev).max(secs))
+                .or_insert(secs);
+        }
+    }
+    map
 }
 
 /// Strictly measures ONLY static allowlisted elevated Windows System Junk targets in the current
@@ -1256,7 +1289,7 @@ pub fn scan_elevated_system_targets_direct() -> Result<Vec<ElevatedScanMeasureme
 }
 
 enum ElevatedScanHelperOutcome {
-    Measurements(Vec<ElevatedScanMeasurement>),
+    Measurements(Vec<ElevatedScanMeasurement>, HashMap<String, u64>),
     Cancelled,
 }
 
@@ -1317,7 +1350,10 @@ fn spawn_elevated_cleaner_scan_helper() -> Result<ElevatedScanHelperOutcome, Str
         .map_err(|err| format!("Invalid measurements from elevated scan helper: {err}"))?;
 
     if let Some(measurements) = parsed.measurements {
-        Ok(ElevatedScanHelperOutcome::Measurements(measurements))
+        Ok(ElevatedScanHelperOutcome::Measurements(
+            measurements,
+            parsed.prefetch_mtimes,
+        ))
     } else {
         Err(parsed
             .error
@@ -1332,10 +1368,11 @@ fn spawn_elevated_cleaner_scan_helper() -> Result<ElevatedScanHelperOutcome, Str
 pub fn scan_deep_cleanup_elevated() -> Result<DeepCleanScanResult, String> {
     let mut base = scan_deep_cleanup()?;
     if base.elevated_scan {
+        base.prefetch_mtimes = collect_elevated_prefetch_mtimes();
         return Ok(base);
     }
-    let measurements = match spawn_elevated_cleaner_scan_helper()? {
-        ElevatedScanHelperOutcome::Measurements(m) => m,
+    let (measurements, prefetch_mtimes) = match spawn_elevated_cleaner_scan_helper()? {
+        ElevatedScanHelperOutcome::Measurements(m, pf) => (m, pf),
         ElevatedScanHelperOutcome::Cancelled => return Ok(base),
     };
     let map: HashMap<String, ElevatedScanMeasurement> = measurements
@@ -1357,6 +1394,7 @@ pub fn scan_deep_cleanup_elevated() -> Result<DeepCleanScanResult, String> {
     }
     base.total_reclaimable_bytes = total;
     base.elevated_scan = true;
+    base.prefetch_mtimes = prefetch_mtimes;
     Ok(base)
 }
 

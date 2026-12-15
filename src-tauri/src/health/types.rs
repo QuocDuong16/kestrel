@@ -63,6 +63,22 @@ pub struct NetworkHealthSummary {
     pub summary: String,
     pub recommend_dns_flush: bool,
     pub status: HealthStatus,
+    #[serde(default)]
+    pub adapter_name: Option<String>,
+    #[serde(default)]
+    pub connection_type: Option<String>,
+    #[serde(default)]
+    pub ipv4_address: Option<String>,
+    #[serde(default)]
+    pub ipv6_address: Option<String>,
+    #[serde(default)]
+    pub subnet_mask: Option<String>,
+    #[serde(default)]
+    pub default_gateway: Option<String>,
+    #[serde(default)]
+    pub dns_servers: Vec<String>,
+    #[serde(default)]
+    pub link_speed_mbps: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +114,51 @@ pub struct SecurityHealthSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UnusedAppSuggestion {
+    pub app_id: String,
+    pub display_name: String,
+    pub publisher: Option<String>,
+    pub display_version: Option<String>,
+    pub estimated_size_bytes: u64,
+    pub unused_days: u64,
+    pub last_used_source: String,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UsageTraceCategory {
+    System,
+    Browser,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTraceItem {
+    pub id: String,
+    pub category: UsageTraceCategory,
+    pub title: String,
+    pub description: String,
+    pub item_count: usize,
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub warning_note: Option<String>,
+    #[serde(default)]
+    pub is_browser_running: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTraceCleanReport {
+    pub cleaned_items: usize,
+    pub freed_bytes: u64,
+    pub cleared_ids: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HealthCheckReport {
     pub checked_at_ms: u64,
     pub score: u8,
@@ -107,6 +168,10 @@ pub struct HealthCheckReport {
     pub startup_apps: Vec<StartupAppItem>,
     pub broken_shortcuts: BrokenShortcutScanResult,
     pub security: SecurityHealthSummary,
+    #[serde(default)]
+    pub unused_apps: Vec<UnusedAppSuggestion>,
+    #[serde(default)]
+    pub usage_traces: Vec<UsageTraceItem>,
     pub cancelled: bool,
 }
 
@@ -123,6 +188,8 @@ pub struct HealthOptimizeRequest {
     pub disable_startup_ids: Vec<String>,
     #[serde(default)]
     pub broken_shortcuts: Vec<BrokenShortcutItem>,
+    #[serde(default)]
+    pub clean_usage_trace_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -135,5 +202,7 @@ pub struct HealthOptimizeReport {
     pub cleanup_deleted_files: usize,
     pub disabled_startup_count: usize,
     pub removed_shortcuts_count: usize,
+    #[serde(default)]
+    pub cleaned_traces_count: usize,
     pub errors: Vec<String>,
 }

@@ -16,15 +16,15 @@ pub const CLEANER_PROGRESS_EVENT: &str = "cleaner:progress";
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
-    get_system_drive_info, run_pc_boost, scan_deep_cleanup, scan_deep_cleanup_elevated,
-    scan_elevated_system_targets_direct,
+    close_and_clean_target, collect_elevated_prefetch_mtimes, execute_deep_cleanup_direct,
+    execute_deep_cleanup_with_progress, get_system_drive_info, run_pc_boost, scan_deep_cleanup,
+    scan_deep_cleanup_elevated, scan_elevated_system_targets_direct,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
-    get_system_drive_info, run_pc_boost, scan_deep_cleanup, scan_deep_cleanup_elevated,
-    scan_elevated_system_targets_direct,
+    close_and_clean_target, collect_elevated_prefetch_mtimes, execute_deep_cleanup_direct,
+    execute_deep_cleanup_with_progress, get_system_drive_info, run_pc_boost, scan_deep_cleanup,
+    scan_deep_cleanup_elevated, scan_elevated_system_targets_direct,
 };
 
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
@@ -68,10 +68,12 @@ pub fn run_elevated_cleaner_scan_job(out_path: &Path) -> i32 {
     let payload = match scan_elevated_system_targets_direct() {
         Ok(measurements) => ElevatedCleanerScanOutput {
             measurements: Some(measurements),
+            prefetch_mtimes: collect_elevated_prefetch_mtimes(),
             error: None,
         },
         Err(err) => ElevatedCleanerScanOutput {
             measurements: None,
+            prefetch_mtimes: std::collections::HashMap::new(),
             error: Some(err),
         },
     };

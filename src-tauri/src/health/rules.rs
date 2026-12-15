@@ -114,6 +114,20 @@ pub fn encode_startup_approved_bytes(enabled: bool) -> [u8; 12] {
     bytes
 }
 
+/// Converts an IPv4 CIDR prefix length (`0..=32`) into a dotted-decimal subnet mask
+/// (e.g. `24` -> `"255.255.255.0"`).
+#[cfg(any(target_os = "windows", test))]
+pub fn prefix_len_to_ipv4_mask(prefix_len: u8) -> String {
+    let clamped = prefix_len.min(32);
+    let mask: u32 = if clamped == 0 {
+        0
+    } else {
+        !0u32 << (32 - u32::from(clamped))
+    };
+    let octets = mask.to_be_bytes();
+    format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3])
+}
+
 /// Computes a transparent 0..=100 overall PC health score across all 6 diagnostic pillars.
 pub fn compute_health_score(
     pc: &PcHealthSummary,
@@ -272,7 +286,19 @@ mod tests {
             summary: "Online · 18 ms".to_string(),
             recommend_dns_flush: false,
             status: HealthStatus::Normal,
+            adapter_name: Some("Intel(R) Ethernet Controller".to_string()),
+            connection_type: Some("Ethernet".to_string()),
+            ipv4_address: Some("192.168.1.5".to_string()),
+            ipv6_address: None,
+            subnet_mask: Some("255.255.255.0".to_string()),
+            default_gateway: Some("192.168.1.1".to_string()),
+            dns_servers: vec!["1.1.1.1".to_string()],
+            link_speed_mbps: Some(1000),
         };
+        assert_eq!(super::prefix_len_to_ipv4_mask(24), "255.255.255.0");
+        assert_eq!(super::prefix_len_to_ipv4_mask(16), "255.255.0.0");
+        assert_eq!(super::prefix_len_to_ipv4_mask(0), "0.0.0.0");
+        assert_eq!(super::prefix_len_to_ipv4_mask(32), "255.255.255.255");
         let space = DeepCleanScanResult {
             targets: Vec::new(),
             total_reclaimable_bytes: 0,
@@ -284,6 +310,7 @@ mod tests {
                 used_percent: 60.0,
             }),
             elevated_scan: false,
+            prefetch_mtimes: std::collections::HashMap::new(),
         };
         let startups = vec![StartupAppItem {
             id: "hkcu:Discord".to_string(),

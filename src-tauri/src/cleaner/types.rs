@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +63,10 @@ pub struct DeepCleanScanResult {
     pub drive_info: Option<DriveSpaceInfo>,
     #[serde(default)]
     pub elevated_scan: bool,
+    /// Internal-only Prefetch `.pf` executable last-run timestamps collected during an elevated
+    /// scan pass (not serialized over WebView IPC).
+    #[serde(skip)]
+    pub prefetch_mtimes: HashMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +119,8 @@ pub struct ElevatedScanMeasurement {
 #[serde(rename_all = "camelCase")]
 pub struct ElevatedCleanerScanOutput {
     pub measurements: Option<Vec<ElevatedScanMeasurement>>,
+    #[serde(default)]
+    pub prefetch_mtimes: HashMap<String, u64>,
     pub error: Option<String>,
 }
 
