@@ -823,4 +823,86 @@ describe("Island", () => {
     themeListenerRef.current?.({ theme: "dark", islandTheme: "light" });
     expect(document.documentElement.dataset.islandTheme).toBe("light");
   });
+
+  it("shows mini activity tab switcher during media playback so Capture, Cleaner, Shelf, and Focus remain 1 click away", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getMediaStatus").mockResolvedValue({
+      active: true,
+      title: "Blinding Lights",
+      artist: "The Weeknd",
+      sourceApp: "YouTube",
+      playbackState: "playing",
+      canNext: true,
+      canPrevious: true,
+      thumbnailDataUrl: null,
+      positionSeconds: 30,
+      durationSeconds: 200,
+    });
+    const captureSpy = vi
+      .spyOn(tauriBridge, "startScreenCapture")
+      .mockResolvedValue({
+        id: "cap-1",
+        width: 1920,
+        height: 1080,
+        virtualX: 0,
+        virtualY: 0,
+        frameUrl: "",
+        defaultSaveDir: "/Pictures/Kestrel Screenshots",
+      });
+
+    render(<Island />);
+
+    expect(await screen.findByTestId("island-media-pill")).toBeInTheDocument();
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.mouseEnter(island);
+
+    // Activity tab switcher appears with Playing, Tools, Shelf, and Focus tabs.
+    const tabBar = await screen.findByTestId("island-activity-tabs");
+    expect(tabBar).toBeInTheDocument();
+    expect(screen.getByTestId("island-tab-main")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // Clicking Tools reveals Capture, Cleaner, Downloads, Uninstaller while media plays.
+    fireEvent.click(screen.getByTestId("island-tab-tools"));
+    expect(screen.getByTestId("island-tab-tools")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const captureBtn = await screen.findByTestId("island-capture-btn");
+    expect(captureBtn).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /open pc cleaner/i }),
+    ).toBeInTheDocument();
+
+    // Mouse wheel cycles smoothly to Shelf and back to Tools -> Playing.
+    vi.spyOn(Date, "now").mockReturnValue(10_000);
+    fireEvent.wheel(island, { deltaY: 100 });
+    expect(await screen.findByTestId("island-shelf-view")).toBeInTheDocument();
+    expect(screen.getByTestId("island-tab-shelf")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    vi.spyOn(Date, "now").mockReturnValue(10_500);
+    fireEvent.wheel(island, { deltaY: -100 });
+    expect(await screen.findByTestId("island-capture-btn")).toBeInTheDocument();
+
+    // Clicking Capture launches screen capture from the Tools tab.
+    fireEvent.click(screen.getByTestId("island-capture-btn"));
+    expect(captureSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the activity tab switcher in pure idle mode", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+
+    render(<Island />);
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+
+    expect(await screen.findByTestId("island-capture-btn")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("island-activity-tabs"),
+    ).not.toBeInTheDocument();
+  });
 });

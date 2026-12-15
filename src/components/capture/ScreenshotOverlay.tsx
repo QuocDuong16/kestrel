@@ -17,6 +17,7 @@ import {
   sendCaptureToShelf,
   type CaptureFrameMeta,
 } from "../../lib/tauri";
+import { CaptureContextMenu } from "./CaptureContextMenu";
 import { CaptureToolbar } from "./CaptureToolbar";
 import {
   clampSelection,
@@ -155,6 +156,9 @@ export function ScreenshotOverlay() {
   const [annotations, setAnnotations] = useState<CaptureAnnotation[]>([]);
   const [redoStack, setRedoStack] = useState<CaptureAnnotation[]>([]);
   const [pendingText, setPendingText] = useState<PendingTextEditor | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | null>(null);
   const [busyAction, setBusyAction] = useState<
     "copy" | "save" | "save-as" | "shelf" | null
@@ -165,7 +169,7 @@ export function ScreenshotOverlay() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
-  const textInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const dimBadgeRef = useRef<HTMLDivElement | null>(null);
   const revealedRef = useRef(false);
 
@@ -450,15 +454,17 @@ export function ScreenshotOverlay() {
         textInputRef.current?.focus();
         return;
       }
-      const trimmed = pendingText.value.trim();
+      const normalized = pendingText.value.replace(/\r\n/g, "\n");
+      const trimmed = normalized.trim();
       if (trimmed.length > 0) {
+        const cleaned = normalized.replace(/^\n+|\n+$/g, "");
         const next: CaptureAnnotation = {
           id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           kind: "text",
           color: activeColor,
           strokeWidth,
           position: { x: pendingText.x, y: pendingText.y },
-          text: trimmed,
+          text: cleaned,
           fontSize,
         };
         setAnnotations((prev) => [...prev, next]);
@@ -495,16 +501,18 @@ export function ScreenshotOverlay() {
 
   const flushPendingTextForExport = useCallback((): CaptureAnnotation | undefined => {
     if (!pendingText) return undefined;
-    const trimmed = pendingText.value.trim();
+    const normalized = pendingText.value.replace(/\r\n/g, "\n");
+    const trimmed = normalized.trim();
     setPendingText(null);
     if (!trimmed) return undefined;
+    const cleaned = normalized.replace(/^\n+|\n+$/g, "");
     const next: CaptureAnnotation = {
       id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       kind: "text",
       color: activeColor,
       strokeWidth,
       position: { x: pendingText.x, y: pendingText.y },
-      text: trimmed,
+      text: cleaned,
       fontSize,
     };
     setAnnotations((prev) => [...prev, next]);
@@ -605,6 +613,40 @@ export function ScreenshotOverlay() {
     });
   }, []);
 
+  const handleSelectFullScreen = useCallback(() => {
+    setContextMenu(null);
+    const full = { x: 0, y: 0, w: viewport.w, h: viewport.h };
+    liveSelectionRef.current = full;
+    setSelection(full);
+  }, [viewport]);
+
+  const handleClearSelection = useCallback(() => {
+    setContextMenu(null);
+    setPendingText(null);
+    liveDraftRef.current = null;
+    liveSelectionRef.current = null;
+    setAnnotations([]);
+    setRedoStack([]);
+    setSelection(null);
+    setActiveTool("select");
+  }, []);
+
+  const handleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-testid="capture-text-input"]')) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (pendingText) {
+        commitPendingText(true);
+      }
+      setContextMenu({ x: event.clientX, y: event.clientY });
+    },
+    [commitPendingText, pendingText],
+  );
+
   // Keyboard shortcuts: Esc, Ctrl+C, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y, Ctrl+A, Enter, single-key tools.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -613,7 +655,11 @@ export function ScreenshotOverlay() {
         if (event.key === "Escape") {
           event.preventDefault();
           setPendingText(null);
-        } else if (event.key === "Enter" && !event.isComposing) {
+        } else if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key === "Enter" &&
+          !event.isComposing
+        ) {
           event.preventDefault();
           commitPendingText(true);
         }
@@ -622,6 +668,10 @@ export function ScreenshotOverlay() {
 
       if (event.key === "Escape") {
         event.preventDefault();
+        if (contextMenu) {
+          setContextMenu(null);
+          return;
+        }
         handleCancel();
         return;
       }
@@ -688,6 +738,7 @@ export function ScreenshotOverlay() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     commitPendingText,
+    contextMenu,
     handleCancel,
     handleCopy,
     handleRedo,
@@ -702,6 +753,11 @@ export function ScreenshotOverlay() {
   const handleMouseDown = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;
     const pt = { x: event.clientX, y: event.clientY };
+
+    if (contextMenu) {
+      setContextMenu(null);
+      return;
+    }
 
     if (pendingText) {
       commitPendingText(true);
@@ -901,6 +957,7 @@ export function ScreenshotOverlay() {
   return (
     <div
       data-testid="screenshot-overlay"
+      onContextMenu={handleContextMenu}
       className="fixed inset-0 h-screen w-screen overflow-hidden select-none bg-[#0C0D16]"
     >
       {/* Layer 1: Static GPU-composited frozen desktop screenshot (painted ONCE, 0 redraws!) */}
@@ -934,9 +991,10 @@ export function ScreenshotOverlay() {
           data-testid="capture-hint-pill"
           className="pointer-events-none fixed top-5 left-1/2 z-20 -translate-x-1/2 rounded-full border border-[#2E314A] bg-[#131422]/94 px-4 py-1.5 text-xs font-medium text-[#E9E8F8] shadow-xl backdrop-blur-xl"
         >
-          Drag to select capture area ·{" "}
+          Drag to select ·{" "}
           <span className="text-[#8DB9F0]">Ctrl+A</span> full screen ·{" "}
-          <span className="text-[#F5B69E]">Esc</span> cancel
+          <span className="text-[#E9E8F8]">Right-click</span> menu ·{" "}
+          <span className="text-[#F5B69E]">Esc</span> exit
         </div>
       )}
 
@@ -960,44 +1018,74 @@ export function ScreenshotOverlay() {
         {displaySelW} × {displaySelH}
       </div>
 
-      {/* Inline Text annotation input (select-text + mouseDown isolation + IME-safe Enter) */}
-      {pendingText && (
-        <input
-          ref={textInputRef}
-          data-testid="capture-text-input"
-          type="text"
-          autoFocus
-          value={pendingText.value}
-          placeholder="Type note & press Enter..."
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") {
-              e.preventDefault();
-              setPendingText(null);
-            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              commitPendingText(true);
-            }
-          }}
-          onChange={(e) =>
-            setPendingText((prev) =>
-              prev ? { ...prev, value: e.target.value } : null,
-            )
-          }
-          onBlur={() => commitPendingText(false)}
-          style={{
-            left: Math.max(8, Math.min(pendingText.x, viewport.w - 220)),
-            top: Math.max(8, Math.min(pendingText.y, viewport.h - 44)),
-            color: activeColor,
-            fontSize: `${fontSize}px`,
-            userSelect: "text",
-            WebkitUserSelect: "text",
-          }}
-          className="fixed z-40 min-w-[200px] select-text rounded-lg border-2 border-[#8DB9F0] bg-[#131422]/94 px-2.5 py-1 font-semibold shadow-2xl outline-none backdrop-blur-md placeholder:text-xs placeholder:font-normal placeholder:text-[#8E91B5]"
-        />
-      )}
+      {/* Inline Multiline Text annotation editor (Enter = newline, Ctrl+Enter / click outside = commit) */}
+      {pendingText && (() => {
+        const lines = pendingText.value.split("\n");
+        const boxLeft = Math.max(8, Math.min(pendingText.x, viewport.w - 260));
+        const boxTop = Math.max(8, Math.min(pendingText.y, viewport.h - 84));
+        const maxWidth = Math.max(220, viewport.w - boxLeft - 16);
+        const longestChars = Math.max(
+          18,
+          ...lines.map((line) => line.length + 2),
+        );
+        const estWidth = Math.min(
+          maxWidth,
+          Math.max(220, Math.round(longestChars * fontSize * 0.62) + 28),
+        );
+        return (
+          <div
+            style={{ left: boxLeft, top: boxTop }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed z-40 flex flex-col items-start gap-1"
+          >
+            <textarea
+              ref={textInputRef}
+              data-testid="capture-text-input"
+              autoFocus
+              rows={Math.max(1, lines.length)}
+              value={pendingText.value}
+              placeholder="Type note..."
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setPendingText(null);
+                } else if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  commitPendingText(true);
+                }
+              }}
+              onChange={(e) =>
+                setPendingText((prev) =>
+                  prev ? { ...prev, value: e.target.value } : null,
+                )
+              }
+              onBlur={() => commitPendingText(false)}
+              style={{
+                width: `${estWidth}px`,
+                maxWidth: `${maxWidth}px`,
+                maxHeight: `${Math.max(120, viewport.h - boxTop - 44)}px`,
+                color: activeColor,
+                fontSize: `${fontSize}px`,
+                lineHeight: 1.25,
+                userSelect: "text",
+                WebkitUserSelect: "text",
+              }}
+              className="resize-none overflow-auto whitespace-pre select-text rounded-lg border-2 border-[#8DB9F0] bg-[#131422]/94 px-2.5 py-1 font-semibold shadow-2xl outline-none backdrop-blur-md placeholder:text-xs placeholder:font-normal placeholder:text-[#8E91B5]"
+            />
+            <span className="pointer-events-none rounded-md border border-[#2E314A] bg-[#131422]/92 px-2 py-0.5 text-[11px] font-medium text-[#A4A8C6] shadow-md backdrop-blur-md">
+              Enter: new line · Ctrl+Enter or click outside: done
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Floating Lightshot Toolbars (hidden while actively dragging/resizing for distraction-free 144fps drag) */}
       {hasValidSelection && !isDraggingSelection && (
@@ -1032,6 +1120,45 @@ export function ScreenshotOverlay() {
             void handleSendToShelf();
           }}
           onCancel={handleCancel}
+        />
+      )}
+
+      {/* Custom Right-Click Context Menu (replaces default WebView2 browser menu) */}
+      {contextMenu && (
+        <CaptureContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          viewportWidth={viewport.w}
+          viewportHeight={viewport.h}
+          hasSelection={hasValidSelection}
+          canUndo={annotations.length > 0}
+          busy={busyAction !== null}
+          onCopy={() => {
+            setContextMenu(null);
+            void handleCopy();
+          }}
+          onSave={() => {
+            setContextMenu(null);
+            void handleSave();
+          }}
+          onSaveAs={() => {
+            setContextMenu(null);
+            void handleSaveAs();
+          }}
+          onSendToShelf={() => {
+            setContextMenu(null);
+            void handleSendToShelf();
+          }}
+          onUndo={() => {
+            setContextMenu(null);
+            handleUndo();
+          }}
+          onSelectFullScreen={handleSelectFullScreen}
+          onClearSelection={handleClearSelection}
+          onCancel={() => {
+            setContextMenu(null);
+            handleCancel();
+          }}
         />
       )}
 

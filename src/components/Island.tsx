@@ -12,6 +12,7 @@ import {
   useState,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 
 import { useClock } from "../hooks/useClock";
@@ -96,6 +97,11 @@ import {
 } from "../lib/theme";
 import { IslandShelfView } from "./IslandShelfView";
 import {
+  ISLAND_ACTIVITY_TAB_ORDER,
+  IslandActivityTabs,
+  type IslandTab,
+} from "./island/IslandActivityTabs";
+import {
   IslandCompactPills,
   type IslandToast,
 } from "./island/IslandCompactPills";
@@ -117,9 +123,12 @@ const SIDE_ACTIVE_WIDTH = 46;
 const SIDE_ACTIVE_HEIGHT = 156;
 const EXPANDED_WIDTH = 404;
 const EXPANDED_HEIGHT = 228;
+const ACTIVITY_EXPANDED_HEIGHT = 256;
 const SHELF_EXPANDED_WIDTH = 404;
 const SHELF_EXPANDED_HEIGHT = 254;
+const SHELF_WITH_TABS_HEIGHT = 276;
 const HOVER_CLOSE_DELAY_MS = 220;
+const WHEEL_SWITCH_COOLDOWN_MS = 220;
 const TOAST_DURATION_MS = 3800;
 const COMPLETED_TOAST_DURATION_MS = 6500;
 const OPTIMISTIC_MEDIA_LOCK_MS = 700;
@@ -167,9 +176,7 @@ export function Island() {
   const clock = useClock();
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [islandTab, setIslandTab] = useState<"main" | "shelf" | "focus">(
-    "main",
-  );
+  const [islandTab, setIslandTab] = useState<IslandTab>("main");
   const [dragActive, setDragActive] = useState(false);
   const [dragHint, setDragHint] = useState<"url" | "image" | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -203,6 +210,9 @@ export function Island() {
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevExpandedRef = useRef(false);
+  const prevExpandedForTallRef = useRef(false);
+  const prevTallDrawerRef = useRef(false);
+  const wheelLockUntilRef = useRef<number>(0);
   const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
   const mediaOptimisticLockUntilRef = useRef<number>(0);
 
@@ -332,6 +342,8 @@ export function Island() {
   const hasActiveFocus =
     focusTimer.status === "running" || focusTimer.status === "paused";
   const hasMedia = media.active;
+  const hasBackgroundActivity =
+    (hasLiveDownload && primaryItem !== null) || hasMedia;
   const hasShelfItems = shelfItems.length > 0;
   const hasCompactBanner =
     dragActive ||
@@ -344,6 +356,12 @@ export function Island() {
 
   const isEffectiveExpanded =
     expanded || activeIntercept !== null || fileDragActive || dragActive;
+  const showActivityTabBar =
+    hasBackgroundActivity &&
+    !activeIntercept &&
+    !dragActive &&
+    !fileDragActive &&
+    !(toast?.kind === "success" && toast.itemId);
   const showingShelfView =
     !activeIntercept && !dragActive && (islandTab === "shelf" || fileDragActive);
   const showingFocusView =
@@ -351,7 +369,20 @@ export function Island() {
     !dragActive &&
     !fileDragActive &&
     islandTab === "focus";
-  const showingTallDrawer = showingShelfView;
+  const showingToolsView =
+    hasBackgroundActivity &&
+    !activeIntercept &&
+    !dragActive &&
+    !fileDragActive &&
+    islandTab === "tools";
+  const showingTallDrawer = showingShelfView || showActivityTabBar;
+  const activeActivityTab: IslandTab = showingShelfView
+    ? "shelf"
+    : showingFocusView
+      ? "focus"
+      : showingToolsView
+        ? "tools"
+        : "main";
 
   const visualMode: IslandMode = isEffectiveExpanded
     ? showingTallDrawer
@@ -432,7 +463,9 @@ export function Island() {
         setIslandTab("shelf");
       }
       void setIslandMode(
-        nextTab === "shelf" && !activeIntercept ? "shelf" : "expanded",
+        (nextTab === "shelf" || showActivityTabBar) && !activeIntercept
+          ? "shelf"
+          : "expanded",
       );
       setExpanded(true);
     }
@@ -445,6 +478,7 @@ export function Island() {
     hasMedia,
     hasShelfItems,
     islandTab,
+    showActivityTabBar,
     toast,
   ]);
 
@@ -464,6 +498,7 @@ export function Island() {
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       setExpanded(false);
+      setIslandTab((prev) => (prev === "tools" ? "main" : prev));
       closeTimerRef.current = null;
     }, HOVER_CLOSE_DELAY_MS);
   }, [
@@ -482,12 +517,25 @@ export function Island() {
     if (pinned) {
       setPinned(false);
       setExpanded(false);
+      setIslandTab((prev) => (prev === "tools" ? "main" : prev));
     } else {
       void setIslandMode(showingTallDrawer ? "shelf" : "expanded");
       setExpanded(true);
       setPinned(true);
     }
   }, [clearCloseTimer, pinned, showingTallDrawer]);
+
+  const handleSelectActivityTab = useCallback(
+    (tab: IslandTab) => {
+      clearCloseTimer();
+      setIslandTab(tab);
+      void setIslandMode(
+        tab === "shelf" || showActivityTabBar ? "shelf" : "expanded",
+      );
+      setExpanded(true);
+    },
+    [clearCloseTimer, showActivityTabBar],
+  );
 
   const handleOpenShelfTab = useCallback(() => {
     clearCloseTimer();
@@ -499,16 +547,16 @@ export function Island() {
   const handleOpenFocusTab = useCallback(() => {
     clearCloseTimer();
     setIslandTab("focus");
-    void setIslandMode("expanded");
+    void setIslandMode(showActivityTabBar ? "shelf" : "expanded");
     setExpanded(true);
     setPinned(true);
-  }, [clearCloseTimer]);
+  }, [clearCloseTimer, showActivityTabBar]);
 
   const handleSwitchToMainTab = useCallback(() => {
     clearCloseTimer();
     setIslandTab("main");
-    void setIslandMode("expanded");
-  }, [clearCloseTimer]);
+    void setIslandMode(showActivityTabBar ? "shelf" : "expanded");
+  }, [clearCloseTimer, showActivityTabBar]);
 
   const handleDragShelfItems = useCallback(
     (ids: string[]) => {
@@ -642,6 +690,7 @@ export function Island() {
         await openDashboard(tab);
         setPinned(false);
         setExpanded(false);
+        setIslandTab((prev) => (prev === "tools" ? "main" : prev));
       } catch (err) {
         showToast({
           kind: "error",
@@ -962,6 +1011,7 @@ export function Island() {
           setPinned(true);
         } else {
           setPinned(false);
+          setIslandTab((prev) => (prev === "tools" ? "main" : prev));
         }
         return next;
       });
@@ -1162,6 +1212,21 @@ export function Island() {
     }
   }, [hasCompactBanner, isEffectiveExpanded]);
 
+  // Keep expanded host window height aligned when activity tab bar appears/disappears while open.
+  useEffect(() => {
+    const wasExpanded = prevExpandedForTallRef.current;
+    const prevTall = prevTallDrawerRef.current;
+    prevExpandedForTallRef.current = isEffectiveExpanded;
+    prevTallDrawerRef.current = showingTallDrawer;
+    if (
+      isEffectiveExpanded &&
+      ((!wasExpanded && showingTallDrawer) ||
+        (wasExpanded && prevTall !== showingTallDrawer))
+    ) {
+      void setIslandMode(showingTallDrawer ? "shelf" : "expanded");
+    }
+  }, [isEffectiveExpanded, showingTallDrawer]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -1173,6 +1238,7 @@ export function Island() {
           clearCloseTimer();
           setPinned(false);
           setExpanded(false);
+          setIslandTab((prev) => (prev === "tools" ? "main" : prev));
         }
       }
     };
@@ -1319,6 +1385,7 @@ export function Island() {
     clearCloseTimer();
     setPinned(false);
     setExpanded(false);
+    setIslandTab((prev) => (prev === "tools" ? "main" : prev));
     void startScreenCapture().catch((err) => {
       showToast({
         kind: "error",
@@ -1326,6 +1393,52 @@ export function Island() {
       });
     });
   }, [clearCloseTimer, showToast]);
+
+  const handleWheelSwitchTab = useCallback(
+    (event: ReactWheelEvent<HTMLElement>) => {
+      if (!isEffectiveExpanded || !showActivityTabBar) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const scrollable = target?.closest<HTMLElement>(
+        '[data-island-scrollable="true"]',
+      );
+      if (scrollable && scrollable.scrollHeight > scrollable.clientHeight + 2) {
+        return;
+      }
+      const delta =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY;
+      if (Math.abs(delta) < 12) {
+        return;
+      }
+      const now = Date.now();
+      if (now < wheelLockUntilRef.current) {
+        return;
+      }
+      const currentIdx = ISLAND_ACTIVITY_TAB_ORDER.indexOf(activeActivityTab);
+      if (currentIdx < 0) return;
+      const nextIdx = Math.max(
+        0,
+        Math.min(
+          ISLAND_ACTIVITY_TAB_ORDER.length - 1,
+          currentIdx + (delta > 0 ? 1 : -1),
+        ),
+      );
+      if (nextIdx === currentIdx) {
+        return;
+      }
+      wheelLockUntilRef.current = now + WHEEL_SWITCH_COOLDOWN_MS;
+      handleSelectActivityTab(ISLAND_ACTIVITY_TAB_ORDER[nextIdx]);
+    },
+    [
+      activeActivityTab,
+      handleSelectActivityTab,
+      isEffectiveExpanded,
+      showActivityTabBar,
+    ],
+  );
 
   const handleResetIslandPosition = useCallback(async () => {
     clearCloseTimer();
@@ -1358,7 +1471,11 @@ export function Island() {
 
   const targetHeight =
     visualMode === "shelf"
-      ? SHELF_EXPANDED_HEIGHT
+      ? showingShelfView
+        ? showActivityTabBar
+          ? SHELF_WITH_TABS_HEIGHT
+          : SHELF_EXPANDED_HEIGHT
+        : ACTIVITY_EXPANDED_HEIGHT
       : visualMode === "expanded"
         ? EXPANDED_HEIGHT
         : isSideNotch
@@ -1422,6 +1539,7 @@ export function Island() {
         transition={ISLAND_SPRING}
         onMouseEnter={expand}
         onMouseLeave={scheduleCollapse}
+        onWheel={handleWheelSwitchTab}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -1456,11 +1574,10 @@ export function Island() {
             return;
           }
           if (!isEffectiveExpanded) {
+            const openShelf = hasShelfItems && !hasLiveDownload && !hasMedia;
             const nextMode =
-              hasShelfItems && !hasLiveDownload && !hasMedia
-                ? "shelf"
-                : "expanded";
-            if (nextMode === "shelf") {
+              openShelf || showActivityTabBar ? "shelf" : "expanded";
+            if (openShelf) {
               setIslandTab("shelf");
             }
             void setIslandMode(nextMode);
@@ -1602,6 +1719,26 @@ export function Island() {
                 </div>
               </div>
 
+              {showActivityTabBar && (
+                <IslandActivityTabs
+                  activeTab={activeActivityTab}
+                  primaryKind={
+                    hasLiveDownload && primaryItem ? "download" : "media"
+                  }
+                  mediaPlaying={media.playbackState === "playing"}
+                  downloadProgress={
+                    hasLiveDownload && primaryItem
+                      ? primaryItem.progress
+                      : undefined
+                  }
+                  shelfCount={shelfItems.length}
+                  focusActiveLabel={
+                    hasActiveFocus ? focusTimer.formattedTime : null
+                  }
+                  onSelectTab={handleSelectActivityTab}
+                />
+              )}
+
               <div className="flex min-h-0 flex-1 flex-col justify-between">
               {activeIntercept ? (
                 <IslandInterceptCard
@@ -1653,6 +1790,7 @@ export function Island() {
                     void handlePcBoost();
                   }}
                   onBack={handleSwitchToMainTab}
+                  showBackButton={!showActivityTabBar}
                   onTogglePin={handleTogglePin}
                 />
               ) : showingShelfView ? (
@@ -1660,6 +1798,7 @@ export function Island() {
                   items={shelfItems}
                   pinned={pinned}
                   hasOtherActivity={hasLiveDownload || hasMedia}
+                  showBackButton={!showActivityTabBar}
                   convertProgress={convertProgress}
                   ffmpegMissing={ffmpegMissing}
                   installingFfmpeg={installingFfmpeg}
@@ -1686,11 +1825,35 @@ export function Island() {
                     void handleInstallFfmpegFromShelf();
                   }}
                 />
+              ) : showingToolsView ? (
+                <IslandIdleCard
+                  timeFull={clock.timeFull}
+                  dateLabel={clock.dateLabel}
+                  status={status}
+                  glance={glance}
+                  pinned={pinned}
+                  shelfCount={shelfItems.length}
+                  boosting={boosting}
+                  onBoost={() => {
+                    void handlePcBoost();
+                  }}
+                  onCaptureScreen={handleStartScreenCapture}
+                  onOpenShelf={handleOpenShelfTab}
+                  onOpenFocus={handleOpenFocusTab}
+                  focusActiveLabel={
+                    hasActiveFocus ? focusTimer.formattedTime : null
+                  }
+                  onTogglePin={handleTogglePin}
+                  onOpenDashboard={(tab) => {
+                    void handleOpenDashboard(tab);
+                  }}
+                />
               ) : hasLiveDownload && primaryItem ? (
                 <IslandDownloadCard
                   item={primaryItem}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
+                  showShelfButton={!showActivityTabBar}
                   glance={glance}
                   boosting={boosting}
                   onBoost={() => {
@@ -1734,6 +1897,7 @@ export function Island() {
                   livePositionSec={livePositionSec}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
+                  showShelfButton={!showActivityTabBar}
                   glance={glance}
                   boosting={boosting}
                   onBoost={() => {

@@ -42,9 +42,9 @@ pub const SIDE_ACTIVE_WINDOW_HEIGHT: f64 = 178.0;
 pub const EXPANDED_WINDOW_WIDTH: f64 = 440.0;
 pub const EXPANDED_WINDOW_HEIGHT: f64 = 252.0;
 
-/// Taller expanded footprint when the File Shelf & Quick Convert drawer is active.
+/// Taller expanded footprint for File Shelf or expanded cards with the activity tab switcher.
 pub const SHELF_WINDOW_WIDTH: f64 = 440.0;
-pub const SHELF_WINDOW_HEIGHT: f64 = 286.0;
+pub const SHELF_WINDOW_HEIGHT: f64 = 300.0;
 
 /// Logical offset from monitor top / side edges.
 pub const TOP_MARGIN_LOGICAL: f64 = 6.0;
@@ -93,7 +93,7 @@ pub const fn pill_hit_dimensions_for_mode_and_dock(
         (IslandMode::Idle, _) => (176.0, 48.0),
         (IslandMode::Active, _) => (276.0, 52.0),
         (IslandMode::Expanded, _) => (420.0, 238.0),
-        (IslandMode::Shelf, _) => (420.0, 268.0),
+        (IslandMode::Shelf, _) => (420.0, 284.0),
     }
 }
 

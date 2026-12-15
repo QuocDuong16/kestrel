@@ -1,0 +1,205 @@
+import {
+  ArrowArcLeft,
+  ArrowCounterClockwise,
+  Copy,
+  CornersOut,
+  FloppyDisk,
+  FolderSimplePlus,
+  Paperclip,
+  X,
+} from "@phosphor-icons/react";
+
+interface CaptureContextMenuProps {
+  x: number;
+  y: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  hasSelection: boolean;
+  canUndo: boolean;
+  busy: boolean;
+  onCopy: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  onSendToShelf: () => void;
+  onUndo: () => void;
+  onSelectFullScreen: () => void;
+  onClearSelection: () => void;
+  onCancel: () => void;
+}
+
+export function CaptureContextMenu({
+  x,
+  y,
+  viewportWidth,
+  viewportHeight,
+  hasSelection,
+  canUndo,
+  busy,
+  onCopy,
+  onSave,
+  onSaveAs,
+  onSendToShelf,
+  onUndo,
+  onSelectFullScreen,
+  onClearSelection,
+  onCancel,
+}: CaptureContextMenuProps) {
+  const menuW = 216;
+  const menuH = hasSelection ? 292 : 94;
+  const margin = 8;
+  const left = Math.max(margin, Math.min(x, viewportWidth - menuW - margin));
+  const top = Math.max(margin, Math.min(y, viewportHeight - menuH - margin));
+
+  const itemClass =
+    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium text-[#E9E8F8] transition-colors hover:bg-[#22253A] disabled:cursor-not-allowed disabled:opacity-40";
+
+  return (
+    <div
+      role="menu"
+      aria-label="Kestrel Capture menu"
+      data-testid="capture-context-menu"
+      style={{ left, top, width: menuW }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className="fixed z-50 rounded-xl border border-[#2E314A] bg-[#131422]/96 p-1.5 shadow-2xl backdrop-blur-xl"
+    >
+      {hasSelection && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-copy"
+            onClick={onCopy}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <Copy className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
+              <span>Copy</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+C</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-save"
+            onClick={onSave}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <FloppyDisk
+                className="h-3.5 w-3.5 text-[#B4B6D0]"
+                weight="duotone"
+              />
+              <span>Save</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+S</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-save-as"
+            onClick={onSaveAs}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <FolderSimplePlus
+                className="h-3.5 w-3.5 text-[#B4B6D0]"
+                weight="duotone"
+              />
+              <span>Save As…</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">
+              Ctrl+⇧+S
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-shelf"
+            onClick={onSendToShelf}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <Paperclip
+                className="h-3.5 w-3.5 text-[#F5B69E]"
+                weight="duotone"
+              />
+              <span>Send to Shelf</span>
+            </span>
+          </button>
+
+          <div className="my-1 h-px bg-[#262942]" />
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!canUndo}
+            data-testid="capture-ctx-undo"
+            onClick={onUndo}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <ArrowArcLeft className="h-3.5 w-3.5 text-[#B4B6D0]" />
+              <span>Undo</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+Z</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="capture-ctx-reselect"
+            onClick={onClearSelection}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <ArrowCounterClockwise className="h-3.5 w-3.5 text-[#B4B6D0]" />
+              <span>Reselect Area</span>
+            </span>
+          </button>
+        </>
+      )}
+
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="capture-ctx-fullscreen"
+        onClick={onSelectFullScreen}
+        className={itemClass}
+      >
+        <span className="flex items-center gap-2">
+          <CornersOut className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
+          <span>Select Full Screen</span>
+        </span>
+        <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+A</span>
+      </button>
+
+      <div className="my-1 h-px bg-[#262942]" />
+
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="capture-ctx-exit"
+        onClick={onCancel}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium text-[#F29BA8] transition-colors hover:bg-[#3A1E29]"
+      >
+        <span className="flex items-center gap-2">
+          <X className="h-3.5 w-3.5" weight="bold" />
+          <span>Exit Capture</span>
+        </span>
+        <span className="font-mono text-[11px] text-[#F29BA8]/75">Esc</span>
+      </button>
+    </div>
+  );
+}

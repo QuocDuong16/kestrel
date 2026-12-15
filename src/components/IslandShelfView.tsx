@@ -34,6 +34,7 @@ interface IslandShelfViewProps {
   items: ShelfItem[];
   pinned: boolean;
   hasOtherActivity: boolean;
+  showBackButton?: boolean;
   convertProgress: ConvertProgressEvent | null;
   ffmpegMissing: boolean;
   installingFfmpeg: boolean;
@@ -80,6 +81,7 @@ export function IslandShelfView({
   items,
   pinned,
   hasOtherActivity,
+  showBackButton = true,
   convertProgress,
   ffmpegMissing,
   installingFfmpeg,
@@ -171,16 +173,18 @@ export function IslandShelfView({
           <span className="rounded-full bg-island-chip-hover px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-island-ink-muted">
             {items.length}
           </span>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onSwitchToMain();
-            }}
-            className="cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2 py-0.5 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:text-island-ink"
-          >
-            {hasOtherActivity ? "Now Playing" : "Overview"}
-          </button>
+          {showBackButton && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSwitchToMain();
+              }}
+              className="cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2 py-0.5 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:text-island-ink"
+            >
+              {hasOtherActivity ? "Now Playing" : "Overview"}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1">
@@ -230,7 +234,10 @@ export function IslandShelfView({
       </div>
 
       {/* Shelf item list / drop zone */}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <div
+        data-island-scrollable="true"
+        className="min-h-0 flex-1 overflow-y-auto pr-0.5"
+      >
         {items.length === 0 ? (
           <div className="flex h-full min-h-[78px] flex-col items-center justify-center rounded-xl border border-dashed border-island-chip-border bg-island-chip px-3 text-center">
             <span className="text-[11.5px] font-medium text-island-ink-secondary">

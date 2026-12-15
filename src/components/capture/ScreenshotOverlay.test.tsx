@@ -188,7 +188,8 @@ describe("ScreenshotOverlay (Kestrel Capture)", () => {
     expect(cancelSpy).toHaveBeenCalled();
   });
 
-  it("places inline Text input on click, stays open across mouseup, commits text on Enter, and supports Undo", async () => {
+  it("places multiline inline Text editor, keeps Enter for newlines, commits on Ctrl+Enter, and renders every line", async () => {
+    const ctxMock = mockCanvas2dContext();
     render(<ScreenshotOverlay />);
 
     const canvas = screen.getByTestId("screenshot-canvas");
@@ -204,14 +205,65 @@ describe("ScreenshotOverlay (Kestrel Capture)", () => {
     fireEvent.mouseUp(canvas);
 
     const input = await screen.findByTestId("capture-text-input");
+    expect(input.tagName).toBe("TEXTAREA");
     // Immediate focus bounce right after mouseup must NOT dismiss the input.
     fireEvent.blur(input);
     expect(screen.getByTestId("capture-text-input")).toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: "Hello Kestrel" } });
+    // Plain Enter must keep editor open so users can add multiple lines.
+    fireEvent.change(input, { target: { value: "Line 1" } });
     fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByTestId("capture-text-input")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Line 1\nLine 2" } });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
 
     expect(screen.queryByTestId("capture-text-input")).not.toBeInTheDocument();
     expect(screen.getByTestId("capture-undo-btn")).not.toBeDisabled();
+    await waitFor(() => {
+      const drawnLines = ctxMock.fillText.mock.calls.map((c) => c[0]);
+      expect(drawnLines).toContain("Line 1");
+      expect(drawnLines).toContain("Line 2");
+    });
+  });
+
+  it("replaces default WebView2 right-click menu with custom Kestrel Capture context menu", async () => {
+    const cancelSpy = vi
+      .spyOn(tauriBridge, "cancelScreenCapture")
+      .mockResolvedValue();
+
+    render(<ScreenshotOverlay />);
+    const overlay = screen.getByTestId("screenshot-overlay");
+
+    // Right-click before selection shows Select Full Screen & Exit Capture and suppresses native menu.
+    const preventEvent = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 300,
+      clientY: 220,
+    });
+    overlay.dispatchEvent(preventEvent);
+    expect(preventEvent.defaultPrevented).toBe(true);
+
+    expect(await screen.findByTestId("capture-context-menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("capture-ctx-copy")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capture-ctx-fullscreen"));
+    expect(await screen.findByTestId("capture-action-toolbar")).toBeInTheDocument();
+
+    // Right-click with an active selection reveals Copy, Save, Reselect Area, and Exit Capture.
+    fireEvent.contextMenu(overlay, { clientX: 400, clientY: 260 });
+    expect(await screen.findByTestId("capture-ctx-copy")).toBeInTheDocument();
+    expect(screen.getByTestId("capture-ctx-reselect")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("capture-ctx-reselect"));
+    expect(
+      screen.queryByTestId("capture-action-toolbar"),
+    ).not.toBeInTheDocument();
+
+    // Right-click -> Exit Capture closes capture cleanly.
+    fireEvent.contextMenu(overlay, { clientX: 400, clientY: 260 });
+    fireEvent.click(await screen.findByTestId("capture-ctx-exit"));
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,6 +9,7 @@ import type {
   KestrelTheme,
 } from "./lib/tauri";
 import { applyTheme, getInitialTheme } from "./lib/theme";
+import { installWebviewHardening } from "./lib/webviewHardening";
 
 declare global {
   interface Window {
@@ -44,6 +45,10 @@ function resolveWindowRoute(): {
 
 export function App() {
   const { mode, tab } = resolveWindowRoute();
+
+  useEffect(() => {
+    return installWebviewHardening();
+  }, []);
 
   useEffect(() => {
     applyTheme(getInitialTheme());

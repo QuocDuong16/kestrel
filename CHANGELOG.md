@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.5] - 2026-12-15
+
+### Added
+- **Dynamic Island Activity Mode Switcher (`Playing/DL · Tools · Shelf · Focus`)**:
+  - Added a compact segmented tab switcher (`src/components/island/IslandActivityTabs.tsx`) directly beneath the drag handle whenever media playback or an active download is running, allowing 1-click access to **Capture**, **Shelf**, **Focus**, **Cleaner**, **Downloads**, and **Uninstaller** without pausing media or downloads.
+  - Added smooth mouse-wheel cycling across `Playing/DL ↔ Tools ↔ Shelf ↔ Focus` (while preserving native vertical scrolling inside the File Shelf list) and hid redundant per-card `Shelf`/`Back` buttons while the switcher is shown; pure Idle mode stays completely clean with no extra bar.
+- **Multiline Text Annotation in Kestrel Capture**:
+  - Upgraded the inline Capture text editor (`src/components/capture/ScreenshotOverlay.tsx`) from single-line `<input>` to an auto-expanding `<textarea>` matching the canvas renderer's `1.25` line height: **`Enter`** (or `Shift+Enter`) inserts a new line with Vietnamese IME safety, while **`Ctrl+Enter`** or clicking outside commits the note.
+- **Custom Kestrel Capture Right-Click Context Menu**:
+  - Replaced WebView2's default browser image menu with a custom viewport-clamped `CaptureContextMenu` (`src/components/capture/CaptureContextMenu.tsx`) offering **Copy**, **Save**, **Save As…**, **Send to Shelf**, **Undo**, **Reselect Area**, **Select Full Screen**, and **Exit Capture**.
+
+### Improved
+- **Native Desktop WebView2 Hardening**:
+  - Added global `installWebviewHardening` (`src/lib/webviewHardening.ts`) across Dynamic Island, Dashboard, and Capture windows to suppress default browser right-click menus (`Back`, `Refresh`, `Save as`, `Print`, `More tools`) while preserving native Cut/Copy/Paste inside text inputs, textareas, and active text selections, and blocking unintended browser shortcuts (`Ctrl+P`, `Ctrl+U`, `Ctrl+J`, `Ctrl+S` outside Capture, `Alt+←/→`, `F7`, and `F5`/`Ctrl+R` in release builds).
+
 ## [0.5.4] - 2026-12-15
 
 ### Fixed

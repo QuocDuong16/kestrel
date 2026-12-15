@@ -24,6 +24,7 @@ interface IslandFocusCardProps {
   boosting: boolean;
   onBoost: () => void;
   onBack: () => void;
+  showBackButton?: boolean;
   onTogglePin: () => void;
 }
 
@@ -34,6 +35,7 @@ export function IslandFocusCard({
   boosting,
   onBoost,
   onBack,
+  showBackButton = true,
   onTogglePin,
 }: IslandFocusCardProps) {
   const isBreak = timer.phase === "break";
@@ -102,16 +104,18 @@ export function IslandFocusCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onBack();
-            }}
-            className="h-6.5 cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/45 hover:text-island-ink"
-          >
-            Back
-          </button>
+          {showBackButton && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onBack();
+              }}
+              className="h-6.5 cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/45 hover:text-island-ink"
+            >
+              Back
+            </button>
+          )}
           <button
             type="button"
             onClick={(event) => {

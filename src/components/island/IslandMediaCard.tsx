@@ -37,6 +37,7 @@ interface IslandMediaCardProps {
   livePositionSec: number | null;
   pinned: boolean;
   shelfCount: number;
+  showShelfButton?: boolean;
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
@@ -53,6 +54,7 @@ export function IslandMediaCard({
   livePositionSec,
   pinned,
   shelfCount,
+  showShelfButton = true,
   glance,
   boosting,
   onBoost,
@@ -124,21 +126,23 @@ export function IslandMediaCard({
             playing={media.playbackState === "playing"}
             size="expanded"
           />
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenShelf();
-            }}
-            aria-label="Open File Shelf"
-            title="Open File Shelf"
-            className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-island-chip-border bg-island-chip px-2 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:bg-island-sky-soft hover:text-island-ink"
-          >
-            <Paperclip className="h-3 w-3 text-island-sky" />
-            {shelfCount > 0 && (
-              <span className="tabular-nums text-island-sky">{shelfCount}</span>
-            )}
-          </button>
+          {showShelfButton && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenShelf();
+              }}
+              aria-label="Open File Shelf"
+              title="Open File Shelf"
+              className="flex h-7 cursor-pointer items-center gap-1 rounded-full border border-island-chip-border bg-island-chip px-2 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:bg-island-sky-soft hover:text-island-ink"
+            >
+              <Paperclip className="h-3 w-3 text-island-sky" />
+              {shelfCount > 0 && (
+                <span className="tabular-nums text-island-sky">{shelfCount}</span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={(event) => {
