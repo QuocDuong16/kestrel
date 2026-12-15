@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-15
+
+### Improved
+- **Dynamic Island & WebView2 Memory Optimization (Level 1)**:
+  - **Window-Level Code-Splitting (`React.lazy`)** (`src/App.tsx`): split `Island` (`140 kB`), `Dashboard` (`356.5 kB`), and `ScreenshotOverlay` (`55.6 kB`) into independent lazy chunks so the always-resident Dynamic Island WebView never parses, compiles, or retains Dashboard, Uninstaller, Cleaner, or Capture code in V8 heap.
+  - **Unified Lean WebView2 Browser Flags** (`src-tauri/tauri.conf.json`, `platform/mod.rs`, `dashboard.rs`, `capture/mod.rs`): disabled unnecessary Chromium/Edge background services (`background-networking`, `component-update`, `sync`, `Translate`, `MediaRouter`, `msPdfOOUI`, `msSmartScreenProtection`) and capped disk/media caches identically across all windows to keep a single shared low-memory WebView2 environment (enforced by unit test).
+  - **Automatic Process-Tree Working-Set Trimming** (`src-tauri/src/platform/win.rs`, `platform/mod.rs`): walks `kestrel.exe` and all descendant `msedgewebview2.exe` processes via Win32 ToolHelp snapshots and calls `K32EmptyWorkingSet` after startup settle (5s), Dashboard close (1.5s), Capture overlay close (1.5s), and debounced Island idle transitions (rate-limited to once per 45s) so freed WebView2 memory returns immediately to Windows.
+
 ## [0.7.1] - 2026-12-15
 
 ### Fixed

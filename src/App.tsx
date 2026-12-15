@@ -1,8 +1,5 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 
-import { Dashboard } from "./components/Dashboard";
-import { Island } from "./components/Island";
-import { ScreenshotOverlay } from "./components/capture/ScreenshotOverlay";
 import type {
   CaptureFrameMeta,
   DashboardTab,
@@ -10,6 +7,20 @@ import type {
 } from "./lib/tauri";
 import { applyTheme, getInitialTheme } from "./lib/theme";
 import { installWebviewHardening } from "./lib/webviewHardening";
+
+// Lazy-split the three top-level window shells so the always-resident Dynamic Island
+// WebView never parses or retains Dashboard, Uninstaller, Cleaner, or Capture code in V8.
+const Island = lazy(() =>
+  import("./components/Island").then((mod) => ({ default: mod.Island })),
+);
+const Dashboard = lazy(() =>
+  import("./components/Dashboard").then((mod) => ({ default: mod.Dashboard })),
+);
+const ScreenshotOverlay = lazy(() =>
+  import("./components/capture/ScreenshotOverlay").then((mod) => ({
+    default: mod.ScreenshotOverlay,
+  })),
+);
 
 declare global {
   interface Window {
@@ -64,14 +75,26 @@ export function App() {
   }, [mode]);
 
   if (mode === "screenshot") {
-    return <ScreenshotOverlay />;
+    return (
+      <Suspense fallback={null}>
+        <ScreenshotOverlay />
+      </Suspense>
+    );
   }
 
   if (mode === "dashboard") {
-    return <Dashboard initialTab={tab} />;
+    return (
+      <Suspense fallback={null}>
+        <Dashboard initialTab={tab} />
+      </Suspense>
+    );
   }
 
-  return <Island />;
+  return (
+    <Suspense fallback={null}>
+      <Island />
+    </Suspense>
+  );
 }
 
 export default App;

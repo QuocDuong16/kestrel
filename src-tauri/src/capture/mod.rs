@@ -247,7 +247,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         "window.__KESTREL_WINDOW__ = 'screenshot'; window.__KESTREL_THEME__ = '{saved_theme}'; window.__KESTREL_CAPTURE_META__ = {meta_json}; document.documentElement.dataset.theme = '{saved_theme}';"
     );
 
-    let window_result = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         SCREENSHOT_WINDOW_LABEL,
         WebviewUrl::App(PathBuf::from("index.html")),
@@ -260,8 +260,11 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
     .skip_taskbar(true)
     .background_color(Color(12, 13, 22, 255))
     .initialization_script(init_script)
-    .visible(false)
-    .build();
+    .visible(false);
+    #[cfg(target_os = "windows")]
+    let builder = builder.additional_browser_args(crate::platform::WEBVIEW2_ADDITIONAL_ARGS);
+
+    let window_result = builder.build();
 
     let window = match window_result {
         Ok(win) => win,
@@ -283,6 +286,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
             if let Some(frame) = cleared {
                 restore_island_after_capture(&app_for_destroy, frame.island_was_visible);
             }
+            crate::platform::schedule_memory_trim(std::time::Duration::from_millis(1500), true);
             info!("screenshot overlay destroyed; capture buffer and WebView RAM released");
         }
     });

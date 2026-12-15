@@ -601,6 +601,8 @@ pub fn set_island_mode(app: &AppHandle, mode: IslandMode) -> Result<(), String> 
         let _ = platform::configure_island_window(&window);
         let _ = window.show();
         platform::ensure_island_topmost(&window);
+    } else if mode == IslandMode::Idle {
+        platform::schedule_memory_trim(Duration::from_secs(6), false);
     }
     Ok(())
 }

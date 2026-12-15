@@ -93,6 +93,11 @@ pub fn bring_window_to_front(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// Non-Windows no-op stub for Win32 `K32EmptyWorkingSet` process-tree memory trimming.
+pub fn trim_kestrel_process_tree() -> usize {
+    0
+}
+
 #[cfg(test)]
 pub fn set_mock_fullscreen(active: bool) {
     MOCK_FULLSCREEN.store(active, Ordering::Relaxed);

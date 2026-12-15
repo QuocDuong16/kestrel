@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -46,7 +47,7 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
     let init_script = format!(
         "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}'; window.__KESTREL_THEME__ = '{saved_theme}'; document.documentElement.dataset.theme = '{saved_theme}';"
     );
-    let window = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         DASHBOARD_LABEL,
         WebviewUrl::App(PathBuf::from("index.html")),
@@ -61,15 +62,20 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
     .initialization_script(init_script)
     .center()
     .resizable(true)
-    .visible(true)
-    .build()
-    .map_err(|err| format!("failed to build lazy dashboard window: {err}"))?;
+    .visible(true);
+    #[cfg(target_os = "windows")]
+    let builder = builder.additional_browser_args(platform::WEBVIEW2_ADDITIONAL_ARGS);
+
+    let window = builder
+        .build()
+        .map_err(|err| format!("failed to build lazy dashboard window: {err}"))?;
 
     // Do not call `prevent_close()` on CloseRequested: letting the window destroy itself
     // completely tears down the WebView2 process and returns its RAM to the OS.
     window.on_window_event(|event| {
         if matches!(event, WindowEvent::Destroyed) {
-            info!("dashboard window destroyed; WebView resources released");
+            info!("dashboard window destroyed; scheduling WebView2 working-set trim");
+            platform::schedule_memory_trim(Duration::from_millis(1500), true);
         }
     });
 

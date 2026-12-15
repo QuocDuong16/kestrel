@@ -1,15 +1,27 @@
+use std::collections::{HashMap, VecDeque};
+use std::mem::size_of;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use tracing::debug;
+use windows::Win32::Foundation::{
+    COLORREF, CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetMonitorInfoW,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SelectObject,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -431,4 +443,80 @@ pub fn bring_window_to_front(window: &WebviewWindow) {
 
     let _ = window.set_focus();
     let _ = window.set_always_on_top(false);
+}
+
+/// Trims the Windows Private Working Set (`K32EmptyWorkingSet`) of `kestrel.exe` and all of its
+/// descendant WebView2 processes (`msedgewebview2.exe` Browser, GPU, Network, Storage, Renderer)
+/// so freed V8/Chromium pages return immediately to the OS after closing lazy windows or idling.
+pub fn trim_kestrel_process_tree() -> usize {
+    let mut trimmed = 0usize;
+
+    // SAFETY: `GetCurrentProcess()` returns a pseudo-handle valid for the current process.
+    unsafe {
+        if K32EmptyWorkingSet(GetCurrentProcess()).as_bool() {
+            trimmed += 1;
+        }
+    }
+
+    let self_pid = std::process::id();
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+
+    // SAFETY: Standard Win32 ToolHelp snapshot enumeration; handle closed before returning.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return trimmed;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                children_by_parent
+                    .entry(entry.th32ParentProcessID)
+                    .or_default()
+                    .push(entry.th32ProcessID);
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+
+    // BFS from `self_pid` to reach both direct WebView2 browser children and their nested
+    // renderer/GPU/network grandchildren.
+    let mut queue = VecDeque::new();
+    queue.push_back(self_pid);
+    let mut descendants = Vec::new();
+    while let Some(parent) = queue.pop_front() {
+        if let Some(kids) = children_by_parent.get(&parent) {
+            for &kid in kids {
+                if kid != self_pid {
+                    descendants.push(kid);
+                    queue.push_back(kid);
+                }
+            }
+        }
+    }
+
+    for pid in descendants {
+        // SAFETY: Opens only descendant processes of Kestrel with minimal trim rights and
+        // closes the handle immediately after `K32EmptyWorkingSet`.
+        unsafe {
+            if let Ok(handle) = OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            ) {
+                if K32EmptyWorkingSet(handle).as_bool() {
+                    trimmed += 1;
+                }
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+
+    debug!(trimmed, "trimmed Kestrel + WebView2 process working sets");
+    trimmed
 }

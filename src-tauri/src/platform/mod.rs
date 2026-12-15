@@ -1,3 +1,6 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 #[cfg(not(target_os = "windows"))]
 mod mock;
 #[cfg(target_os = "windows")]
@@ -8,15 +11,52 @@ pub use mock::{
     bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
     hide_snap_ghost_overlay, is_foreground_fullscreen, is_left_mouse_button_down,
     open_external_url, open_file_default, open_in_file_manager, platform_name,
-    show_snap_ghost_overlay,
+    show_snap_ghost_overlay, trim_kestrel_process_tree,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
     bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
     hide_snap_ghost_overlay, is_foreground_fullscreen, is_left_mouse_button_down,
     open_external_url, open_file_default, open_in_file_manager, platform_name,
-    show_snap_ghost_overlay,
+    show_snap_ghost_overlay, trim_kestrel_process_tree,
 };
+
+/// Shared lean Chromium/WebView2 browser flags applied identically to every Kestrel window
+/// (`island`, `dashboard`, `screenshot`) so all windows share a single low-memory WebView2
+/// browser environment instead of spawning separate environments or hitting `0x8007139F`.
+#[cfg(any(target_os = "windows", test))]
+pub const WEBVIEW2_ADDITIONAL_ARGS: &str = "--disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --metrics-recording-only --no-default-browser-check --no-first-run --disk-cache-size=4194304 --media-cache-size=1048576 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider";
+
+const IDLE_TRIM_COOLDOWN_MS: u64 = 45_000;
+static LAST_TRIM_MS: AtomicU64 = AtomicU64::new(0);
+
+fn unix_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+/// Schedules a non-blocking working-set trim of `kestrel.exe` and its child WebView2 processes
+/// after `delay`, returning freed V8/Chromium pages promptly to Windows.
+/// When `force` is `false` (e.g. Island returning to Idle), calls are rate-limited to once every 45s.
+pub fn schedule_memory_trim(delay: Duration, force: bool) {
+    let now = unix_now_ms();
+    if !force {
+        let prev = LAST_TRIM_MS.load(Ordering::Relaxed);
+        if now.saturating_sub(prev) < IDLE_TRIM_COOLDOWN_MS {
+            return;
+        }
+    }
+    LAST_TRIM_MS.store(now, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn(async move {
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        let _ = tokio::task::spawn_blocking(trim_kestrel_process_tree).await;
+    });
+}
 
 /// Renders an anti-aliased, premultiplied 32-bit BGRA rounded-capsule image for the magnetic
 /// snap-target Ghost Preview overlay (`#8DB9F0` translucent fill with crisp glowing border).
@@ -274,5 +314,20 @@ mod tests {
         // Border pixel near left edge (2, 64) should be brighter than interior.
         let edge_idx = (64 * 42 + 2) * 4;
         assert!(pixels[edge_idx + 3] > pixels[center_idx + 3]);
+    }
+
+    #[test]
+    fn webview2_additional_args_stay_in_sync_with_tauri_conf() {
+        let conf_raw = include_str!("../../tauri.conf.json");
+        let parsed: Option<serde_json::Value> = serde_json::from_str(conf_raw).ok();
+        let island_args = parsed.as_ref().and_then(|v| {
+            v["app"]["windows"][0]["additionalBrowserArgs"]
+                .as_str()
+                .map(ToString::to_string)
+        });
+        assert_eq!(
+            island_args.as_deref(),
+            Some(super::WEBVIEW2_ADDITIONAL_ARGS)
+        );
     }
 }

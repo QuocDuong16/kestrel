@@ -292,6 +292,7 @@ pub fn run() {
             download::server::spawn_bridge_server(manager_for_setup.clone(), capture_state_for_setup);
             manager_for_setup.start_services(handle.clone());
             updater::spawn_startup_update_check(handle.clone());
+            platform::schedule_memory_trim(std::time::Duration::from_secs(5), true);
 
             info!(
                 platform = platform::platform_name(),
