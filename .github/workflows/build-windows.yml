@@ -118,7 +118,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: --bundles nsis
+          args: --bundles nsis --config src-tauri/tauri.unsigned.conf.json
           includeUpdaterJson: false
 
       - name: Upload Windows NSIS installer and Extension artifacts
