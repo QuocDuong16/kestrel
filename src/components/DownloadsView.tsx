@@ -416,10 +416,10 @@ export function DownloadsView({
               const engineBadgeText =
                 item.engine === "aria2"
                   ? isActive
-                    ? `aria2c · ${item.connections}/${maxConns} streams`
+                    ? `Native · ${item.connections}/${maxConns} streams`
                     : item.numPieces && item.numPieces > 1
-                      ? `aria2c · ${item.numPieces} pcs`
-                      : "aria2c"
+                      ? `Native · ${item.numPieces} pcs`
+                      : "Native"
                   : isMerging
                     ? "FFmpeg Merging"
                     : item.phase === "downloading_audio" && isActive

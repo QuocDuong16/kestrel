@@ -4,6 +4,22 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- **Kestrel Native Download Engine (100% Pure Rust — Replaces `aria2c`)**:
+  - Built a custom high-throughput HTTP/HTTPS multi-segment download accelerator directly inside Kestrel's Rust core (`src-tauri/src/download/native/`: `probe.rs`, `state.rs`, `io.rs`, `scheduler.rs`, `mod.rs`) powered by `tokio` + `reqwest` (`native-tls` + `system-proxy`).
+  - **IDM-Style Dynamic Work-Stealing (`SegmentCoordinator`)**: finished workers automatically split the largest remaining active tail (`>= 2 MiB`) at 4 KiB page boundaries with strict non-overlapping bounds so slow tail connections never stall completion.
+  - **Zero-Merge Direct-Offset Disk I/O (`PositionalFile`)**: per-worker 256 KiB write buffers flush directly to exact byte offsets via Win32 `FileExt::seek_write` (and Unix `FileExt::write_all_at`) into `<file>.kestrel.part`, finalizing via atomic 0 ms `rename`.
+  - **Smart Probing & Edge-Case Resilience**: probes with `GET Range: bytes=0-0` (safe against `HEAD`-blocking CDNs), parses RFC 5987 UTF-8 `Content-Disposition` filenames across redirects, forwards browser `Cookie` / `Referer` / `User-Agent`, falls back cleanly to single-stream on `200 OK` / unknown-size servers, and handles transient `503` / `429 Too Many Requests` with exponential backoff and adaptive concurrency throttling.
+  - **Durable Pause/Resume & Refresh Expired URL**: checkpoints completed byte intervals, `ETag`, and `Last-Modified` atomically to `<file>.kestrel.state` (every 1s and on Pause/Error/Shutdown), enabling instant resume across restarts and seamless recovery when signed URLs expire (`401`/`403`/`410`).
+  - **Real-HTTP Integration Test Suite (`download/native/tests.rs`)**: 9 unit & local `axum` HTTP integration tests verifying parallel work-stealing bit-for-bit integrity, single-stream fallback, UTF-8 redirects, Pause/Resume, Refresh Expired URL (`403` → `206`), and `503`/`429` retry recovery.
+
+### Changed
+- **Removed External `aria2c.exe` (GPLv2) Sidecar Completely**:
+  - Dropped `src-tauri/src/download/aria2.rs` and `binaries/aria2c` from `src-tauri/tauri.conf.json`, `scripts/prepare-sidecars.mjs`, and `.github/workflows/build-windows.yml` — shrinking the Windows installer by ~5 MB, eliminating RPC daemon startup/polling failures, and achieving a 100% GPL-free core bundle (`yt-dlp` retained for video streams).
+  - Updated TitleBar, Downloads queue, Quick Download Island cards, and transfer details modals to display **`Kestrel Native`** / **`Native ready`**.
+
 ## [0.6.3] - 2026-12-15
 
 ### Fixed

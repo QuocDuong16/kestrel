@@ -82,7 +82,7 @@ export function IslandInterceptCard({
                   ? formatBytes(intercept.fileSizeBytes)
                   : intercept.engine === "ytdlp"
                     ? "Video stream"
-                    : "aria2c ×16"}
+                    : "Native ×16"}
               </span>
             </div>
           </div>
@@ -143,7 +143,7 @@ export function IslandInterceptCard({
             </span>
           </span>
           <span className="shrink-0 font-mono text-[11px] text-island-sky">
-            aria2c ×16
+            Native ×16
           </span>
         </div>
       )}

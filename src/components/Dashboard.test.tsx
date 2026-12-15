@@ -534,7 +534,7 @@ describe("Dashboard", () => {
     render(<Dashboard initialTab="downloads" />);
 
     expect(await screen.findByText("ubuntu-24.04.iso")).toBeInTheDocument();
-    expect(screen.getByText("aria2c · 12/16 streams")).toBeInTheDocument();
+    expect(screen.getByText("Native · 12/16 streams")).toBeInTheDocument();
     expect(screen.getByTestId("downloads-live-streams")).toHaveTextContent(
       "12 streams",
     );
@@ -582,7 +582,7 @@ describe("Dashboard", () => {
     );
     expect(
       within(dialog).getByTestId("direct-file-engine-summary"),
-    ).toHaveTextContent("aria2c · Up to 16 parallel streams");
+    ).toHaveTextContent("Kestrel Native · Up to 16 parallel streams");
     expect(within(dialog).queryByText(/1080p MP4/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Audio Only/i)).not.toBeInTheDocument();
 

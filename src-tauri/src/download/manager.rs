@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, broadcast};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::settings::{
@@ -16,9 +16,9 @@ use crate::settings::{
 use crate::state::AppState;
 use crate::{island, platform};
 
-use super::aria2::{Aria2Client, record_to_download_item};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
+use super::native::{NativeAddParams, NativeDownloadEngine};
 use super::routing::{
     infer_filename_from_url, is_video_platform_url, resolve_target_save_dir, sanitize_filename,
     validate_download_url,
@@ -35,18 +35,10 @@ use super::ytdlp::{
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
 pub const DOWNLOAD_URL_REFRESHED_EVENT: &str = "downloads:url-refreshed";
-pub const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(500);
+pub const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(350);
 pub const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub const DEFAULT_BRIDGE_PORT: u16 = 47921;
 const URL_REFRESH_ARM_TTL_MS: u64 = 5 * 60 * 1000;
-
-struct TrackedMeta {
-    url: String,
-    filename: String,
-    created_at_ms: u64,
-    completed_at_ms: Option<u64>,
-    max_connections: u32,
-}
 
 #[derive(Clone)]
 struct TrackedMediaTab {
@@ -55,8 +47,7 @@ struct TrackedMediaTab {
 }
 
 struct ManagerInner {
-    aria2: Aria2Client,
-    aria2_args: Vec<String>,
+    native: NativeDownloadEngine,
     default_download_dir: RwLock<PathBuf>,
     max_connections: RwLock<u32>,
     auto_categorize: RwLock<bool>,
@@ -65,11 +56,6 @@ struct ManagerInner {
     bridge_token_path: PathBuf,
     bridge_token: RwLock<String>,
     bridge_port: RwLock<u16>,
-    aria2_ready: RwLock<bool>,
-    aria2_error: RwLock<Option<String>>,
-    aria2_meta: RwLock<HashMap<String, TrackedMeta>>,
-    last_aria2_items: RwLock<Vec<DownloadItem>>,
-    last_aria2_servers: RwLock<HashMap<String, Vec<super::types::DownloadConnectionInfo>>>,
     ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
     media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
@@ -154,7 +140,7 @@ impl DownloadManager {
             .map(PathBuf::from)
             .filter(|p| p.is_dir())
             .unwrap_or_else(resolve_default_download_dir);
-        let (aria2, aria2_args) = Aria2Client::new(&default_download_dir, max_connections)?;
+        let native = NativeDownloadEngine::new()?;
         let history_path = default_history_path();
         let initial_history = load_history(&history_path);
         let history_map: HashMap<String, DownloadItem> = initial_history
@@ -162,7 +148,7 @@ impl DownloadManager {
             .cloned()
             .map(|item| (item.id.clone(), item))
             .collect();
-        let initial_snapshot = build_snapshot(initial_history, false, None);
+        let initial_snapshot = build_snapshot(initial_history, true, None);
 
         let bridge_token_path = resolve_bridge_token_path();
         let bridge_token = match load_or_create_bridge_token(&bridge_token_path) {
@@ -176,8 +162,7 @@ impl DownloadManager {
 
         Ok(Self {
             inner: Arc::new(ManagerInner {
-                aria2,
-                aria2_args,
+                native,
                 default_download_dir: RwLock::new(default_download_dir),
                 max_connections: RwLock::new(max_connections),
                 auto_categorize: RwLock::new(auto_categorize),
@@ -186,11 +171,6 @@ impl DownloadManager {
                 bridge_token_path,
                 bridge_token: RwLock::new(bridge_token),
                 bridge_port: RwLock::new(DEFAULT_BRIDGE_PORT),
-                aria2_ready: RwLock::new(false),
-                aria2_error: RwLock::new(None),
-                aria2_meta: RwLock::new(HashMap::new()),
-                last_aria2_items: RwLock::new(Vec::new()),
-                last_aria2_servers: RwLock::new(HashMap::new()),
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
                 media_tabs: RwLock::new(HashMap::new()),
@@ -249,16 +229,11 @@ impl DownloadManager {
         );
     }
 
-    /// Updates the configured parallel stream limit and applies it live to the running `aria2c` RPC
-    /// daemon (`aria2.changeGlobalOption`) so new downloads take effect without restarting.
+    /// Updates the configured parallel stream limit for new Kestrel Native transfers.
     pub async fn set_max_connections(&self, connections: u32) -> Result<u32, String> {
         let normalized = normalize_download_connections(connections);
         if let Ok(mut guard) = self.inner.max_connections.write() {
             *guard = normalized;
-        }
-        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
-        if aria2_ready && let Err(err) = self.inner.aria2.set_max_connections(normalized).await {
-            warn!(error = %err, max_connections = normalized, "failed to push live aria2 global connection option");
         }
         info!(
             max_connections = normalized,
@@ -304,13 +279,12 @@ impl DownloadManager {
             .read()
             .map(|p| *p)
             .unwrap_or(DEFAULT_BRIDGE_PORT);
-        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
         BridgeInfo {
             bridge_url: format!("http://127.0.0.1:{port}"),
             ws_url: format!("ws://127.0.0.1:{port}/ws"),
             token: self.bridge_token(),
             port,
-            aria2_ready,
+            aria2_ready: true,
             default_download_dir: self.default_download_dir().display().to_string(),
         }
     }
@@ -324,6 +298,9 @@ impl DownloadManager {
     }
 
     fn has_active_transfers(&self) -> bool {
+        if self.inner.native.has_active_tasks() {
+            return true;
+        }
         let has_ytdlp = self
             .inner
             .ytdlp_tasks
@@ -340,40 +317,15 @@ impl DownloadManager {
             .unwrap_or(false)
     }
 
-    /// Initializes the `aria2c` sidecar RPC daemon and launches the adaptive progress poller
-    /// (500ms while transfers are active/queued, 5s when idle, woken immediately via `Notify`).
+    /// Launches the reactive progress emitter loop for Kestrel Native Engine and `yt-dlp` streams.
     pub fn start_services(&self, app: AppHandle) {
         if let Ok(mut guard) = self.inner.app_handle.write() {
             *guard = Some(app.clone());
         }
 
         let manager = self.clone();
+        let native_wake = self.inner.native.set_wake_notify();
         tauri::async_runtime::spawn(async move {
-            match manager
-                .inner
-                .aria2
-                .start(&app, &manager.inner.aria2_args)
-                .await
-            {
-                Ok(()) => {
-                    if let Ok(mut ready) = manager.inner.aria2_ready.write() {
-                        *ready = true;
-                    }
-                    if let Ok(mut err_slot) = manager.inner.aria2_error.write() {
-                        *err_slot = None;
-                    }
-                }
-                Err(err) => {
-                    warn!(error = %err, "aria2c RPC daemon unavailable");
-                    if let Ok(mut ready) = manager.inner.aria2_ready.write() {
-                        *ready = false;
-                    }
-                    if let Ok(mut err_slot) = manager.inner.aria2_error.write() {
-                        *err_slot = Some(err);
-                    }
-                }
-            }
-
             manager.refresh_and_emit(&app, true).await;
 
             loop {
@@ -386,6 +338,10 @@ impl DownloadManager {
                 tokio::select! {
                     _ = tokio::time::sleep(interval) => {}
                     _ = manager.inner.wake_poll.notified() => {}
+                    _ = native_wake.notified() => {
+                        // Coalesce rapid chunk flushes into smooth ~200ms UI updates.
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
                 }
 
                 manager.refresh_and_emit(&app, false).await;
@@ -394,80 +350,7 @@ impl DownloadManager {
     }
 
     pub async fn refresh_and_emit(&self, app: &AppHandle, force_emit: bool) {
-        let mut combined_items: Vec<DownloadItem> = Vec::new();
-        let aria2_ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
-
-        if aria2_ready {
-            match self.inner.aria2.list_all().await {
-                Ok(records) => {
-                    let mut fresh_aria2_items = Vec::with_capacity(records.len());
-                    let default_max_conn = self.max_connections();
-                    let mut meta_guard = self.inner.aria2_meta.write().ok();
-                    for rec in &records {
-                        let (
-                            fallback_url,
-                            fallback_name,
-                            created_at_ms,
-                            mut completed_at_ms,
-                            item_max_conn,
-                        ) = meta_guard
-                            .as_ref()
-                            .and_then(|map| map.get(&rec.gid))
-                            .map(|meta| {
-                                (
-                                    meta.url.as_str(),
-                                    meta.filename.as_str(),
-                                    meta.created_at_ms,
-                                    meta.completed_at_ms,
-                                    meta.max_connections,
-                                )
-                            })
-                            .unwrap_or(("", "download", 0, None, default_max_conn));
-
-                        let mut item = record_to_download_item(
-                            rec,
-                            fallback_url,
-                            fallback_name,
-                            created_at_ms,
-                            item_max_conn,
-                        );
-                        if item.status == DownloadStatus::Complete {
-                            let done_ms = completed_at_ms.unwrap_or_else(now_ms);
-                            if completed_at_ms.is_none() {
-                                completed_at_ms = Some(done_ms);
-                                if let Some(map) = meta_guard.as_mut()
-                                    && let Some(meta) = map.get_mut(&rec.gid)
-                                {
-                                    meta.completed_at_ms = Some(done_ms);
-                                }
-                            }
-                            item.completed_at_ms = completed_at_ms;
-                            if created_at_ms > 0 {
-                                item.duration_secs =
-                                    Some((done_ms.saturating_sub(created_at_ms) / 1000).max(1));
-                            }
-                        }
-                        if item.status != DownloadStatus::Removed {
-                            fresh_aria2_items.push(item);
-                        }
-                    }
-                    if let Ok(mut cached) = self.inner.last_aria2_items.write() {
-                        *cached = fresh_aria2_items.clone();
-                    }
-                    combined_items.extend(fresh_aria2_items);
-                }
-                Err(err) => {
-                    // Never wipe active/paused transfers from the UI on a transient aria2 RPC
-                    // hiccup (e.g. NTFS/Defender disk-cache flush stall); preserve the last-known
-                    // aria2 items so Dashboard & Dynamic Island stay rock-steady and keep polling
-                    // at 500ms instead of dropping to 5s idle sleep.
-                    debug!(error = %err, "transient aria2 poll failure; preserving last-known transfers");
-                    if let Ok(cached) = self.inner.last_aria2_items.read() {
-                        combined_items.extend(cached.iter().cloned());
-                    }
-                }
-            }
-        }
+        let mut combined_items: Vec<DownloadItem> = self.inner.native.list_items();
 
         if let Ok(yt_map) = self.inner.ytdlp_items.read() {
             combined_items.extend(
@@ -493,11 +376,7 @@ impl DownloadManager {
 
         combined_items.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
 
-        let snapshot = build_snapshot(
-            combined_items,
-            aria2_ready,
-            self.inner.aria2_error.read().ok().and_then(|e| e.clone()),
-        );
+        let snapshot = build_snapshot(combined_items, true, None);
 
         let changed = self
             .inner
@@ -553,7 +432,7 @@ impl DownloadManager {
 
         let item = match engine {
             DownloadEngine::Aria2 => {
-                self.start_aria2_download(
+                self.start_native_download(
                     parsed_url.as_str(),
                     &save_dir,
                     sanitized_name.as_deref(),
@@ -582,7 +461,7 @@ impl DownloadManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn start_aria2_download(
+    async fn start_native_download(
         &self,
         url: &str,
         save_dir: &Path,
@@ -593,82 +472,30 @@ impl DownloadManager {
         referer: Option<&str>,
         resume_existing: bool,
     ) -> Result<DownloadItem, String> {
-        let ready = self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false);
-        if !ready {
-            let reason = self
-                .inner
-                .aria2_error
-                .read()
-                .ok()
-                .and_then(|e| e.clone())
-                .unwrap_or_else(|| "aria2c RPC daemon is not running".to_string());
-            return Err(reason);
-        }
-
-        let mut headers = Vec::new();
-        if let Some(cookie_val) = cookies.filter(|v| !v.trim().is_empty()) {
-            headers.push(format!("Cookie: {cookie_val}"));
-        }
-
         let max_connections = self.max_connections();
-        let gid = self
+        let item = self
             .inner
-            .aria2
-            .add_uri(
-                url,
-                save_dir,
-                out_filename,
-                user_agent,
-                referer,
-                &headers,
+            .native
+            .add_download(NativeAddParams {
+                url: url.to_string(),
+                save_dir: save_dir.to_path_buf(),
+                explicit_filename: out_filename.map(ToString::to_string),
+                fallback_filename: fallback_filename.to_string(),
+                cookies: cookies.map(ToString::to_string),
+                user_agent: user_agent.map(ToString::to_string),
+                referer: referer.map(ToString::to_string),
                 max_connections,
                 resume_existing,
-            )
+            })
             .await?;
 
-        let created_at_ms = now_ms();
-        if let Ok(mut meta) = self.inner.aria2_meta.write() {
-            meta.insert(
-                gid.clone(),
-                TrackedMeta {
-                    url: url.to_string(),
-                    filename: fallback_filename.to_string(),
-                    created_at_ms,
-                    completed_at_ms: None,
-                    max_connections,
-                },
-            );
-        }
-
-        let file_path = save_dir.join(fallback_filename).display().to_string();
-        info!(gid = %gid, filename = %fallback_filename, max_connections, "queued aria2c download");
-        Ok(DownloadItem {
-            id: gid.clone(),
-            gid: Some(gid),
-            engine: DownloadEngine::Aria2,
-            url: url.to_string(),
-            filename: fallback_filename.to_string(),
-            save_dir: save_dir.display().to_string(),
-            file_path,
-            total_bytes: 0,
-            completed_bytes: 0,
-            speed_bytes_per_sec: 0,
-            progress: 0.0,
-            eta_seconds: None,
-            connections: 0,
+        info!(
+            id = %item.id,
+            filename = %item.filename,
             max_connections,
-            status: DownloadStatus::Queued,
-            phase: Some("queued".to_string()),
-            phase_label: Some("Connecting...".to_string()),
-            num_pieces: 0,
-            completed_pieces: 0,
-            piece_length: 0,
-            chunk_map: Vec::new(),
-            error_message: None,
-            created_at_ms,
-            completed_at_ms: None,
-            duration_secs: None,
-        })
+            "queued Kestrel Native multi-segment download"
+        );
+        Ok(item)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -862,51 +689,16 @@ impl DownloadManager {
             && matches!(
                 item.status,
                 DownloadStatus::Active | DownloadStatus::Paused | DownloadStatus::Queued
-            )
-            && self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false)
-            && let Some(gid) = item.gid.as_deref()
-        {
-            match self.inner.aria2.get_servers(gid).await {
-                Ok(fresh) => {
-                    if !fresh.is_empty()
-                        && let Ok(mut cache) = self.inner.last_aria2_servers.write()
-                    {
-                        cache.insert(gid.to_string(), fresh.clone());
-                    }
-                    if fresh.is_empty()
-                        && item.status == DownloadStatus::Active
-                        && item.connections > 0
-                    {
-                        self.inner
-                            .last_aria2_servers
-                            .read()
-                            .ok()
-                            .and_then(|cache| cache.get(gid).cloned())
-                            .unwrap_or_default()
-                    } else {
-                        fresh
-                    }
-                }
-                Err(_) => self
-                    .inner
-                    .last_aria2_servers
-                    .read()
-                    .ok()
-                    .and_then(|cache| cache.get(gid).cloned())
-                    .unwrap_or_default(),
-            }
+            ) {
+            self.inner.native.get_servers(&item.id)
         } else {
-            if let Some(gid) = item.gid.as_deref()
-                && let Ok(mut cache) = self.inner.last_aria2_servers.write()
-            {
-                cache.remove(gid);
-            }
             Vec::new()
         };
 
         let assembly_mode = match item.engine {
             DownloadEngine::Aria2 => {
-                "Direct-offset write · pieces assemble in place with zero rebuild wait".to_string()
+                "Direct-offset Rust I/O · work-stealing segments assemble in place (0 ms merge)"
+                    .to_string()
             }
             DownloadEngine::YtDlp => {
                 "Adaptive streams · FFmpeg muxes video + audio upon completion".to_string()
@@ -965,7 +757,7 @@ impl DownloadManager {
                     .to_string(),
             );
         }
-        let _ = self.inner.aria2.pause(id).await?;
+        self.inner.native.pause(id).await?;
         self.inner.wake_poll.notify_one();
         Ok(())
     }
@@ -974,7 +766,36 @@ impl DownloadManager {
         if id.starts_with("ytdlp-") {
             return Err("yt-dlp stream resume is not supported for active handles.".to_string());
         }
-        let _ = self.inner.aria2.unpause(id).await?;
+        if self.inner.native.resume(id).await.is_err() {
+            // If the item was persisted from a previous session, re-attach directly to its
+            // `.kestrel.part` + `.kestrel.state` on disk.
+            let historical = self
+                .snapshot()
+                .items
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| "Download item not found.".to_string())?;
+            let save_dir = if !historical.save_dir.trim().is_empty() {
+                PathBuf::from(&historical.save_dir)
+            } else {
+                self.default_download_dir()
+            };
+            self.remove_from_history(id);
+            let _ = self
+                .inner
+                .native
+                .refresh_url(
+                    id,
+                    &historical.url,
+                    &save_dir,
+                    &historical.filename,
+                    None,
+                    None,
+                    None,
+                    self.max_connections(),
+                )
+                .await?;
+        }
         self.inner.wake_poll.notify_one();
         Ok(())
     }
@@ -990,17 +811,7 @@ impl DownloadManager {
                 map.remove(id);
             }
         } else {
-            let _ = self.inner.aria2.force_remove(id).await;
-            let _ = self.inner.aria2.remove_download_result(id).await;
-            if let Ok(mut meta) = self.inner.aria2_meta.write() {
-                meta.remove(id);
-            }
-            if let Ok(mut cached) = self.inner.last_aria2_items.write() {
-                cached.retain(|entry| entry.id != id);
-            }
-            if let Ok(mut servers) = self.inner.last_aria2_servers.write() {
-                servers.remove(id);
-            }
+            self.inner.native.remove(id, true).await;
         }
 
         if let Ok(mut history) = self.inner.history_items.write()
@@ -1118,35 +929,20 @@ impl DownloadManager {
 
         let new_item = match existing.engine {
             DownloadEngine::Aria2 => {
-                // Release aria2c's handle on the old GID without deleting the partial file or
-                // `.aria2` control file, then re-add the fresh URI with `--continue=true` and
-                // `--auto-file-renaming=false` so aria2c picks up right where it left off.
-                if let Some(old_gid) = existing.gid.as_deref() {
-                    let _ = self.inner.aria2.force_remove(old_gid).await;
-                    let _ = self.inner.aria2.remove_download_result(old_gid).await;
-                }
-                if let Ok(mut meta) = self.inner.aria2_meta.write() {
-                    meta.remove(&existing.id);
-                }
-                if let Ok(mut cached) = self.inner.last_aria2_items.write() {
-                    cached.retain(|entry| entry.id != existing.id);
-                }
-                if let Ok(mut servers) = self.inner.last_aria2_servers.write() {
-                    servers.remove(&existing.id);
-                }
                 self.remove_from_history(&existing.id);
-
-                self.start_aria2_download(
-                    parsed_url.as_str(),
-                    &save_dir,
-                    Some(&existing_filename),
-                    &existing_filename,
-                    req.cookies.as_deref(),
-                    req.user_agent.as_deref(),
-                    req.referer.as_deref(),
-                    true,
-                )
-                .await?
+                self.inner
+                    .native
+                    .refresh_url(
+                        &existing.id,
+                        parsed_url.as_str(),
+                        &save_dir,
+                        &existing_filename,
+                        req.cookies,
+                        req.user_agent,
+                        req.referer,
+                        self.max_connections(),
+                    )
+                    .await?
             }
             DownloadEngine::YtDlp => {
                 if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock()
@@ -1226,17 +1022,7 @@ impl DownloadManager {
             });
             removed_count = removed_count.max(before.saturating_sub(yt_map.len()));
         }
-        if self.inner.aria2_ready.read().map(|r| *r).unwrap_or(false) {
-            let _ = self.inner.aria2.purge_download_result().await;
-        }
-        if let Ok(mut cached) = self.inner.last_aria2_items.write() {
-            cached.retain(|item| {
-                !matches!(
-                    item.status,
-                    DownloadStatus::Complete | DownloadStatus::Error | DownloadStatus::Removed
-                )
-            });
-        }
+        self.inner.native.purge_finished();
         self.inner.wake_poll.notify_one();
         Ok(removed_count)
     }
@@ -1428,7 +1214,7 @@ impl DownloadManager {
                 handle.cancel();
             }
         }
-        self.inner.aria2.kill_process();
+        self.inner.native.shutdown();
     }
 }
 

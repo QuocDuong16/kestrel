@@ -107,7 +107,7 @@ export function DownloadErrorModal({
               Download Failed
             </h3>
             <span className="shrink-0 rounded-md border border-border-subtle bg-recessed px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-              {item.engine === "aria2" ? "aria2c" : "yt-dlp"}
+              {item.engine === "aria2" ? "Kestrel Native" : "yt-dlp"}
             </span>
           </div>
           <button

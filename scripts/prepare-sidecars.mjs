@@ -10,8 +10,6 @@ const STUB_MARKER = "KESTREL_SIDECAR_STUB";
 
 export const SIDECAR_SOURCES = {
   "x86_64-pc-windows-msvc": {
-    aria2ZipUrl:
-      "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
     ytDlpUrl:
       "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
     ext: ".exe",
@@ -62,23 +60,21 @@ function writeStub(filePath, name, targetTriple) {
 export function ensureStubs(targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]) {
   mkdirSync(BINARIES_DIR, { recursive: true });
   for (const target of targets) {
-    for (const name of ["aria2c", "yt-dlp"]) {
-      const dest = resolve(BINARIES_DIR, sidecarFilename(name, target));
-      if (existsSync(dest) && !isStubFile(dest)) {
+    const dest = resolve(BINARIES_DIR, sidecarFilename("yt-dlp", target));
+    if (existsSync(dest) && !isStubFile(dest)) {
+      continue;
+    }
+    if (target === "x86_64-unknown-linux-gnu" && process.platform === "linux") {
+      const hostBin = findHostBinary("yt-dlp");
+      if (hostBin) {
+        copyFileSync(hostBin, dest);
+        chmodSync(dest, 0o755);
+        console.log(`Copied host yt-dlp -> ${dest}`);
         continue;
       }
-      if (target === "x86_64-unknown-linux-gnu" && process.platform === "linux") {
-        const hostBin = findHostBinary(name);
-        if (hostBin) {
-          copyFileSync(hostBin, dest);
-          chmodSync(dest, 0o755);
-          console.log(`Copied host ${name} -> ${dest}`);
-          continue;
-        }
-      }
-      if (!existsSync(dest)) {
-        writeStub(dest, name, target);
-      }
+    }
+    if (!existsSync(dest)) {
+      writeStub(dest, "yt-dlp", target);
     }
   }
 }
@@ -98,43 +94,7 @@ async function downloadFile(url, dest) {
 
 async function fetchWindowsSidecars(target) {
   const cfg = SIDECAR_SOURCES[target];
-  const aria2Dest = resolve(BINARIES_DIR, sidecarFilename("aria2c", target));
   const ytDlpDest = resolve(BINARIES_DIR, sidecarFilename("yt-dlp", target));
-
-  if (!existsSync(aria2Dest) || isStubFile(aria2Dest)) {
-    const zipPath = resolve(BINARIES_DIR, "aria2-win64.zip");
-    const extractDir = resolve(BINARIES_DIR, ".aria2-extract");
-    console.log(`Downloading aria2c from ${cfg.aria2ZipUrl}...`);
-    await downloadFile(cfg.aria2ZipUrl, zipPath);
-
-    if (process.platform === "win32") {
-      const ps = spawnSync(
-        "pwsh",
-        [
-          "-NoProfile",
-          "-Command",
-          `Expand-Archive -Path '${zipPath}' -DestinationPath '${extractDir}' -Force; $exe = Get-ChildItem -Path '${extractDir}' -Filter 'aria2c.exe' -Recurse | Select-Object -First 1; Copy-Item -Path $exe.FullName -Destination '${aria2Dest}' -Force; Remove-Item -Recurse -Force '${extractDir}','${zipPath}'`,
-        ],
-        { stdio: "inherit" },
-      );
-      if (ps.status !== 0) {
-        throw new Error("Failed to extract aria2c.exe via PowerShell");
-      }
-    } else {
-      const py = spawnSync(
-        "python3",
-        [
-          "-c",
-          `import zipfile, shutil, os; z=zipfile.ZipFile(${JSON.stringify(zipPath)}); m=[n for n in z.namelist() if n.endswith('aria2c.exe')][0]; z.extract(m, ${JSON.stringify(extractDir)}); shutil.copyfile(os.path.join(${JSON.stringify(extractDir)}, m), ${JSON.stringify(aria2Dest)}); shutil.rmtree(${JSON.stringify(extractDir)}); os.remove(${JSON.stringify(zipPath)})`,
-        ],
-        { stdio: "inherit" },
-      );
-      if (py.status !== 0) {
-        throw new Error("Failed to extract aria2c.exe via python3");
-      }
-    }
-    console.log(`Installed ${aria2Dest}`);
-  }
 
   if (!existsSync(ytDlpDest) || isStubFile(ytDlpDest)) {
     console.log(`Downloading yt-dlp from ${cfg.ytDlpUrl}...`);
@@ -145,20 +105,7 @@ async function fetchWindowsSidecars(target) {
 
 async function fetchLinuxSidecars(target) {
   const cfg = SIDECAR_SOURCES[target];
-  const aria2Dest = resolve(BINARIES_DIR, sidecarFilename("aria2c", target));
   const ytDlpDest = resolve(BINARIES_DIR, sidecarFilename("yt-dlp", target));
-
-  if (!existsSync(aria2Dest) || isStubFile(aria2Dest)) {
-    const hostAria2 = findHostBinary("aria2c");
-    if (hostAria2) {
-      copyFileSync(hostAria2, aria2Dest);
-      chmodSync(aria2Dest, 0o755);
-      console.log(`Copied host aria2c -> ${aria2Dest}`);
-    } else {
-      console.warn("aria2c not found on host PATH (install via `sudo apt install aria2`); keeping stub.");
-      writeStub(aria2Dest, "aria2c", target);
-    }
-  }
 
   if (!existsSync(ytDlpDest) || isStubFile(ytDlpDest)) {
     console.log(`Downloading yt-dlp from ${cfg.ytDlpUrl}...`);

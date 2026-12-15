@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Kestrel Download Bridge",
-  "version": "0.6.3",
-  "description": "Intercepts large browser downloads and hands them off with cookies & referer to Kestrel's 16-connection aria2c / yt-dlp engine.",
+  "version": "0.7.0",
+  "description": "Intercepts browser downloads and hands them off with cookies & referer to Kestrel's native multi-segment download engine.",
   "permissions": [
     "downloads",
     "cookies",

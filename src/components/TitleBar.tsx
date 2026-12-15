@@ -126,7 +126,7 @@ export function TitleBar({
           title={
             downloads.aria2Ready
               ? `Local extension bridge active on ${bridgeAddress}`
-              : "aria2c engine standing by"
+              : "Kestrel Native engine standing by"
           }
           className="hidden h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border border-border-subtle bg-recessed px-2.5 text-[11.5px] md:flex"
         >
@@ -157,7 +157,7 @@ export function TitleBar({
               {downloads.activeCount > 0
                 ? formatSpeed(downloads.totalSpeedBytesPerSec)
                 : downloads.aria2Ready
-                  ? "aria2c ready"
+                  ? "Native ready"
                   : "standby"}
             </span>
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-status-ready-soft px-1 font-mono text-[11px] font-semibold text-status-ready">
