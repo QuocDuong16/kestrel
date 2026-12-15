@@ -214,6 +214,7 @@ export function Island() {
   const prevTallDrawerRef = useRef(false);
   const wheelLockUntilRef = useRef<number>(0);
   const prevStatusesRef = useRef<Map<string, DownloadStatus>>(new Map());
+  const downloadsHydratedRef = useRef(false);
   const mediaOptimisticLockUntilRef = useRef<number>(0);
 
   // Sync Island theme (Follow App / Dark / Light) and saved dock position on mount + live events.
@@ -912,9 +913,15 @@ export function Island() {
   const applyDownloadsSnapshot = useCallback(
     (snap: DownloadsSnapshot) => {
       const prevMap = prevStatusesRef.current;
+      const isHydrated = downloadsHydratedRef.current;
       for (const item of snap.items) {
         const prevStatus = prevMap.get(item.id);
-        if (prevStatus === "active" || prevStatus === "queued") {
+        const transitionedFromLive =
+          prevStatus === "active" || prevStatus === "queued";
+        // Also catch ultra-fast downloads that start and finish within one 200ms poll tick.
+        const finishedInSingleTick =
+          isHydrated && prevStatus === undefined && item.status === "complete";
+        if (transitionedFromLive || finishedInSingleTick) {
           if (item.status === "complete") {
             showToast({
               kind: "success",
@@ -938,6 +945,7 @@ export function Island() {
         nextMap.set(item.id, item.status);
       }
       prevStatusesRef.current = nextMap;
+      downloadsHydratedRef.current = true;
       setDownloads(snap);
     },
     [showToast],

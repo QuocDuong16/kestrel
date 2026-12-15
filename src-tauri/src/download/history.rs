@@ -24,7 +24,7 @@ pub fn load_history(path: &Path) -> Vec<DownloadItem> {
     items.retain(|item| {
         matches!(
             item.status,
-            DownloadStatus::Complete | DownloadStatus::Error
+            DownloadStatus::Complete | DownloadStatus::Error | DownloadStatus::Paused
         )
     });
     items.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
@@ -42,11 +42,16 @@ pub fn save_history(path: &Path, items: &[DownloadItem]) -> Result<(), String> {
     let tmp_path = path.with_extension("json.tmp");
     fs::write(&tmp_path, payload)
         .map_err(|err| format!("failed to write history temp file: {err}"))?;
+    // On Windows `fs::rename` fails if the destination file already exists.
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
     fs::rename(&tmp_path, path).map_err(|err| format!("failed to replace history file: {err}"))?;
     Ok(())
 }
 
-/// Merges newly finished/errored live items into persisted history and writes only when changed.
+/// Merges finished, errored, and paused live items into persisted history and writes only when changed.
 pub fn merge_and_persist_history(
     path: &Path,
     history: &mut HashMap<String, DownloadItem>,
@@ -56,13 +61,16 @@ pub fn merge_and_persist_history(
     for item in live_items {
         if matches!(
             item.status,
-            DownloadStatus::Complete | DownloadStatus::Error
+            DownloadStatus::Complete | DownloadStatus::Error | DownloadStatus::Paused
         ) {
             let needs_update = history.get(&item.id) != Some(item);
             if needs_update {
                 history.insert(item.id.clone(), item.clone());
                 dirty = true;
             }
+        } else if history.remove(&item.id).is_some() {
+            // Item resumed back into Active/Queued: clear its stale paused/error record from history.
+            dirty = true;
         }
     }
 

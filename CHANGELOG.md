@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-15
+
+### Fixed
+- **Kestrel Native Segment Map (`0..=100`% Fill) & Progress Ring / ETA Accuracy**:
+  - Fixed `build_chunk_map` (`src-tauri/src/download/native/state.rs`) and completed snapshot fallback (`native/mod.rs`) to emit real `0..=100` fill percentages per bucket instead of `0/1/2` state codes (which rendered completed 32-piece bars as 2%-wide slivers), and added a `isComplete` guard in `ChunkProgressBar.tsx` so older `v0.7.0` completed entries also render solid green.
+  - Fixed swapped `(completed_bytes, total_bytes)` arguments in `compute_progress_percent` and `compute_eta_seconds` (`src-tauri/src/download/native/mod.rs`) that pinned Dynamic Island's `ProgressRing` and `%` at `100%` from the first chunk and suppressed live ETA.
+  - Hid the zero-progress dot cap in `ProgressRing.tsx` (`0%`) and ensured ultra-fast downloads finishing within a single 200ms poll tick still trigger the Dynamic Island completion card (`Island.tsx`).
+- **Windows & CDN Edge-Case Hardening**:
+  - Updated `probe_download` (`src-tauri/src/download/native/probe.rs`) so multi-segment `Range` mode only activates when the server actually honors `Range: bytes=0-0` with `206 Partial Content`, falling back cleanly to single-stream for CDNs that advertise `Accept-Ranges: bytes` yet return `200 OK`.
+  - Added transient sharing/access-violation retry backoff (up to ~2.2s) in `finalize_partial_file` (`src-tauri/src/download/native/io.rs`) to survive brief Windows Defender / Explorer locks right before finalizing `.kestrel.part`.
+  - Fixed Windows overwrite behavior in `save_history` (`src-tauri/src/download/history.rs`) and persisted `Paused` transfers across app restarts (preserved by `Clear Completed`) so paused downloads remain resumable from `.kestrel.part` + `.kestrel.state` after reboot.
+  - Added 400ms time-based buffer flushes + immediate initial speed sampling for smooth progress on slower links, instant sibling-worker wake on fatal HTTP/disk errors, and `"Retrying..."` worker status display in `DownloadTransferInspector.tsx`.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

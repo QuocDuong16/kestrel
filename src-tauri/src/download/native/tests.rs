@@ -129,9 +129,12 @@ async fn ranged_handler(State(st): State<Arc<MockServerState>>, headers: HeaderM
 
 async fn no_range_handler(State(st): State<Arc<MockServerState>>) -> Response {
     let body = st.payload.as_ref().clone();
+    // Intentionally advertise `Accept-Ranges: bytes` while ignoring `Range` (200 OK)
+    // to verify probe only trusts actual `206 Partial Content` responses.
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_LENGTH, body.len().to_string())
+        .header(header::ACCEPT_RANGES, "bytes")
         .body(Body::from(body))
         .unwrap()
 }
@@ -250,7 +253,7 @@ fn range_algebra_chunk_map_and_headers_work_cleanly() {
 
     let (map, total_buckets, done_buckets) = build_chunk_map(
         1000,
-        &[ByteRange { start: 0, end: 500 }],
+        &[ByteRange { start: 0, end: 375 }],
         &[ByteRange {
             start: 500,
             end: 750,
@@ -258,8 +261,9 @@ fn range_algebra_chunk_map_and_headers_work_cleanly() {
         4,
     );
     assert_eq!(total_buckets, 4);
-    assert_eq!(done_buckets, 2);
-    assert_eq!(map, vec![2, 2, 1, 0]);
+    assert_eq!(done_buckets, 1);
+    // Bucket 0 [0..250): 100%, Bucket 1 [250..500): 50%, Bucket 2 [500..750): active (5%), Bucket 3: 0%
+    assert_eq!(map, vec![100, 50, 5, 0]);
 
     assert_eq!(
         parse_content_range_total("bytes 0-0/1048576"),
@@ -383,6 +387,7 @@ async fn multi_segment_download_with_work_stealing_matches_payload_bit_for_bit()
     let done = wait_for_terminal(&engine, &created.id, Duration::from_secs(10)).await;
     assert_eq!(done.status, DownloadStatus::Complete);
     assert_eq!(done.total_bytes, payload.len() as u64);
+    assert_eq!(done.chunk_map, vec![100u8; 32]);
     assert!(
         st.range_requests_seen.load(Ordering::Relaxed) >= 4,
         "expected parallel ranged requests"
@@ -634,6 +639,11 @@ async fn pause_and_resume_mid_transfer_completes_bit_for_bit() {
     assert_eq!(paused.status, DownloadStatus::Paused);
     assert!(paused.completed_bytes > 0);
     assert!(paused.completed_bytes < payload.len() as u64);
+    assert!(
+        paused.progress > 0.0 && paused.progress < 99.0,
+        "expected partial mid-transfer progress, got {}%",
+        paused.progress
+    );
     assert!(part_path_for(&dir.join("pausable.bin")).exists());
     assert!(state_path_for(&dir.join("pausable.bin")).exists());
 
@@ -642,6 +652,7 @@ async fn pause_and_resume_mid_transfer_completes_bit_for_bit() {
     engine.resume(&created.id).await.unwrap();
     let done = wait_for_terminal(&engine, &created.id, Duration::from_secs(10)).await;
     assert_eq!(done.status, DownloadStatus::Complete);
+    assert!((done.progress - 100.0).abs() < f64::EPSILON);
     assert_eq!(std::fs::read(dir.join("pausable.bin")).unwrap(), *payload);
     assert!(!part_path_for(&dir.join("pausable.bin")).exists());
     assert!(!state_path_for(&dir.join("pausable.bin")).exists());

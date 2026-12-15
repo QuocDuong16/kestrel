@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -31,6 +31,7 @@ use self::state::{
 };
 
 const WRITE_BUFFER_BYTES: usize = 256 * 1024;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(400);
 const MAX_SEGMENT_RETRIES: u32 = 5;
 const STREAM_CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -171,7 +172,7 @@ impl NativeTask {
             };
             let (map, pieces, done_pieces) = if guard.status == DownloadStatus::Complete {
                 (
-                    vec![2u8; state::CHUNK_MAP_BUCKETS],
+                    vec![100u8; state::CHUNK_MAP_BUCKETS],
                     state::CHUNK_MAP_BUCKETS as u32,
                     state::CHUNK_MAP_BUCKETS as u32,
                 )
@@ -196,10 +197,10 @@ impl NativeTask {
         let progress = if guard.status == DownloadStatus::Complete {
             100.0
         } else {
-            compute_progress_percent(completed_bytes, total_bytes)
+            compute_progress_percent(total_bytes, completed_bytes)
         };
         let eta_seconds = if guard.status == DownloadStatus::Active {
-            compute_eta_seconds(completed_bytes, total_bytes, speed)
+            compute_eta_seconds(total_bytes, completed_bytes, speed)
         } else {
             None
         };
@@ -1034,7 +1035,7 @@ async fn run_segment_worker(
         if task.control() != ControlSignal::Running {
             break;
         }
-        if fatal_error.lock().map(|g| g.is_some()).unwrap_or(false) {
+        if has_fatal_error(fatal_error) {
             break;
         }
         // Respect adaptive 429 concurrency throttling cleanly.
@@ -1056,7 +1057,7 @@ async fn run_segment_worker(
         let mut attempt = 0u32;
 
         loop {
-            if task.control() != ControlSignal::Running {
+            if task.control() != ControlSignal::Running || has_fatal_error(fatal_error) {
                 if let Ok(mut coord) = coordinator.lock() {
                     coord.release_segment(worker_id);
                 }
@@ -1105,6 +1106,7 @@ async fn run_segment_worker(
                     attempt += 1;
                     if attempt > MAX_SEGMENT_RETRIES {
                         set_fatal_once(
+                            task,
                             fatal_error,
                             format!("Network error after {MAX_SEGMENT_RETRIES} retries: {err}"),
                         );
@@ -1145,7 +1147,7 @@ async fn run_segment_worker(
 
                 attempt += 1;
                 if attempt > MAX_SEGMENT_RETRIES {
-                    set_fatal_once(fatal_error, format_http_status_error(status));
+                    set_fatal_once(task, fatal_error, format_http_status_error(status));
                     if let Ok(mut coord) = coordinator.lock() {
                         coord.release_segment(worker_id);
                     }
@@ -1163,7 +1165,7 @@ async fn run_segment_worker(
             if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT {
                 attempt += 1;
                 if attempt > MAX_SEGMENT_RETRIES {
-                    set_fatal_once(fatal_error, format_http_status_error(status));
+                    set_fatal_once(task, fatal_error, format_http_status_error(status));
                     if let Ok(mut coord) = coordinator.lock() {
                         coord.release_segment(worker_id);
                     }
@@ -1180,7 +1182,7 @@ async fn run_segment_worker(
 
             if status != StatusCode::PARTIAL_CONTENT {
                 // Fatal non-retryable HTTP status (e.g. 401/403/404/410 expired signed link).
-                set_fatal_once(fatal_error, format_http_status_error(status));
+                set_fatal_once(task, fatal_error, format_http_status_error(status));
                 if let Ok(mut coord) = coordinator.lock() {
                     coord.release_segment(worker_id);
                 }
@@ -1189,13 +1191,14 @@ async fn run_segment_worker(
 
             // Stream bytes into local 256 KiB write buffer, checking dynamic work-stealing end boundary.
             let mut local_buf: Vec<u8> = Vec::with_capacity(WRITE_BUFFER_BYTES);
+            let mut last_flush = Instant::now();
             let mut speed_window_start = Instant::now();
             let mut speed_window_bytes = 0u64;
             let mut smoothed_speed = 0u64;
             let mut stream_err: Option<String> = None;
 
             loop {
-                if task.control() != ControlSignal::Running {
+                if task.control() != ControlSignal::Running || has_fatal_error(fatal_error) {
                     break;
                 }
                 let live_end = coordinator
@@ -1245,21 +1248,28 @@ async fn run_segment_worker(
                         }
 
                         if local_buf.len() >= WRITE_BUFFER_BYTES
+                            || last_flush.elapsed() >= FLUSH_INTERVAL
                             || cursor.saturating_add(local_buf.len() as u64) >= live_end
                         {
+                            if smoothed_speed == 0 && speed_window_bytes > 0 {
+                                let secs = elapsed.as_secs_f64().max(0.05);
+                                smoothed_speed =
+                                    ((speed_window_bytes as f64) / secs).round() as u64;
+                            }
                             let to_write = std::mem::replace(
                                 &mut local_buf,
                                 Vec::with_capacity(WRITE_BUFFER_BYTES),
                             );
                             let written = to_write.len() as u64;
                             if let Err(err) = file.write_all_at(cursor, to_write).await {
-                                set_fatal_once(fatal_error, err);
+                                set_fatal_once(task, fatal_error, err);
                                 if let Ok(mut coord) = coordinator.lock() {
                                     coord.release_segment(worker_id);
                                 }
                                 return;
                             }
                             cursor = cursor.saturating_add(written);
+                            last_flush = Instant::now();
                             if let Ok(mut coord) = coordinator.lock() {
                                 let _ = coord.commit_written(worker_id, cursor, smoothed_speed);
                             }
@@ -1290,7 +1300,7 @@ async fn run_segment_worker(
                 if !local_buf.is_empty() {
                     let written = local_buf.len() as u64;
                     if let Err(err) = file.write_all_at(cursor, local_buf).await {
-                        set_fatal_once(fatal_error, err);
+                        set_fatal_once(task, fatal_error, err);
                         if let Ok(mut coord) = coordinator.lock() {
                             coord.release_segment(worker_id);
                         }
@@ -1303,7 +1313,7 @@ async fn run_segment_worker(
                 }
             }
 
-            if task.control() != ControlSignal::Running {
+            if task.control() != ControlSignal::Running || has_fatal_error(fatal_error) {
                 if let Ok(mut coord) = coordinator.lock() {
                     coord.release_segment(worker_id);
                 }
@@ -1324,6 +1334,7 @@ async fn run_segment_worker(
             attempt += 1;
             if attempt > MAX_SEGMENT_RETRIES {
                 set_fatal_once(
+                    task,
                     fatal_error,
                     stream_err.unwrap_or_else(|| {
                         "Remote server closed the connection before completing the file."
@@ -1363,6 +1374,10 @@ async fn run_single_stream_download(
 ) -> Result<TaskOutcome, String> {
     let file = PositionalFile::open_or_create(part_path, probe.total_bytes)?;
     file.truncate_zero()?;
+    if let Ok(mut guard) = task.inner.write() {
+        guard.completed_bytes = 0;
+        guard.speed_bytes_per_sec = 0;
+    }
 
     let mut response = tokio::select! {
         res = client.get(&probe.final_url).headers(base_headers.clone()).send() => {
@@ -1396,9 +1411,10 @@ async fn run_single_stream_download(
 
     let mut offset = 0u64;
     let mut local_buf: Vec<u8> = Vec::with_capacity(WRITE_BUFFER_BYTES);
+    let mut last_flush = Instant::now();
     let mut speed_window_start = Instant::now();
     let mut speed_window_bytes = 0u64;
-    let written_atomic = AtomicU64::new(0);
+    let mut smoothed_speed = 0u64;
 
     loop {
         if task.control() != ControlSignal::Running {
@@ -1414,21 +1430,30 @@ async fn run_single_stream_download(
                 local_buf.extend_from_slice(&chunk);
                 speed_window_bytes = speed_window_bytes.saturating_add(chunk.len() as u64);
 
-                if local_buf.len() >= WRITE_BUFFER_BYTES {
+                if local_buf.len() >= WRITE_BUFFER_BYTES || last_flush.elapsed() >= FLUSH_INTERVAL {
                     let to_write =
                         std::mem::replace(&mut local_buf, Vec::with_capacity(WRITE_BUFFER_BYTES));
                     let len = to_write.len() as u64;
                     file.write_all_at(offset, to_write).await?;
                     offset = offset.saturating_add(len);
-                    written_atomic.store(offset, Ordering::Relaxed);
+                    last_flush = Instant::now();
 
                     let elapsed = speed_window_start.elapsed();
                     let speed = if elapsed >= Duration::from_millis(200) {
-                        let bps =
+                        let inst_bps =
                             ((speed_window_bytes as f64) / elapsed.as_secs_f64()).round() as u64;
+                        smoothed_speed = if smoothed_speed == 0 {
+                            inst_bps
+                        } else {
+                            (smoothed_speed * 6 + inst_bps * 4) / 10
+                        };
                         speed_window_start = Instant::now();
                         speed_window_bytes = 0;
-                        Some(bps)
+                        Some(smoothed_speed)
+                    } else if smoothed_speed == 0 && speed_window_bytes > 0 {
+                        let secs = elapsed.as_secs_f64().max(0.05);
+                        smoothed_speed = ((speed_window_bytes as f64) / secs).round() as u64;
+                        Some(smoothed_speed)
                     } else {
                         None
                     };
@@ -1486,11 +1511,20 @@ async fn run_single_stream_download(
     Ok(TaskOutcome::Completed)
 }
 
-fn set_fatal_once(slot: &Arc<Mutex<Option<String>>>, message: String) {
+fn has_fatal_error(slot: &Arc<Mutex<Option<String>>>) -> bool {
+    slot.lock().map(|g| g.is_some()).unwrap_or(false)
+}
+
+fn set_fatal_once(task: &Arc<NativeTask>, slot: &Arc<Mutex<Option<String>>>, message: String) {
+    let mut should_wake = false;
     if let Ok(mut guard) = slot.lock()
         && guard.is_none()
     {
         *guard = Some(message);
+        should_wake = true;
+    }
+    if should_wake {
+        task.stop_notify.notify_waiters();
     }
 }
 

@@ -1004,13 +1004,17 @@ impl DownloadManager {
         }
     }
 
-    /// Clears all completed and errored items from both live engines and persisted `history.json`.
+    /// Clears all completed and errored items from both live engines and persisted `history.json`,
+    /// preserving any paused transfers so they remain resumable.
     pub async fn clear_completed(&self) -> Result<usize, String> {
         let mut removed_count = 0usize;
         if let Ok(mut history) = self.inner.history_items.write() {
-            removed_count += history.len();
-            history.clear();
-            save_history(&self.inner.history_path, &[])?;
+            let before = history.len();
+            history.retain(|_, item| item.status == DownloadStatus::Paused);
+            removed_count += before.saturating_sub(history.len());
+            let mut remaining: Vec<DownloadItem> = history.values().cloned().collect();
+            remaining.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
+            save_history(&self.inner.history_path, &remaining)?;
         }
         if let Ok(mut yt_map) = self.inner.ytdlp_items.write() {
             let before = yt_map.len();
@@ -1215,6 +1219,14 @@ impl DownloadManager {
             }
         }
         self.inner.native.shutdown();
+        let paused_or_finished = self.inner.native.list_items();
+        if let Ok(mut history_map) = self.inner.history_items.write() {
+            merge_and_persist_history(
+                &self.inner.history_path,
+                &mut history_map,
+                &paused_or_finished,
+            );
+        }
     }
 }
 

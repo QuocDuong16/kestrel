@@ -38,6 +38,7 @@ export function ProgressRing({
         r={radius}
         fill="none"
         stroke={paused ? "var(--island-sunset)" : "var(--island-sky)"}
+        strokeOpacity={clamped > 0 ? 1 : 0}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}

@@ -10,8 +10,8 @@ interface ChunkProgressBarProps {
 }
 
 /**
- * IDM-style segmented chunk progress bar driven by real `aria2c` piece bitfields.
- * Falls back gracefully to a smooth single bar for single-piece files or `yt-dlp` streams,
+ * IDM-style segmented chunk progress bar driven by Kestrel Native segment maps (`0..=100`% per bucket).
+ * Falls back gracefully to a smooth single bar for single-stream files or `yt-dlp` streams,
  * and shows an animated muxing shimmer when `yt-dlp` enters the FFmpeg merge phase.
  */
 export function ChunkProgressBar({
@@ -78,7 +78,7 @@ export function ChunkProgressBar({
         aria-label={`Segmented download progress ${Math.round(progress)}%`}
       >
         {segments.map((pct, idx) => {
-          const clamped = Math.max(0, Math.min(100, pct));
+          const clamped = isComplete ? 100 : Math.max(0, Math.min(100, pct));
           const isPartial =
             !isComplete && !isPaused && !isError && clamped > 0 && clamped < 100;
           return (

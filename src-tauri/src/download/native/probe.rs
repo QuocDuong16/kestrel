@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use reqwest::header::{
-    ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, COOKIE,
-    ETAG, HeaderMap, HeaderValue, LAST_MODIFIED, RANGE, REFERER, USER_AGENT,
+    ACCEPT_ENCODING, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, COOKIE, ETAG, HeaderMap,
+    HeaderValue, LAST_MODIFIED, RANGE, REFERER, USER_AGENT,
 };
 use reqwest::{Client, StatusCode};
 use url::Url;
@@ -233,13 +233,10 @@ fn extract_metadata_from_response(
         content_length
     };
 
-    let accept_ranges_bytes = headers
-        .get(ACCEPT_RANGES)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("bytes"));
-
-    let supports_ranges = (got_partial_content && range_total.is_some())
-        || (accept_ranges_bytes && total_bytes.is_some());
+    // Because our probe explicitly sent `Range: bytes=0-0`, only treat the server as
+    // range-capable when it actually honored the request with `206 Partial Content` and a
+    // known total size (some CDNs advertise `Accept-Ranges: bytes` yet reply `200 OK`).
+    let supports_ranges = got_partial_content && range_total.is_some();
 
     let etag = headers
         .get(ETAG)

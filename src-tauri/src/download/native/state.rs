@@ -180,8 +180,9 @@ pub fn compute_missing_ranges(total_bytes: u64, completed: &[ByteRange]) -> Vec<
     missing
 }
 
-/// Projects completed intervals and active worker ranges into a 32-bucket visual map:
-/// `0` = not started, `1` = partial / in-flight, `2` = fully downloaded.
+/// Projects completed intervals and active worker ranges into a visual percentage map
+/// (`0..=100` fill percentage per bucket, matching `ChunkProgressBar.tsx`).
+/// Returns `(chunk_map, total_buckets, completed_buckets)`.
 pub fn build_chunk_map(
     total_bytes: u64,
     completed: &[ByteRange],
@@ -200,7 +201,7 @@ pub fn build_chunk_map(
         let b_end = (((idx + 1) as u128) * u128::from(total_bytes) / (buckets as u128)) as u64;
         let b_len = b_end.saturating_sub(b_start);
         if b_len == 0 {
-            map.push(2);
+            map.push(100);
             completed_buckets += 1;
             continue;
         }
@@ -219,14 +220,17 @@ pub fn build_chunk_map(
         }
 
         if covered >= b_len {
-            map.push(2);
+            map.push(100);
             completed_buckets += 1;
-        } else if covered > 0
-            || active_ranges
-                .iter()
-                .any(|a| a.end > b_start && a.start < b_end)
+        } else if covered > 0 {
+            let pct = ((u128::from(covered) * 100) / u128::from(b_len)) as u8;
+            map.push(pct.clamp(1, 99));
+        } else if active_ranges
+            .iter()
+            .any(|a| a.end > b_start && a.start < b_end)
         {
-            map.push(1);
+            // Subtle pulsing in-flight indicator while the first bytes of this bucket stream in.
+            map.push(5);
         } else {
             map.push(0);
         }

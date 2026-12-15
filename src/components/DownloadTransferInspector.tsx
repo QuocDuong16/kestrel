@@ -44,8 +44,8 @@ function ytdlpStageStatus(
 }
 
 /**
- * Inline IDM-style transfer inspector showing real `aria2c` chunk bitfields,
- * direct-offset assembly status, per-connection worker speeds (`aria2.getServers`),
+ * Inline IDM-style transfer inspector showing live Kestrel Native segment maps,
+ * direct-offset assembly status, per-connection worker speeds,
  * and `yt-dlp` Video -> Audio -> FFmpeg Merge pipeline stages.
  */
 export function DownloadTransferInspector({
@@ -245,7 +245,9 @@ export function DownloadTransferInspector({
                       >
                         {receiving
                           ? formatSpeed(conn.speedBytesPerSec)
-                          : "Connecting..."}
+                          : conn.status === "retrying"
+                            ? "Retrying..."
+                            : "Connecting..."}
                       </span>
                     </div>
                   );

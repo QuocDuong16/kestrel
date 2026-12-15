@@ -94,21 +94,55 @@ fn write_all_at_sync(file: &File, offset: u64, buf: &[u8]) -> io::Result<()> {
 }
 
 /// Atomically promotes `<file>.kestrel.part` to `<file>` and cleans up `<file>.kestrel.state`.
+/// Retries briefly on transient sharing/access violations (e.g. Windows Defender scanning a newly
+/// closed `.exe`/`.iso` handle right before rename).
 pub fn finalize_partial_file(
     part_path: &Path,
     final_path: &Path,
     state_path: &Path,
 ) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    if final_path.exists() {
-        let _ = std::fs::remove_file(final_path);
+    const RETRY_DELAYS_MS: [Option<u64>; 9] = [
+        Some(50),
+        Some(100),
+        Some(150),
+        Some(200),
+        Some(300),
+        Some(400),
+        Some(500),
+        Some(500),
+        None,
+    ];
+
+    let mut last_err: Option<io::Error> = None;
+    for maybe_delay_ms in RETRY_DELAYS_MS {
+        #[cfg(target_os = "windows")]
+        if final_path.exists() {
+            let _ = std::fs::remove_file(final_path);
+        }
+        match std::fs::rename(part_path, final_path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(state_path);
+                return Ok(());
+            }
+            Err(err) => {
+                let is_transient = err.kind() == io::ErrorKind::PermissionDenied
+                    || matches!(err.raw_os_error(), Some(5 | 32 | 33));
+                last_err = Some(err);
+                if !is_transient {
+                    break;
+                }
+                if let Some(delay_ms) = maybe_delay_ms {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                }
+            }
+        }
     }
-    std::fs::rename(part_path, final_path).map_err(|err| {
-        format!(
-            "Failed finalizing downloaded file {}: {err}",
-            final_path.display()
-        )
-    })?;
-    let _ = std::fs::remove_file(state_path);
-    Ok(())
+
+    let err_msg = last_err
+        .map(|e| e.to_string())
+        .unwrap_or_else(|| "unknown error".to_string());
+    Err(format!(
+        "Failed finalizing downloaded file {}: {err_msg}",
+        final_path.display()
+    ))
 }
