@@ -8,6 +8,7 @@ import {
   Memory,
   Sparkle,
   Lightning,
+  X,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -84,6 +85,53 @@ interface CleanerViewProps {
   onOpenUninstallerApp?: (appId: string, displayName: string) => void;
 }
 
+function mergePostCleanScan(
+  prev: DeepCleanScanResult | null,
+  fresh: DeepCleanScanResult,
+  clearedTargetIds: string[],
+): DeepCleanScanResult {
+  if (!prev?.elevatedScan || fresh.elevatedScan) {
+    return fresh;
+  }
+  const clearedSet = new Set(clearedTargetIds);
+  const prevById = new Map(prev.targets.map((t) => [t.id, t]));
+  const targets = fresh.targets.map((item) => {
+    if (!item.requiresElevation) {
+      return item;
+    }
+    if (clearedSet.has(item.id)) {
+      return {
+        ...item,
+        sizeBytes: 0,
+        fileCount: 0,
+        accessDenied: false,
+        recommendedChecked: false,
+      };
+    }
+    const prevItem = prevById.get(item.id);
+    if (prevItem && !prevItem.accessDenied) {
+      return {
+        ...item,
+        sizeBytes: prevItem.sizeBytes,
+        fileCount: prevItem.fileCount,
+        accessDenied: false,
+        recommendedChecked: prevItem.recommendedChecked,
+      };
+    }
+    return { ...item, accessDenied: false };
+  });
+  const totalReclaimableBytes = targets.reduce(
+    (sum, t) => sum + t.sizeBytes,
+    0,
+  );
+  return {
+    ...fresh,
+    elevatedScan: true,
+    targets,
+    totalReclaimableBytes,
+  };
+}
+
 export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   const [subTab, setSubTab] = useState<CleanerSubTab>("health");
   const [glance, setGlance] = useState<SystemGlance | null>(null);
@@ -154,30 +202,39 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
     if (nextDrive) setDriveInfo(nextDrive);
   }, []);
 
-  const runDeepScan = useCallback(async (withAdmin: boolean) => {
-    setDeepScanning(true);
-    setErrorMsg(null);
-    try {
-      const result = withAdmin
-        ? await scanDeepCleanupElevated().catch(() => scanDeepCleanup())
-        : await scanDeepCleanup();
-      setDeepScan(result);
-      if (result.driveInfo) {
-        setDriveInfo(result.driveInfo);
+  const runDeepScan = useCallback(
+    async (withAdmin: boolean, clearedTargetIds?: string[]) => {
+      setDeepScanning(true);
+      setErrorMsg(null);
+      try {
+        const raw = withAdmin
+          ? await scanDeepCleanupElevated().catch(() => scanDeepCleanup())
+          : await scanDeepCleanup();
+        let finalResult = raw;
+        setDeepScan((prev) => {
+          finalResult = clearedTargetIds
+            ? mergePostCleanScan(prev, raw, clearedTargetIds)
+            : raw;
+          return finalResult;
+        });
+        if (finalResult.driveInfo) {
+          setDriveInfo(finalResult.driveInfo);
+        }
+        setDeepSelectedIds(
+          new Set(
+            finalResult.targets
+              .filter((t) => t.recommendedChecked)
+              .map((t) => t.id),
+          ),
+        );
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDeepScanning(false);
       }
-      setDeepSelectedIds(
-        new Set(
-          result.targets
-            .filter((t) => t.recommendedChecked)
-            .map((t) => t.id),
-        ),
-      );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeepScanning(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   // Initial load: health bars + cached Health Check report (no surprise UAC until user opens Deep Cleanup).
   useEffect(() => {
@@ -381,6 +438,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
 
   const handleBoostNow = useCallback(async () => {
     setBoosting(true);
+    setDeepReport(null);
     setErrorMsg(null);
     try {
       const result = await runPcBoost();
@@ -399,11 +457,12 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
     setDeepCleaning(true);
     setDeepProgress(null);
     setDeepReport(null);
+    setBoostResult(null);
     setErrorMsg(null);
     try {
       const report = await executeDeepCleanup(ids);
       setDeepReport(report);
-      await runDeepScan(false);
+      await runDeepScan(false, report.clearedTargets);
       await refreshHealth();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -416,11 +475,12 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   const handleCloseAndClean = useCallback(
     async (targetId: string) => {
       setClosingTargetId(targetId);
+      setBoostResult(null);
       setErrorMsg(null);
       try {
         const report = await closeAndCleanTarget(targetId);
         setDeepReport(report);
-        await runDeepScan(false);
+        await runDeepScan(false, report.clearedTargets);
         await refreshHealth();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -562,10 +622,10 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   return (
     <section
       aria-labelledby="cleaner-heading"
-      className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5"
+      className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4"
     >
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
         <div>
           <h2
             id="cleaner-heading"
@@ -573,9 +633,8 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           >
             PC Boost &amp; Deep Cleaner
           </h2>
-          <p className="mt-1 text-xs text-ink-muted">
-            Trim idle background RAM, clear safe caches, and reclaim space from
-            stale dev builds or large files.
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Trim idle background RAM, clear safe caches, and reclaim disk space.
           </p>
         </div>
 
@@ -597,7 +656,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
 
       {/* Unified Live Health Strip: RAM + System Drive C: in one hairline-divided panel */}
       <div className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel md:grid-cols-2 md:divide-x md:divide-y-0">
-        <div className="p-4">
+        <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <Memory className="h-4 w-4 text-sky-text" weight="duotone" />
@@ -611,7 +670,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
               {glance ? `${ramPercent}%` : "—"}
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-track">
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
                 ramHigh ? "bg-sunset-accent" : "bg-sky-accent"
@@ -619,17 +678,17 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
               style={{ width: `${Math.min(100, Math.max(2, ramPercent))}%` }}
             />
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
+          <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
             <span>
               {glance
                 ? `${formatBytes(glance.memoryUsedBytes)} / ${formatBytes(glance.memoryTotalBytes)}`
                 : "Measuring memory..."}
             </span>
-            <span>Zero-UAC selective trim</span>
+            <span>Zero-UAC trim</span>
           </div>
         </div>
 
-        <div className="p-4">
+        <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <HardDrive className="h-4 w-4 text-sky-text" weight="duotone" />
@@ -643,7 +702,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
               {driveInfo ? `${drivePercent}%` : "—"}
             </span>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-track">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-track">
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
                 driveHigh ? "bg-sunset-accent" : "bg-sky-accent"
@@ -651,7 +710,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
               style={{ width: `${Math.min(100, Math.max(2, drivePercent))}%` }}
             />
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
+          <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
             <span>
               {driveInfo
                 ? `${formatBytes(driveInfo.usedBytes)} / ${formatBytes(driveInfo.totalBytes)}`
@@ -664,25 +723,35 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
         </div>
       </div>
 
-      {/* Boost Result Banner */}
+      {/* Compact dismissible Boost result */}
       {boostResult && (
         <div
           data-testid="cleaner-boost-banner"
-          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-2.5 text-xs text-ink"
+          className="flex items-center justify-between gap-3 rounded-lg border border-status-ready-dot/35 bg-status-ready-soft px-3.5 py-2 text-xs text-ink"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 font-semibold text-status-ready">
-              <CheckCircle className="h-4 w-4 shrink-0" weight="fill" />
-              <span>
-                Freed {formatBytes(boostResult.freedRamBytes)} RAM ·{" "}
-                {formatBytes(boostResult.freedTempBytes)} temp (
-                {boostResult.deletedTempFiles} files)
-              </span>
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <CheckCircle
+              className="h-3.5 w-3.5 shrink-0 text-status-ready"
+              weight="fill"
+            />
+            <span className="font-semibold text-status-ready">
+              Freed {formatBytes(boostResult.freedRamBytes)} RAM
+              {boostResult.freedTempBytes > 0
+                ? ` · ${formatBytes(boostResult.freedTempBytes)} temp`
+                : ""}
             </span>
             <span className="text-[11px] text-ink-secondary">
               {boostResult.note}
             </span>
-          </div>
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss boost summary"
+            onClick={() => setBoostResult(null)}
+            className="shrink-0 cursor-pointer rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -814,6 +883,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           onClearSelection={() => setDeepSelectedIds(new Set())}
           onExecuteClean={() => void handleExecuteDeepClean()}
           onCloseAndClean={(id) => void handleCloseAndClean(id)}
+          onDismissReport={() => setDeepReport(null)}
         />
       ) : subTab === "dev" ? (
         <DevProjectsTab

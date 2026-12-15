@@ -255,11 +255,10 @@ describe("CleanerView", () => {
     render(<CleanerView />);
     fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
 
-    const card = await screen.findByTestId("in-use-apps-card");
-    expect(card).toHaveTextContent(/1 app is in use/i);
-    expect(card).toHaveTextContent("chrome.exe");
+    const closeBtn = await screen.findByTestId("close-and-clean-chrome-cache");
+    expect(screen.getByText(/In Use · chrome\.exe/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("close-and-clean-chrome-cache"));
+    fireEvent.click(closeBtn);
     await waitFor(() => {
       expect(closeAndCleanSpy).toHaveBeenCalledWith("chrome-cache");
     });
@@ -420,9 +419,9 @@ describe("CleanerView", () => {
       expect(adminScanSpy).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByTestId("admin-scan-callout")).toHaveTextContent(
-      /Windows System Temp/i,
+      /1 protected · Scan as Admin/i,
     );
-    expect(screen.getByText("Protected folder")).toBeInTheDocument();
+    expect(screen.getByText("Admin required")).toBeInTheDocument();
 
     // Clicking Rescan retries Admin Scan and unlocks Admin Verified measurements.
     fireEvent.click(screen.getByTestId("deep-clean-rescan-btn"));
@@ -431,6 +430,42 @@ describe("CleanerView", () => {
     });
     expect(
       await screen.findByTestId("deep-clean-admin-verified-badge"),
+    ).toHaveTextContent("Admin Verified");
+    expect(screen.queryByTestId("admin-scan-callout")).not.toBeInTheDocument();
+
+    // Cleaning afterward must preserve Admin Verified instead of regressing to admin-scan-callout.
+    vi.spyOn(tauriBridge, "executeDeepCleanup").mockResolvedValue({
+      freedBytes: 220_000_000,
+      deletedFiles: 84,
+      skippedFiles: 0,
+      clearedTargets: ["win-temp"],
+      failedTargets: [],
+    });
+    vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue({
+      ...SAMPLE_SCAN,
+      elevatedScan: false,
+      targets: [
+        ...SAMPLE_SCAN.targets,
+        {
+          id: "win-temp",
+          category: "windowsSystem",
+          title: "Windows System Temp",
+          description: "System-wide temp files older than 15 minutes.",
+          path: "C:\\Windows\\Temp",
+          sizeBytes: 0,
+          fileCount: 0,
+          requiresElevation: true,
+          recommendedChecked: false,
+          accessDenied: true,
+        },
+      ],
+    });
+    fireEvent.click(screen.getByTestId("deep-clean-execute-btn"));
+    expect(await screen.findByTestId("deep-clean-report")).toHaveTextContent(
+      /84 files deleted/i,
+    );
+    expect(
+      screen.getByTestId("deep-clean-admin-verified-badge"),
     ).toHaveTextContent("Admin Verified");
     expect(screen.queryByTestId("admin-scan-callout")).not.toBeInTheDocument();
   });

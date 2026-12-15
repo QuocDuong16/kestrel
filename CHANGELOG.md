@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - 2026-12-15
+
+### Fixed
+- **Prevented False Admin Scan Prompts on User Folders & Post-Clean Refreshes**:
+  - Restricted `access_denied` reporting (`src-tauri/src/cleaner/win.rs`) strictly to `requires_elevation` Windows System Junk targets so user-owned folders with protected system junctions (such as `INetCache`) never trigger a false Admin Scan prompt.
+  - Preserved `Admin Verified` elevated scan measurements across post-clean Zero-UAC refreshes (`mergePostCleanScan` in `src/components/CleanerView.tsx`) instead of regressing cleared/verified system targets back to `Retry as Admin (UAC)`.
+
+### Improved
+- **Distilled Deep Cleanup & PC Boost Layout (Anti-Clutter Pass)**:
+  - Removed the duplicate stacked **In-Use Apps** callout card above the list and moved 1-click **Close & Clean** inline directly onto each running app's row (`src/components/cleaner/DeepCleanupTab.tsx`).
+  - Removed the redundant UAC warning banner and collapsed the multi-line Admin Scan box into a single compact toolbar pill (`N protected · Scan as Admin`) shown only when UAC was genuinely declined.
+  - Made **Boost Now** and **Deep Cleanup** completion notices single-line dismissible banners (`×`) that automatically clear each other so two green banners never stack, bringing the cleanup targets list cleanly above the fold.
+
 ## [0.6.2] - 2026-12-15
 
 ### Fixed

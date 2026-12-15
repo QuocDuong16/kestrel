@@ -1227,7 +1227,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: spec.recommended_checked && size_bytes > 0,
             is_running,
             running_process_name: matched_proc,
-            access_denied,
+            access_denied: spec.requires_elevation && access_denied,
         });
     }
 
