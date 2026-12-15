@@ -4,6 +4,15 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-15
+
+### Fixed
+- **4-Layer Accuracy Upgrade for Unused Apps Detection (PC Health Check)**:
+  - **Active Processes & Startup Exclusion** (`src-tauri/src/health/win.rs`, `unused.rs`): enumerates all currently running processes (`CreateToolhelp32Snapshot`) and enabled Startup Apps with safe boundary-prefix matching (e.g. `tailscale` ↔ `tailscale-ipn` / `tailscaled`) so active tray, VPN, and background services are never flagged as unused.
+  - **Windows Kernel `BAM` / `DAM` Timestamps** (`src-tauri/src/cleaner/win.rs`): reads `HKLM\SYSTEM\CurrentControlSet\Services\{bam,dam}\State\UserSettings\<SID>` inside the existing Stage 3 `--elevated-cleaner-scan` worker (zero extra UAC prompts), surviving `Prefetch` cleanup and accurately capturing UAC-elevated apps like `Revo Uninstaller`.
+  - **`UserAssist` `.lnk` Shortcut Support** (`src-tauri/src/health/unused.rs`, `win.rs`): extracts normalized stems from Start Menu / Desktop `.lnk` entries under `{F4E57C4B-...}` (e.g. `Revo Uninstaller.lnk` → `revouninstaller`, `ONLYOFFICE Desktop Editors.lnk` → `onlyoffice`) alongside `.exe` entries.
+  - **Hardware Utility Filtering & MSI Directory Fallback** (`src-tauri/src/health/unused.rs`): excluded `Intel® Driver & Support Assistant` and added `DisplayIcon` parent-folder fallback when MSI apps omit `InstallLocation`.
+
 ## [0.6.1] - 2026-12-15
 
 ### Fixed

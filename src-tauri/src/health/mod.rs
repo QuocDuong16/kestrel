@@ -339,7 +339,7 @@ pub fn run_health_check_sync(
         94,
     );
     let security = check_security_status();
-    let unused_apps = detect_unused_apps(&space_cleanup.prefetch_mtimes);
+    let unused_apps = detect_unused_apps(&space_cleanup.prefetch_mtimes, &startup_apps);
     let usage_traces = scan_usage_traces();
     badges.insert(
         HealthStageId::Security,

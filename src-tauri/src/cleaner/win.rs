@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{info, warn};
 use uuid::Uuid;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
+    CloseHandle, ERROR_CANCELLED, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -15,6 +15,10 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::ProcessStatus::{
     K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_BINARY, REG_VALUE_TYPE,
+    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
@@ -1236,35 +1240,141 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
     })
 }
 
-/// Strictly reads executable last-modified timestamps from `C:\Windows\Prefetch\*.pf`
-/// (succeeds when elevated) for Unused Apps detection. Read-only.
+/// Reads Windows 10/11 kernel Background Activity Moderator (`BAM` / `DAM`) last-execution
+/// timestamps from `HKLM\SYSTEM\CurrentControlSet\Services\{bam,dam}\State\UserSettings\<SID>`.
+/// Strictly read-only — survives `Prefetch` cleanup and captures UAC-elevated & tray/service apps.
+fn merge_bam_execution_mtimes(map: &mut HashMap<String, u64>) {
+    const BAM_ROOTS: &[&str] = &[
+        r"SYSTEM\CurrentControlSet\Services\bam\State\UserSettings",
+        r"SYSTEM\CurrentControlSet\Services\dam\State\UserSettings",
+    ];
+    for root_subkey in BAM_ROOTS {
+        let wide_root = to_wide_null(root_subkey);
+        let mut root_handle = HKEY::default();
+        if unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(wide_root.as_ptr()),
+                Some(0),
+                KEY_ENUMERATE_SUB_KEYS,
+                &mut root_handle,
+            )
+        } != ERROR_SUCCESS
+        {
+            continue;
+        }
+
+        let mut sub_index: u32 = 0;
+        loop {
+            let mut sub_name = vec![0u16; 256];
+            let mut sub_len = sub_name.len() as u32;
+            let st = unsafe {
+                RegEnumKeyExW(
+                    root_handle,
+                    sub_index,
+                    Some(windows::core::PWSTR(sub_name.as_mut_ptr())),
+                    &mut sub_len,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
+            if st != ERROR_SUCCESS {
+                break;
+            }
+            sub_index = sub_index.saturating_add(1);
+
+            let sid = String::from_utf16_lossy(&sub_name[..sub_len as usize]);
+            let full_sub = format!(r"{root_subkey}\{sid}");
+            let wide_sid = to_wide_null(&full_sub);
+            let mut sid_handle = HKEY::default();
+            if unsafe {
+                RegOpenKeyExW(
+                    HKEY_LOCAL_MACHINE,
+                    PCWSTR(wide_sid.as_ptr()),
+                    Some(0),
+                    KEY_QUERY_VALUE,
+                    &mut sid_handle,
+                )
+            } != ERROR_SUCCESS
+            {
+                continue;
+            }
+
+            let mut val_index: u32 = 0;
+            loop {
+                let mut val_name = vec![0u16; 1024];
+                let mut val_len = val_name.len() as u32;
+                let mut reg_type: u32 = 0;
+                let mut data = vec![0u8; 64];
+                let mut data_len = data.len() as u32;
+                let vst = unsafe {
+                    RegEnumValueW(
+                        sid_handle,
+                        val_index,
+                        Some(windows::core::PWSTR(val_name.as_mut_ptr())),
+                        &mut val_len,
+                        None,
+                        Some(&mut reg_type),
+                        Some(data.as_mut_ptr()),
+                        Some(&mut data_len),
+                    )
+                };
+                if vst != ERROR_SUCCESS {
+                    break;
+                }
+                val_index = val_index.saturating_add(1);
+
+                if REG_VALUE_TYPE(reg_type) == REG_BINARY && data_len >= 8 {
+                    let nt_path = String::from_utf16_lossy(&val_name[..val_len as usize]);
+                    if let Some(stem) = crate::health::unused::extract_exe_stem(&nt_path)
+                        && let Some(ts) = crate::health::unused::parse_bam_last_run_secs(
+                            &data[..data_len as usize],
+                        )
+                    {
+                        map.entry(stem)
+                            .and_modify(|prev| *prev = (*prev).max(ts))
+                            .or_insert(ts);
+                    }
+                }
+            }
+            let _ = unsafe { RegCloseKey(sid_handle) };
+        }
+        let _ = unsafe { RegCloseKey(root_handle) };
+    }
+}
+
+/// Strictly reads executable last-execution timestamps from `C:\Windows\Prefetch\*.pf` AND
+/// Windows kernel `BAM`/`DAM` Registry entries (succeeds when elevated) for Unused Apps detection.
+/// Read-only.
 pub fn collect_elevated_prefetch_mtimes() -> HashMap<String, u64> {
     let mut map = HashMap::new();
     let system_root = env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let Ok(entries) = fs::read_dir(system_root.join("Prefetch")) else {
-        return map;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if !name.ends_with(".pf") {
-            continue;
-        }
-        let Some((prefix, _)) = name.rsplit_once('-') else {
-            continue;
-        };
-        let stem = prefix.trim_end_matches(".exe");
-        if stem.len() >= 3
-            && let Ok(meta) = entry.metadata()
-            && let Ok(modified) = meta.modified()
-            && let Ok(secs) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs())
-        {
-            map.entry(stem.to_string())
-                .and_modify(|prev: &mut u64| *prev = (*prev).max(secs))
-                .or_insert(secs);
+    if let Ok(entries) = fs::read_dir(system_root.join("Prefetch")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !name.ends_with(".pf") {
+                continue;
+            }
+            let Some((prefix, _)) = name.rsplit_once('-') else {
+                continue;
+            };
+            let stem = prefix.trim_end_matches(".exe");
+            if stem.len() >= 3
+                && let Ok(meta) = entry.metadata()
+                && let Ok(modified) = meta.modified()
+                && let Ok(secs) = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs())
+            {
+                map.entry(stem.to_string())
+                    .and_modify(|prev: &mut u64| *prev = (*prev).max(secs))
+                    .or_insert(secs);
+            }
         }
     }
+    merge_bam_execution_mtimes(&mut map);
     map
 }
 

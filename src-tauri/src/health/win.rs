@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
@@ -56,7 +56,8 @@ use super::types::{
     UnusedAppSuggestion, UsageTraceCategory, UsageTraceCleanReport, UsageTraceItem,
 };
 use super::unused::{
-    compute_unused_suggestions, decode_rot13, extract_exe_stem, parse_user_assist_last_run_secs,
+    compute_unused_suggestions, decode_rot13, extract_exe_stem, extract_user_assist_stems,
+    normalize_compact_name, parse_user_assist_last_run_secs,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1148,13 +1149,12 @@ fn read_user_assist_map() -> HashMap<String, u64> {
             if REG_VALUE_TYPE(reg_type) == REG_BINARY && data_len >= 68 {
                 let encoded = String::from_utf16_lossy(&name_buf[..name_len as usize]);
                 let decoded = decode_rot13(&encoded);
-                if let Some(stem) = extract_exe_stem(&decoded)
-                    && let Some(ts) =
-                        parse_user_assist_last_run_secs(&data_buf[..data_len as usize])
-                {
-                    map.entry(stem)
-                        .and_modify(|prev: &mut u64| *prev = (*prev).max(ts))
-                        .or_insert(ts);
+                if let Some(ts) = parse_user_assist_last_run_secs(&data_buf[..data_len as usize]) {
+                    for stem in extract_user_assist_stems(&decoded) {
+                        map.entry(stem)
+                            .and_modify(|prev: &mut u64| *prev = (*prev).max(ts))
+                            .or_insert(ts);
+                    }
                 }
             }
             index = index.saturating_add(1);
@@ -1194,7 +1194,62 @@ fn read_prefetch_mtime_map() -> HashMap<String, u64> {
     map
 }
 
-pub fn detect_unused_apps(elevated_prefetch: &HashMap<String, u64>) -> Vec<UnusedAppSuggestion> {
+/// Collects normalized stems of ALL currently running processes plus enabled Startup Apps so
+/// actively running background/tray/VPN apps (e.g. Tailscale) are never flagged as unused.
+fn collect_active_app_stems(startup_apps: &[StartupAppItem]) -> HashSet<String> {
+    let mut active = HashSet::new();
+
+    if let Ok(snap) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+        let mut entry = PROCESSENTRY32W {
+            dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+            ..Default::default()
+        };
+        if unsafe { Process32FirstW(snap, &mut entry).is_ok() } {
+            loop {
+                let end = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                if let Some(stem) = extract_exe_stem(&exe) {
+                    active.insert(stem);
+                }
+                if unsafe { Process32NextW(snap, &mut entry).is_err() } {
+                    break;
+                }
+            }
+        }
+        let _ = unsafe { CloseHandle(snap) };
+    }
+
+    for app in startup_apps {
+        if !app.enabled {
+            continue;
+        }
+        let compact = normalize_compact_name(&app.name);
+        if compact.len() >= 4 {
+            active.insert(compact);
+        }
+        let cmd_exe = app
+            .command
+            .trim()
+            .strip_prefix('"')
+            .and_then(|rest| rest.split('"').next())
+            .or_else(|| app.command.split_whitespace().next())
+            .unwrap_or("");
+        if let Some(stem) = extract_exe_stem(cmd_exe) {
+            active.insert(stem);
+        }
+    }
+
+    active
+}
+
+pub fn detect_unused_apps(
+    elevated_prefetch: &HashMap<String, u64>,
+    startup_apps: &[StartupAppItem],
+) -> Vec<UnusedAppSuggestion> {
     let apps = uninstaller::list_installed_apps().unwrap_or_default();
     let ua = read_user_assist_map();
     let mut pf = read_prefetch_mtime_map();
@@ -1203,11 +1258,12 @@ pub fn detect_unused_apps(elevated_prefetch: &HashMap<String, u64>) -> Vec<Unuse
             .and_modify(|prev| *prev = (*prev).max(ts))
             .or_insert(ts);
     }
+    let active_stems = collect_active_app_stems(startup_apps);
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    compute_unused_suggestions(&apps, &ua, &pf, now_secs)
+    compute_unused_suggestions(&apps, &ua, &pf, &active_stems, now_secs)
 }
 
 fn is_any_exe_running(targets: &[&str]) -> bool {

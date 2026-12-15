@@ -181,7 +181,10 @@ pub fn open_windows_security() -> Result<(), String> {
     Ok(())
 }
 
-pub fn detect_unused_apps(_elevated_prefetch: &HashMap<String, u64>) -> Vec<UnusedAppSuggestion> {
+pub fn detect_unused_apps(
+    _elevated_prefetch: &HashMap<String, u64>,
+    _startup_apps: &[StartupAppItem],
+) -> Vec<UnusedAppSuggestion> {
     vec![
         UnusedAppSuggestion {
             app_id: r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Discord".to_string(),
