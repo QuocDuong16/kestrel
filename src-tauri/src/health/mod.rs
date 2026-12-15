@@ -572,11 +572,10 @@ pub fn run_elevated_startup_job(req_path: &Path, out_path: &Path) -> i32 {
     if payload.error.is_none() { 0 } else { 1 }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "windows")))]
 mod tests {
     use super::{list_startup_apps, set_startup_app_enabled};
 
-    #[cfg(not(target_os = "windows"))]
     #[test]
     fn mock_startup_toggle_is_reversible_and_protects_system_entries() {
         let items = list_startup_apps();

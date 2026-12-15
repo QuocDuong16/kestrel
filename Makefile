@@ -89,11 +89,11 @@ clippy: sidecars-stub ## Run strict Clippy across the Rust workspace
 
 windows-check: sidecars-stub ## Cross-check the Windows platform module (x86_64-pc-windows-msvc)
 	$(RUSTUP) target add $(WINDOWS_TARGET)
-	$(MISE) exec -- $(CARGO) check --workspace --target $(WINDOWS_TARGET)
+	$(MISE) exec -- $(CARGO) check --workspace --all-targets --target $(WINDOWS_TARGET)
 
 windows-clippy: sidecars-stub ## Cross-lint the Windows platform module with warnings denied
 	$(RUSTUP) target add $(WINDOWS_TARGET)
-	$(MISE) exec -- $(CARGO) clippy --workspace --target $(WINDOWS_TARGET) -- -D warnings
+	$(MISE) exec -- $(CARGO) clippy --workspace --all-targets --target $(WINDOWS_TARGET) -- -D warnings
 
 rust-test: sidecars-stub ## Run Rust workspace unit tests
 	$(MISE) exec -- $(CARGO) test --workspace

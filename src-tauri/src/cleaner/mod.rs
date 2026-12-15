@@ -21,8 +21,6 @@ pub use mock::{
     scan_deep_cleanup_elevated, scan_elevated_system_targets_direct,
 };
 #[cfg(target_os = "windows")]
-pub(crate) use win::{is_process_elevated, terminate_processes_by_exe};
-#[cfg(target_os = "windows")]
 pub use win::{
     close_and_clean_target, collect_elevated_prefetch_mtimes, execute_deep_cleanup_direct,
     execute_deep_cleanup_with_progress, get_system_drive_info, run_pc_boost, scan_deep_cleanup,
