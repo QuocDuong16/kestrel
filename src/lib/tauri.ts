@@ -1882,12 +1882,14 @@ export interface CleanupTargetEntry {
   recommendedChecked: boolean;
   isRunning?: boolean;
   runningProcessName?: string | null;
+  accessDenied?: boolean;
 }
 
 export interface DeepCleanScanResult {
   targets: CleanupTargetEntry[];
   totalReclaimableBytes: number;
   driveInfo: DriveSpaceInfo | null;
+  elevatedScan?: boolean;
 }
 
 export interface CleanupTargetFailure {
@@ -1979,9 +1981,22 @@ export async function scanDeepCleanup(): Promise<DeepCleanScanResult> {
       targets: [],
       totalReclaimableBytes: 0,
       driveInfo: null,
+      elevatedScan: false,
     };
   }
   return invoke<DeepCleanScanResult>("scan_deep_cleanup");
+}
+
+export async function scanDeepCleanupElevated(): Promise<DeepCleanScanResult> {
+  if (!isTauriRuntime()) {
+    return {
+      targets: [],
+      totalReclaimableBytes: 0,
+      driveInfo: null,
+      elevatedScan: true,
+    };
+  }
+  return invoke<DeepCleanScanResult>("scan_deep_cleanup_elevated");
 }
 
 export async function executeDeepCleanup(
@@ -2316,11 +2331,20 @@ export async function getLastHealthReport(): Promise<HealthCheckReport | null> {
   return invoke<HealthCheckReport | null>("get_last_health_report");
 }
 
-export async function runHealthCheck(): Promise<HealthCheckReport> {
+export async function runHealthCheck(
+  allowElevated = true,
+): Promise<HealthCheckReport> {
   if (!isTauriRuntime()) {
-    return { ...PREVIEW_HEALTH_REPORT, checkedAtMs: Date.now() };
+    return {
+      ...PREVIEW_HEALTH_REPORT,
+      spaceCleanup: {
+        ...PREVIEW_HEALTH_REPORT.spaceCleanup,
+        elevatedScan: allowElevated,
+      },
+      checkedAtMs: Date.now(),
+    };
   }
-  return invoke<HealthCheckReport>("run_health_check");
+  return invoke<HealthCheckReport>("run_health_check", { allowElevated });
 }
 
 export async function cancelHealthCheck(): Promise<void> {

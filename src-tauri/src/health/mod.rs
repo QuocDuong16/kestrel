@@ -131,14 +131,18 @@ fn empty_space_cleanup(drive: DriveSpaceInfo) -> DeepCleanScanResult {
         targets: Vec::new(),
         total_reclaimable_bytes: 0,
         drive_info: Some(drive),
+        elevated_scan: false,
     }
 }
 
 /// Runs the guided 6-stage PC Health Check sequentially, emitting live stage events and
-/// honoring mid-scan cancellation cleanly.
+/// honoring mid-scan cancellation cleanly. When `allow_elevated` is true, Stage 3 invokes the
+/// read-only elevated UAC scan helper so protected Windows System Junk folders are measured
+/// accurately (falling back silently to standard Zero-UAC scan if UAC is declined).
 pub fn run_health_check_sync(
     app: &AppHandle,
     cancel: &AtomicBool,
+    allow_elevated: bool,
 ) -> Result<HealthCheckReport, String> {
     let mut completed: Vec<HealthStageId> = Vec::with_capacity(6);
     let mut badges: HashMap<HealthStageId, String> = HashMap::new();
@@ -205,12 +209,21 @@ pub fn run_health_check_sync(
         app,
         HealthStageId::SpaceCleanup,
         "Space Cleanup",
-        "Scanning temporary files, browser & app caches...",
+        if allow_elevated {
+            "Scanning system junk (Admin UAC), temporary files & app caches..."
+        } else {
+            "Scanning temporary files, browser & app caches..."
+        },
         &completed,
         &badges,
         45,
     );
-    let space_cleanup = cleaner::scan_deep_cleanup().unwrap_or_else(|_| {
+    let space_cleanup_res = if allow_elevated {
+        cleaner::scan_deep_cleanup_elevated().or_else(|_| cleaner::scan_deep_cleanup())
+    } else {
+        cleaner::scan_deep_cleanup()
+    };
+    let space_cleanup = space_cleanup_res.unwrap_or_else(|_| {
         empty_space_cleanup(DriveSpaceInfo {
             drive_label: pc.drive_letter.clone(),
             total_bytes: pc.drive_total_bytes,

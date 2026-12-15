@@ -461,7 +461,20 @@ export function HealthCheckTab({
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold text-ink">{tone.headline}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-ink">
+                {tone.headline}
+              </h3>
+              {report.spaceCleanup.elevatedScan && (
+                <span
+                  data-testid="health-admin-verified-badge"
+                  className="inline-flex items-center gap-1 rounded-md bg-status-ready-soft px-2 py-0.5 text-[11px] font-medium text-status-ready"
+                >
+                  <ShieldCheck className="h-3 w-3" weight="fill" />
+                  <span>Admin Verified</span>
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
               {report.pc.osName} · Uptime {formatUptime(report.pc.uptimeSeconds)}{" "}
               ·{" "}

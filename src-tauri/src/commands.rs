@@ -838,6 +838,13 @@ pub async fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
 }
 
 #[tauri::command]
+pub async fn scan_deep_cleanup_elevated() -> Result<DeepCleanScanResult, String> {
+    tokio::task::spawn_blocking(cleaner::scan_deep_cleanup_elevated)
+        .await
+        .map_err(|err| format!("Elevated deep cleanup scan task failed: {err}"))?
+}
+
+#[tauri::command]
 pub async fn execute_deep_cleanup(
     app: AppHandle,
     target_ids: Vec<String>,
@@ -966,11 +973,13 @@ pub fn get_last_health_report(
 pub async fn run_health_check(
     app: AppHandle,
     health_state: State<'_, HealthCheckState>,
+    allow_elevated: Option<bool>,
 ) -> Result<HealthCheckReport, String> {
     let cancel_flag = health_state.reset_cancel();
     let app_clone = app.clone();
+    let elevated = allow_elevated.unwrap_or(true);
     let report = tokio::task::spawn_blocking(move || {
-        health::run_health_check_sync(&app_clone, &cancel_flag)
+        health::run_health_check_sync(&app_clone, &cancel_flag, elevated)
     })
     .await
     .map_err(|err| format!("health check worker failed: {err}"))??;

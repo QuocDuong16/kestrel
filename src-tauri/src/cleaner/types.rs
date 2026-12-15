@@ -49,6 +49,8 @@ pub struct CleanupTargetEntry {
     pub is_running: bool,
     #[serde(default)]
     pub running_process_name: Option<String>,
+    #[serde(default)]
+    pub access_denied: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +59,8 @@ pub struct DeepCleanScanResult {
     pub targets: Vec<CleanupTargetEntry>,
     pub total_reclaimable_bytes: u64,
     pub drive_info: Option<DriveSpaceInfo>,
+    #[serde(default)]
+    pub elevated_scan: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,6 +97,22 @@ pub struct DeepCleanProgressEvent {
 #[serde(rename_all = "camelCase")]
 pub struct ElevatedCleanerOutput {
     pub report: Option<DeepCleanReport>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedScanMeasurement {
+    pub target_id: String,
+    pub size_bytes: u64,
+    pub file_count: usize,
+    pub access_denied: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedCleanerScanOutput {
+    pub measurements: Option<Vec<ElevatedScanMeasurement>>,
     pub error: Option<String>,
 }
 

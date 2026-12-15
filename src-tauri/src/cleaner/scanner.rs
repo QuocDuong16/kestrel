@@ -29,17 +29,55 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
         .and_then(|d| u64::try_from(d.as_millis()).ok())
 }
 
-/// Measures total bytes and file count inside `root` (bounded so huge directories never stall UI).
+/// Measures total bytes and file count inside `root` (bounded so huge directories never stall UI),
+/// and reports `access_denied = true` when the root folder exists but cannot be enumerated without
+/// Administrator privileges (e.g. `C:\Windows\Temp`, `C:\Windows\Prefetch`).
 /// When `respect_min_age` is true, counts only files older than `MIN_TEMP_FILE_AGE_SECS`.
-pub fn measure_directory(root: &Path, respect_min_age: bool) -> (u64, usize) {
+pub fn measure_directory_checked(root: &Path, respect_min_age: bool) -> (u64, usize, bool) {
     if !root.exists() {
-        return (0, 0);
+        return (0, 0, false);
     }
+    let root_entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(err) => {
+            return (0, 0, err.kind() == std::io::ErrorKind::PermissionDenied);
+        }
+    };
     let now = now_secs();
     let mut total_bytes = 0u64;
     let mut file_count = 0usize;
     let mut visited = 0usize;
-    let mut stack = vec![root.to_path_buf()];
+    let mut stack: Vec<PathBuf> = Vec::new();
+
+    for entry in root_entries.flatten() {
+        visited += 1;
+        if visited > MAX_DIR_MEASURE_ENTRIES {
+            return (total_bytes, file_count, false);
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            stack.push(entry.path());
+        } else {
+            if respect_min_age {
+                let age = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| now.saturating_sub(d.as_secs()))
+                    .unwrap_or(0);
+                if !is_temp_file_old_enough(age) {
+                    continue;
+                }
+            }
+            total_bytes = total_bytes.saturating_add(meta.len());
+            file_count += 1;
+        }
+    }
 
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -48,7 +86,7 @@ pub fn measure_directory(root: &Path, respect_min_age: bool) -> (u64, usize) {
         for entry in entries.flatten() {
             visited += 1;
             if visited > MAX_DIR_MEASURE_ENTRIES {
-                return (total_bytes, file_count);
+                return (total_bytes, file_count, false);
             }
             let Ok(meta) = entry.metadata() else {
                 continue;
@@ -76,7 +114,14 @@ pub fn measure_directory(root: &Path, respect_min_age: bool) -> (u64, usize) {
         }
     }
 
-    (total_bytes, file_count)
+    (total_bytes, file_count, false)
+}
+
+/// Measures total bytes and file count inside `root` (bounded so huge directories never stall UI).
+/// When `respect_min_age` is true, counts only files older than `MIN_TEMP_FILE_AGE_SECS`.
+pub fn measure_directory(root: &Path, respect_min_age: bool) -> (u64, usize) {
+    let (bytes, count, _) = measure_directory_checked(root, respect_min_age);
+    (bytes, count)
 }
 
 /// Permanently deletes files (and resulting empty subdirectories) inside `root` WITHOUT deleting

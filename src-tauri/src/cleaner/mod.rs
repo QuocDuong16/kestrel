@@ -10,19 +10,21 @@ mod win;
 use std::fs;
 use std::path::Path;
 
-use types::ElevatedCleanerOutput;
+use types::{ElevatedCleanerOutput, ElevatedCleanerScanOutput};
 
 pub const CLEANER_PROGRESS_EVENT: &str = "cleaner:progress";
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
     close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
-    get_system_drive_info, run_pc_boost, scan_deep_cleanup,
+    get_system_drive_info, run_pc_boost, scan_deep_cleanup, scan_deep_cleanup_elevated,
+    scan_elevated_system_targets_direct,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
     close_and_clean_target, execute_deep_cleanup_direct, execute_deep_cleanup_with_progress,
-    get_system_drive_info, run_pc_boost, scan_deep_cleanup,
+    get_system_drive_info, run_pc_boost, scan_deep_cleanup, scan_deep_cleanup_elevated,
+    scan_elevated_system_targets_direct,
 };
 
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
@@ -60,6 +62,27 @@ pub fn run_elevated_cleaner_job(req_path: &Path, out_path: &Path) -> i32 {
     if payload.report.is_some() { 0 } else { 1 }
 }
 
+/// Short-lived read-only CLI entry point invoked by `--elevated-cleaner-scan <output.json>`.
+/// Strictly measures ONLY static allowlisted Windows System Junk folders and deletes nothing.
+pub fn run_elevated_cleaner_scan_job(out_path: &Path) -> i32 {
+    let payload = match scan_elevated_system_targets_direct() {
+        Ok(measurements) => ElevatedCleanerScanOutput {
+            measurements: Some(measurements),
+            error: None,
+        },
+        Err(err) => ElevatedCleanerScanOutput {
+            measurements: None,
+            error: Some(err),
+        },
+    };
+
+    if let Ok(json) = serde_json::to_string_pretty(&payload) {
+        let _ = fs::write(out_path, json);
+    }
+
+    if payload.measurements.is_some() { 0 } else { 1 }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
@@ -67,8 +90,8 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{get_system_drive_info, run_elevated_cleaner_job};
-    use crate::cleaner::types::ElevatedCleanerOutput;
+    use super::{get_system_drive_info, run_elevated_cleaner_job, run_elevated_cleaner_scan_job};
+    use crate::cleaner::types::{ElevatedCleanerOutput, ElevatedCleanerScanOutput};
 
     #[test]
     fn get_system_drive_info_returns_valid_capacity() {
@@ -128,6 +151,16 @@ mod tests {
         #[cfg(target_os = "windows")]
         assert!(report.cleared_targets.is_empty());
         assert_eq!(report.failed_targets.len(), 2);
+
+        // Read-only elevated scan worker writes measurements for allowlisted system targets.
+        let scan_out = dir.join("scan-out.json");
+        let scan_code = run_elevated_cleaner_scan_job(&scan_out);
+        assert_eq!(scan_code, 0);
+        let scan_raw = fs::read_to_string(&scan_out).expect("read scan out");
+        let scan_parsed: ElevatedCleanerScanOutput =
+            serde_json::from_str(&scan_raw).expect("parse scan out");
+        let measurements = scan_parsed.measurements.expect("measurements");
+        assert!(!measurements.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }

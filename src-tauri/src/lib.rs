@@ -57,6 +57,9 @@ pub fn try_run_cli_worker() -> Option<i32> {
     if let Some((req_path, out_path)) = cleaner::rules::parse_elevated_cleaner_args(&args) {
         return Some(cleaner::run_elevated_cleaner_job(&req_path, &out_path));
     }
+    if let Some(out_path) = cleaner::rules::parse_elevated_cleaner_scan_args(&args) {
+        return Some(cleaner::run_elevated_cleaner_scan_job(&out_path));
+    }
     None
 }
 
@@ -209,6 +212,7 @@ pub fn run() {
             commands::run_pc_boost,
             commands::get_system_drive_info,
             commands::scan_deep_cleanup,
+            commands::scan_deep_cleanup_elevated,
             commands::execute_deep_cleanup,
             commands::close_and_clean_target,
             commands::scan_dev_projects,

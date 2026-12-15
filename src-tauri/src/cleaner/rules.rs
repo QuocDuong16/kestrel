@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 /// Only static allowlisted target IDs are accepted — never arbitrary filesystem paths.
 pub const ELEVATED_CLEANER_FLAG: &str = "--elevated-cleaner";
 
+/// Internal CLI flag used by Kestrel's one-shot elevated UAC read-only scanner helper.
+/// Strictly measures ONLY static allowlisted Windows System Junk folders and deletes nothing.
+pub const ELEVATED_CLEANER_SCAN_FLAG: &str = "--elevated-cleaner-scan";
+
 /// Never delete temp files created or modified within the last 15 minutes (protects active installers).
 pub const MIN_TEMP_FILE_AGE_SECS: u64 = 15 * 60;
 
@@ -18,6 +22,10 @@ pub const ALLOWED_WINDOWS_SYSTEM_TARGETS: &[&str] = &[
     "win-update-cache",
     "win-delivery-opt",
     "win-wer",
+    "win-prefetch",
+    "win-cbs-logs",
+    "win-minidump",
+    "win-defender-history",
     "recycle-bin",
 ];
 
@@ -65,6 +73,22 @@ where
         return None;
     }
     Some((PathBuf::from(req), PathBuf::from(out)))
+}
+
+pub fn parse_elevated_cleaner_scan_args<I, S>(args: I) -> Option<PathBuf>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let collected: Vec<String> = args.into_iter().map(Into::into).collect();
+    let idx = collected
+        .iter()
+        .position(|arg| arg == ELEVATED_CLEANER_SCAN_FLAG)?;
+    let out = collected.get(idx + 1)?.trim();
+    if out.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(out))
 }
 
 pub fn is_allowed_elevated_target(target_id: &str) -> bool {
@@ -117,6 +141,90 @@ pub fn is_safe_thumbnail_cache_file(filename: &str) -> bool {
     lower.ends_with(".db") && (lower.starts_with("thumbcache_") || lower.starts_with("iconcache_"))
 }
 
+/// Returns `true` if a filename inside `C:\Windows\Prefetch` is a safe `.pf` prefetch file.
+/// Never touches `Layout.ini` or subfolders.
+#[cfg(any(target_os = "windows", test))]
+pub fn is_safe_prefetch_file(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.ends_with(".pf") && lower.len() > 3
+}
+
+/// Returns `true` if a filename inside `C:\Windows\Logs\CBS` is a safe diagnostic log/cab archive.
+#[cfg(any(target_os = "windows", test))]
+pub fn is_safe_cbs_log_file(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    (lower.ends_with(".log") || lower.ends_with(".cab")) && lower.len() > 4
+}
+
+/// Returns `true` if a filename inside `C:\Windows\Minidump` is a crash dump (`.dmp`).
+#[cfg(any(target_os = "windows", test))]
+pub fn is_safe_minidump_file(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.ends_with(".dmp") && lower.len() > 4
+}
+
+/// Discovers safe cache folders for both classic Win32 Spotify (`%LocalAppData%\Spotify`)
+/// and Microsoft Store (MSIX) Spotify (`%LocalAppData%\Packages\SpotifyAB.SpotifyMusic_*`).
+#[cfg(any(target_os = "windows", test))]
+pub fn collect_spotify_cache_dirs(local_app_data: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let classic = local_app_data.join("Spotify");
+    for sub in ["Data", "Storage"] {
+        let p = classic.join(sub);
+        if p.is_dir() {
+            out.push(p);
+        }
+    }
+
+    let packages = local_app_data.join("Packages");
+    if let Ok(entries) = std::fs::read_dir(packages) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name
+                .to_ascii_lowercase()
+                .starts_with("spotifyab.spotifymusic_")
+            {
+                continue;
+            }
+            let base = entry.path().join("LocalCache").join("Spotify");
+            for sub in ["Data", "Storage"] {
+                let p = base.join(sub);
+                if p.is_dir() {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Discovers strictly safe temporary cache subdirectories (`TempState`, `AC\INetCache`)
+/// across installed Microsoft Store (MSIX/UWP) apps under `%LocalAppData%\Packages`.
+/// Never touches `LocalState`, `RoamingState`, or `Settings`.
+#[cfg(any(target_os = "windows", test))]
+pub fn collect_msix_package_temp_dirs(local_app_data: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let packages = local_app_data.join("Packages");
+    let Ok(entries) = std::fs::read_dir(packages) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let pkg = entry.path();
+        if !pkg.is_dir() {
+            continue;
+        }
+        let temp_state = pkg.join("TempState");
+        if temp_state.is_dir() {
+            out.push(temp_state);
+        }
+        let inet_cache = pkg.join("AC").join("INetCache");
+        if inet_cache.is_dir() {
+            out.push(inet_cache);
+        }
+    }
+    out
+}
+
 /// Discovers strictly safe cache subdirectories across ALL Chromium profiles (`Default`,
 /// `Profile *`, `Guest Profile`, `System Profile`) and top-level GPU shader caches inside
 /// `user_data_dir`. NEVER touches Cookies, Login Data, History, Bookmarks, or Extensions.
@@ -127,11 +235,12 @@ pub fn collect_chromium_profile_cache_dirs(user_data_dir: &Path) -> Vec<PathBuf>
     }
     let mut dirs_out = Vec::new();
 
-    // Top-level GPU shader & crash report caches shared across profiles
+    // Top-level GPU shader, telemetry metrics & crash report caches shared across profiles
     for top in [
         "GrShaderCache",
         "ShaderCache",
         "GraphiteDawnCache",
+        "BrowserMetrics",
         r"Crashpad\reports",
     ] {
         let p = user_data_dir.join(top.replace('\\', std::path::MAIN_SEPARATOR_STR));
@@ -153,6 +262,7 @@ pub fn collect_chromium_profile_cache_dirs(user_data_dir: &Path) -> Vec<PathBuf>
         "DawnGraphiteCache",
         "DawnWebGPUCache",
         "GrShaderCache",
+        "Media Cache",
         r"Service Worker\CacheStorage",
     ];
 
@@ -202,10 +312,12 @@ mod tests {
     use std::fs;
 
     use super::{
-        ELEVATED_CLEANER_FLAG, MIN_TEMP_FILE_AGE_SECS, MIN_TRIM_WORKING_SET_BYTES,
-        classify_dev_artifact_dir, collect_chromium_profile_cache_dirs, is_allowed_elevated_target,
+        ELEVATED_CLEANER_FLAG, ELEVATED_CLEANER_SCAN_FLAG, MIN_TEMP_FILE_AGE_SECS,
+        MIN_TRIM_WORKING_SET_BYTES, classify_dev_artifact_dir, collect_chromium_profile_cache_dirs,
+        collect_msix_package_temp_dirs, collect_spotify_cache_dirs, is_allowed_elevated_target,
+        is_safe_cbs_log_file, is_safe_minidump_file, is_safe_prefetch_file,
         is_safe_thumbnail_cache_file, is_temp_file_old_enough, parse_elevated_cleaner_args,
-        should_trim_process,
+        parse_elevated_cleaner_scan_args, should_trim_process,
     };
 
     #[test]
@@ -272,6 +384,10 @@ mod tests {
     fn enforces_static_elevated_allowlist_and_temp_age_guard() {
         assert!(is_allowed_elevated_target("win-temp"));
         assert!(is_allowed_elevated_target("win-update-cache"));
+        assert!(is_allowed_elevated_target("win-prefetch"));
+        assert!(is_allowed_elevated_target("win-cbs-logs"));
+        assert!(is_allowed_elevated_target("win-minidump"));
+        assert!(is_allowed_elevated_target("win-defender-history"));
         assert!(is_allowed_elevated_target("recycle-bin"));
         assert!(!is_allowed_elevated_target("C:\\Windows\\System32"));
         assert!(!is_allowed_elevated_target("arbitrary-target"));
@@ -281,6 +397,20 @@ mod tests {
 
         let args = vec!["kestrel.exe", ELEVATED_CLEANER_FLAG, "req.json", "out.json"];
         assert!(parse_elevated_cleaner_args(args).is_some());
+
+        let scan_args = vec!["kestrel.exe", ELEVATED_CLEANER_SCAN_FLAG, "scan-out.json"];
+        assert_eq!(
+            parse_elevated_cleaner_scan_args(scan_args),
+            Some(std::path::PathBuf::from("scan-out.json"))
+        );
+
+        assert!(is_safe_prefetch_file("CHROME.EXE-1234ABCD.pf"));
+        assert!(!is_safe_prefetch_file("Layout.ini"));
+        assert!(is_safe_cbs_log_file("CbsPersist_20261214.cab"));
+        assert!(is_safe_cbs_log_file("CBS.log"));
+        assert!(!is_safe_cbs_log_file("important.dll"));
+        assert!(is_safe_minidump_file("121426-12345-01.dmp"));
+        assert!(!is_safe_minidump_file("readme.txt"));
     }
 
     #[test]
@@ -364,6 +494,25 @@ mod tests {
         assert!(!is_safe_thumbnail_cache_file("desktop.ini"));
         assert!(!is_safe_thumbnail_cache_file("important.db"));
 
+        // Spotify MSIX + Store app TempState discovery
+        let local = std::env::temp_dir().join(format!("kestrel-msix-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(
+            local.join("Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Data"),
+        )
+        .expect("spotify msix");
+        fs::create_dir_all(local.join("Packages/Contoso.App_123/TempState")).expect("tempstate");
+        fs::create_dir_all(local.join("Packages/Contoso.App_123/LocalState")).expect("localstate");
+        fs::create_dir_all(local.join("Packages/Contoso.App_123/AC/INetCache")).expect("inet");
+
+        let spotify_dirs = collect_spotify_cache_dirs(&local);
+        assert_eq!(spotify_dirs.len(), 1);
+        assert!(spotify_dirs[0].ends_with("Data"));
+
+        let msix_temps = collect_msix_package_temp_dirs(&local);
+        assert_eq!(msix_temps.len(), 2);
+        assert!(msix_temps.iter().all(|p| !p.ends_with("LocalState")));
+
+        let _ = fs::remove_dir_all(&local);
         let _ = fs::remove_dir_all(&root);
     }
 }

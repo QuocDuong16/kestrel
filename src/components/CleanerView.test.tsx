@@ -69,6 +69,10 @@ describe("CleanerView", () => {
       SAMPLE_SCAN.driveInfo,
     );
     vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue(SAMPLE_SCAN);
+    vi.spyOn(tauriBridge, "scanDeepCleanupElevated").mockResolvedValue({
+      ...SAMPLE_SCAN,
+      elevatedScan: true,
+    });
     const boostSpy = vi.spyOn(tauriBridge, "runPcBoost").mockResolvedValue({
       ramBeforeBytes: 14_000_000_000,
       ramAfterBytes: 12_500_000_000,
@@ -128,6 +132,10 @@ describe("CleanerView", () => {
       SAMPLE_SCAN.driveInfo,
     );
     vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue(SAMPLE_SCAN);
+    vi.spyOn(tauriBridge, "scanDeepCleanupElevated").mockResolvedValue({
+      ...SAMPLE_SCAN,
+      elevatedScan: true,
+    });
     vi.spyOn(tauriBridge, "pickWorkspaceFolder").mockResolvedValue(
       "C:\\Workspace",
     );
@@ -210,13 +218,14 @@ describe("CleanerView", () => {
     vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
       SAMPLE_SCAN.driveInfo,
     );
-    vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue({
+    const elevatedPayload = {
       ...SAMPLE_SCAN,
+      elevatedScan: true,
       targets: [
         ...SAMPLE_SCAN.targets,
         {
           id: "chrome-cache",
-          category: "appCache",
+          category: "appCache" as const,
           title: "Google Chrome Cache (All Profiles)",
           description: "Web, Service Worker & GPU caches across all profiles.",
           path: "C:\\Users\\dev\\AppData\\Local\\Google\\Chrome\\User Data",
@@ -228,7 +237,11 @@ describe("CleanerView", () => {
           runningProcessName: "chrome.exe",
         },
       ],
-    });
+    };
+    vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue(elevatedPayload);
+    vi.spyOn(tauriBridge, "scanDeepCleanupElevated").mockResolvedValue(
+      elevatedPayload,
+    );
     const closeAndCleanSpy = vi
       .spyOn(tauriBridge, "closeAndCleanTarget")
       .mockResolvedValue({
@@ -268,6 +281,10 @@ describe("CleanerView", () => {
       SAMPLE_SCAN.driveInfo,
     );
     vi.spyOn(tauriBridge, "scanDeepCleanup").mockResolvedValue(SAMPLE_SCAN);
+    vi.spyOn(tauriBridge, "scanDeepCleanupElevated").mockResolvedValue({
+      ...SAMPLE_SCAN,
+      elevatedScan: true,
+    });
 
     const toggleSpy = vi
       .spyOn(tauriBridge, "toggleStartupApp")
@@ -302,9 +319,12 @@ describe("CleanerView", () => {
     expect(screen.getByTestId("health-idle-view")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("health-start-btn"));
 
-    // Renders report view with Health Score and Startup Apps (unchecked by default)
+    // Renders report view with Health Score, Admin Verified badge, and Startup Apps (unchecked by default)
     expect(await screen.findByTestId("health-report-view")).toBeInTheDocument();
     expect(screen.getByTestId("health-score-value")).toHaveTextContent("79");
+    expect(screen.getByTestId("health-admin-verified-badge")).toHaveTextContent(
+      "Admin Verified",
+    );
     expect(
       screen.getByRole("checkbox", { name: "Disable Discord on optimize" }),
     ).not.toBeChecked();
@@ -332,5 +352,86 @@ describe("CleanerView", () => {
     expect(
       await screen.findByTestId("health-optimize-banner"),
     ).toHaveTextContent(/Optimization complete/i);
+  });
+
+  it("auto-triggers Admin Scan when opening Deep Cleanup, gracefully handles UAC cancel, and retries on Rescan", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 14,
+      memoryPercent: 60,
+      memoryUsedBytes: 9_000_000_000,
+      memoryTotalBytes: 16_000_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+    const adminScanSpy = vi
+      .spyOn(tauriBridge, "scanDeepCleanupElevated")
+      // 1st call (tab open): simulate user declining UAC -> returns Zero-UAC fallback cleanly
+      .mockResolvedValueOnce({
+        ...SAMPLE_SCAN,
+        elevatedScan: false,
+        targets: [
+          ...SAMPLE_SCAN.targets,
+          {
+            id: "win-temp",
+            category: "windowsSystem",
+            title: "Windows System Temp",
+            description: "System-wide temp files older than 15 minutes.",
+            path: "C:\\Windows\\Temp",
+            sizeBytes: 0,
+            fileCount: 0,
+            requiresElevation: true,
+            recommendedChecked: false,
+            accessDenied: true,
+          },
+        ],
+      })
+      // 2nd call (Rescan): user approves UAC -> exact Admin sizes unlocked
+      .mockResolvedValueOnce({
+        ...SAMPLE_SCAN,
+        totalReclaimableBytes: 4_340_000_000,
+        elevatedScan: true,
+        targets: [
+          ...SAMPLE_SCAN.targets,
+          {
+            id: "win-temp",
+            category: "windowsSystem",
+            title: "Windows System Temp",
+            description: "System-wide temp files older than 15 minutes.",
+            path: "C:\\Windows\\Temp",
+            sizeBytes: 220_000_000,
+            fileCount: 84,
+            requiresElevation: true,
+            recommendedChecked: true,
+            accessDenied: false,
+          },
+        ],
+      });
+
+    render(<CleanerView />);
+    // Must NOT prompt UAC while sitting on Health Check tab.
+    expect(adminScanSpy).not.toHaveBeenCalled();
+
+    // Switching to Deep Cleanup automatically runs elevated Admin Scan.
+    fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
+    await waitFor(() => {
+      expect(adminScanSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByTestId("admin-scan-callout")).toHaveTextContent(
+      /Windows System Temp/i,
+    );
+    expect(screen.getByText("Protected folder")).toBeInTheDocument();
+
+    // Clicking Rescan retries Admin Scan and unlocks Admin Verified measurements.
+    fireEvent.click(screen.getByTestId("deep-clean-rescan-btn"));
+    await waitFor(() => {
+      expect(adminScanSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByTestId("deep-clean-admin-verified-badge"),
+    ).toHaveTextContent("Admin Verified");
+    expect(screen.queryByTestId("admin-scan-callout")).not.toBeInTheDocument();
   });
 });

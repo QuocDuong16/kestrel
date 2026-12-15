@@ -1,7 +1,7 @@
 use super::rules::is_allowed_elevated_target;
 use super::types::{
     BoostResult, CleanupCategory, CleanupTargetEntry, CleanupTargetFailure, DeepCleanProgressEvent,
-    DeepCleanReport, DeepCleanScanResult, DriveSpaceInfo,
+    DeepCleanReport, DeepCleanScanResult, DriveSpaceInfo, ElevatedScanMeasurement,
 };
 
 pub fn get_system_drive_info() -> Option<DriveSpaceInfo> {
@@ -47,6 +47,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "crash-dumps".to_string(),
@@ -60,6 +61,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "gpu-shader-cache".to_string(),
@@ -74,6 +76,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "win-thumb-cache".to_string(),
@@ -87,12 +90,27 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
+        },
+        CleanupTargetEntry {
+            id: "win-inet-cache".to_string(),
+            category: CleanupCategory::SafeTemp,
+            title: "Windows Temporary Internet Cache".to_string(),
+            description: "Cached WinINet / WebView system web assets (INetCache).".to_string(),
+            path: r"C:\Users\dev\AppData\Local\Microsoft\Windows\INetCache".to_string(),
+            size_bytes: 48_200_000,
+            file_count: 230,
+            requires_elevation: false,
+            recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "chrome-cache".to_string(),
             category: CleanupCategory::AppCache,
             title: "Google Chrome Cache (All Profiles)".to_string(),
-            description: "Web, Service Worker & GPU shader caches across all Chrome profiles — never touches Cookies, logins, or history."
+            description: "Web, Service Worker, GPU shaders, metrics & crash caches — never touches Cookies, logins, or history."
                 .to_string(),
             path: r"C:\Users\dev\AppData\Local\Google\Chrome\User Data".to_string(),
             size_bytes: 1_240_000_000,
@@ -101,12 +119,27 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: true,
             running_process_name: Some("chrome.exe".to_string()),
+            access_denied: false,
+        },
+        CleanupTargetEntry {
+            id: "spotify-cache".to_string(),
+            category: CleanupCategory::AppCache,
+            title: "Spotify Media Cache (Desktop & Store)".to_string(),
+            description: "Cached streaming audio chunks across Win32 & Microsoft Store Spotify (does not log you out).".to_string(),
+            path: r"C:\Users\dev\AppData\Local\Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data".to_string(),
+            size_bytes: 14_800_000,
+            file_count: 42,
+            requires_elevation: false,
+            recommended_checked: true,
+            is_running: false,
+            running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "discord-cache".to_string(),
             category: CleanupCategory::AppCache,
             title: "Discord Cache".to_string(),
-            description: "Cached images, avatars, Dawn/GPU shaders, and crash dumps (keeps your session).".to_string(),
+            description: "Cached images, avatars, Dawn/GPU shaders, logs, and crash dumps (keeps your session).".to_string(),
             path: r"C:\Users\dev\AppData\Roaming\discord\Cache".to_string(),
             size_bytes: 512_800_000,
             file_count: 1180,
@@ -114,6 +147,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "vscode-cache".to_string(),
@@ -128,6 +162,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "win-update-cache".to_string(),
@@ -142,6 +177,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "win-temp".to_string(),
@@ -155,6 +191,37 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
+        },
+        CleanupTargetEntry {
+            id: "win-prefetch".to_string(),
+            category: CleanupCategory::WindowsSystem,
+            title: "Windows Prefetch Cache".to_string(),
+            description: "Stale `.pf` app launch prefetch traces (safely rebuilt by Windows, Admin)."
+                .to_string(),
+            path: r"C:\Windows\Prefetch".to_string(),
+            size_bytes: 0,
+            file_count: 0,
+            requires_elevation: true,
+            recommended_checked: false,
+            is_running: false,
+            running_process_name: None,
+            access_denied: true,
+        },
+        CleanupTargetEntry {
+            id: "win-cbs-logs".to_string(),
+            category: CleanupCategory::WindowsSystem,
+            title: "Windows Servicing Logs (CBS)".to_string(),
+            description: "Rotated `.log` & `.cab` servicing archives older than 15 minutes (Admin)."
+                .to_string(),
+            path: r"C:\Windows\Logs\CBS".to_string(),
+            size_bytes: 0,
+            file_count: 0,
+            requires_elevation: true,
+            recommended_checked: false,
+            is_running: false,
+            running_process_name: None,
+            access_denied: true,
         },
         CleanupTargetEntry {
             id: "dev-pnpm".to_string(),
@@ -168,6 +235,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: false,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "dev-cargo".to_string(),
@@ -181,6 +249,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: false,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
         CleanupTargetEntry {
             id: "recycle-bin".to_string(),
@@ -195,6 +264,7 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
             recommended_checked: true,
             is_running: false,
             running_process_name: None,
+            access_denied: false,
         },
     ];
 
@@ -206,7 +276,57 @@ pub fn scan_deep_cleanup() -> Result<DeepCleanScanResult, String> {
         targets,
         total_reclaimable_bytes,
         drive_info: get_system_drive_info(),
+        elevated_scan: false,
     })
+}
+
+pub fn scan_elevated_system_targets_direct() -> Result<Vec<ElevatedScanMeasurement>, String> {
+    Ok(vec![
+        ElevatedScanMeasurement {
+            target_id: "win-temp".to_string(),
+            size_bytes: 312_000_000,
+            file_count: 148,
+            access_denied: false,
+        },
+        ElevatedScanMeasurement {
+            target_id: "win-update-cache".to_string(),
+            size_bytes: 3_120_000_000,
+            file_count: 580,
+            access_denied: false,
+        },
+        ElevatedScanMeasurement {
+            target_id: "win-prefetch".to_string(),
+            size_bytes: 14_600_000,
+            file_count: 218,
+            access_denied: false,
+        },
+        ElevatedScanMeasurement {
+            target_id: "win-cbs-logs".to_string(),
+            size_bytes: 186_400_000,
+            file_count: 16,
+            access_denied: false,
+        },
+    ])
+}
+
+pub fn scan_deep_cleanup_elevated() -> Result<DeepCleanScanResult, String> {
+    let mut base = scan_deep_cleanup()?;
+    let measurements = scan_elevated_system_targets_direct()?;
+    let mut total = 0u64;
+    for target in &mut base.targets {
+        if let Some(m) = measurements.iter().find(|m| m.target_id == target.id) {
+            target.size_bytes = m.size_bytes;
+            target.file_count = m.file_count;
+            target.access_denied = m.access_denied;
+            if target.category == CleanupCategory::WindowsSystem {
+                target.recommended_checked = m.size_bytes > 0;
+            }
+        }
+        total = total.saturating_add(target.size_bytes);
+    }
+    base.total_reclaimable_bytes = total;
+    base.elevated_scan = true;
+    Ok(base)
 }
 
 pub fn execute_deep_cleanup_direct(

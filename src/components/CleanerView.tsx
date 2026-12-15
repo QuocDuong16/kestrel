@@ -9,7 +9,7 @@ import {
   Sparkle,
   Lightning,
 } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatBytes } from "../lib/format";
 import {
@@ -28,6 +28,7 @@ import {
   runHealthCheck,
   runPcBoost,
   scanDeepCleanup,
+  scanDeepCleanupElevated,
   scanDevProjects,
   scanLargeFiles,
   toggleStartupApp,
@@ -100,8 +101,9 @@ export function CleanerView() {
 
   // Deep Cleanup state
   const [deepScan, setDeepScan] = useState<DeepCleanScanResult | null>(null);
-  const [deepScanning, setDeepScanning] = useState(true);
+  const [deepScanning, setDeepScanning] = useState(false);
   const [deepCleaning, setDeepCleaning] = useState(false);
+  const deepAdminAttemptedRef = useRef(false);
   const [closingTargetId, setClosingTargetId] = useState<string | null>(null);
   const [deepProgress, setDeepProgress] =
     useState<DeepCleanProgressEvent | null>(null);
@@ -141,11 +143,13 @@ export function CleanerView() {
     if (nextDrive) setDriveInfo(nextDrive);
   }, []);
 
-  const runDeepScan = useCallback(async () => {
+  const runDeepScan = useCallback(async (withAdmin: boolean) => {
     setDeepScanning(true);
     setErrorMsg(null);
     try {
-      const result = await scanDeepCleanup();
+      const result = withAdmin
+        ? await scanDeepCleanupElevated().catch(() => scanDeepCleanup())
+        : await scanDeepCleanup();
       setDeepScan(result);
       if (result.driveInfo) {
         setDriveInfo(result.driveInfo);
@@ -164,7 +168,7 @@ export function CleanerView() {
     }
   }, []);
 
-  // Initial load: health bars + dry-run deep cleanup scan.
+  // Initial load: health bars + cached Health Check report (no surprise UAC until user opens Deep Cleanup).
   useEffect(() => {
     let active = true;
     void Promise.all([
@@ -179,30 +183,6 @@ export function CleanerView() {
         setHealthReport(lastHealth);
       }
     });
-
-    void scanDeepCleanup()
-      .then((result) => {
-        if (!active) return;
-        setDeepScan(result);
-        if (result.driveInfo) {
-          setDriveInfo(result.driveInfo);
-        }
-        setDeepSelectedIds(
-          new Set(
-            result.targets
-              .filter((t) => t.recommendedChecked)
-              .map((t) => t.id),
-          ),
-        );
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setErrorMsg(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
-        if (active) setDeepScanning(false);
-      });
 
     let unlistenProgress: (() => void) | null = null;
     void onDeepCleanProgress((evt) => {
@@ -235,10 +215,20 @@ export function CleanerView() {
     setHealthOptimizeReport(null);
     setErrorMsg(null);
     try {
-      const next = await runHealthCheck();
+      const next = await runHealthCheck(true);
       if (!next.cancelled) {
         setHealthReport(next);
         setDeepScan(next.spaceCleanup);
+        setDeepSelectedIds(
+          new Set(
+            next.spaceCleanup.targets
+              .filter((t) => t.recommendedChecked)
+              .map((t) => t.id),
+          ),
+        );
+        if (next.spaceCleanup.elevatedScan) {
+          deepAdminAttemptedRef.current = true;
+        }
         if (next.spaceCleanup.driveInfo) {
           setDriveInfo(next.spaceCleanup.driveInfo);
         }
@@ -266,10 +256,17 @@ export function CleanerView() {
       try {
         const result = await executeHealthOptimize(request);
         setHealthOptimizeReport(result);
-        const refreshed = await runHealthCheck();
+        const refreshed = await runHealthCheck(false);
         if (!refreshed.cancelled) {
           setHealthReport(refreshed);
           setDeepScan(refreshed.spaceCleanup);
+          setDeepSelectedIds(
+            new Set(
+              refreshed.spaceCleanup.targets
+                .filter((t) => t.recommendedChecked)
+                .map((t) => t.id),
+            ),
+          );
         }
         await refreshHealth();
       } catch (err) {
@@ -338,7 +335,7 @@ export function CleanerView() {
     try {
       const report = await executeDeepCleanup(ids);
       setDeepReport(report);
-      await runDeepScan();
+      await runDeepScan(false);
       await refreshHealth();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -355,7 +352,7 @@ export function CleanerView() {
       try {
         const report = await closeAndCleanTarget(targetId);
         setDeepReport(report);
-        await runDeepScan();
+        await runDeepScan(false);
         await refreshHealth();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -479,11 +476,14 @@ export function CleanerView() {
   const handleSelectSubTab = useCallback(
     (next: CleanerSubTab) => {
       setSubTab(next);
-      if (next === "large" && !largeScannedOnce && !largeScanning) {
+      if (next === "deep" && !deepAdminAttemptedRef.current && !deepScanning) {
+        deepAdminAttemptedRef.current = true;
+        void runDeepScan(true);
+      } else if (next === "large" && !largeScannedOnce && !largeScanning) {
         void runLargeScan();
       }
     },
-    [largeScannedOnce, largeScanning, runLargeScan],
+    [deepScanning, largeScannedOnce, largeScanning, runDeepScan, runLargeScan],
   );
 
   const ramPercent = glance ? Math.round(glance.memoryPercent) : 0;
@@ -719,7 +719,7 @@ export function CleanerView() {
           progress={deepProgress}
           selectedIds={deepSelectedIds}
           report={deepReport}
-          onRescan={() => void runDeepScan()}
+          onRescan={() => void runDeepScan(true)}
           onToggleId={(id) => {
             setDeepSelectedIds((prev) => {
               const next = new Set(prev);

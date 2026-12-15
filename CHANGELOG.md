@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.6] - 2026-12-15
+
+### Added
+- **Automatic Admin Scan (UAC) for Deep Cleanup & PC Health Check**:
+  - Added a one-shot, read-only elevated scan CLI worker (`--elevated-cleaner-scan`, `src-tauri/src/cleaner/mod.rs`, `win.rs`) strictly constrained to the static `ALLOWED_WINDOWS_SYSTEM_TARGETS` allowlist so Kestrel accurately measures protected Windows folders (`C:\Windows\Temp`, `C:\Windows\Prefetch`, `C:\Windows\Logs\CBS`, `C:\Windows\Minidump`, `Windows Defender Scan Logs`) without running any permanent background `SYSTEM` service or breaking Explorer drag-and-drop (UIPI).
+  - Automatically triggers Admin Scan when starting **PC Health Check** (Stage 3: Space Cleanup) or entering the **Deep Cleanup** tab / clicking **Rescan**, reusing `Admin Verified` results across both tabs without prompting UAC twice, falling back silently to Zero-UAC scan if UAC is cancelled, and skipping UAC on post-clean/post-optimize refreshes.
+  - Added clear `Admin Verified` badges in both **Health Check** and **Deep Cleanup**, plus `Protected folder` indicators when elevated read permission was declined.
+- **Expanded Safe Cache & System Junk Coverage**:
+  - Added **Spotify Microsoft Store (MSIX)** cache discovery (`Packages\SpotifyAB.SpotifyMusic_*\LocalCache\Spotify\Data|Storage`), **Windows Temporary Internet Cache (`INetCache`)**, **Microsoft Store Apps Temporary Cache** (`TempState` & `AC\INetCache`), **Google Drive Logs & Crash Cache**, and expanded Chromium (`BrowserMetrics`, `Media Cache`), Discord (`DawnGraphiteCache`, `Service Worker\CacheStorage`, `logs`), VS Code (`Dawn*`, `CachedProfilesData`), and Windows Error Reporting (`ReportQueue`) coverage.
+  - Added allowlisted Windows System Junk targets: **Windows Prefetch (`*.pf` only)**, **Windows Servicing Logs (`CBS` `*.log`/`*.cab` > 15 min)**, **Windows Kernel Crash Minidumps (`*.dmp`)**, and **Windows Defender Scan Logs** (history logs only — never Quarantine or definitions).
+
+### Improved
+- **More Thorough Startup & Firewall Diagnostics in Health Check**:
+  - Extended `list_startup_apps` (`src-tauri/src/health/win.rs`) to also inspect 32-bit machine startup entries (`HKLM\SOFTWARE\WOW6432Node\...\Run` & `StartupApproved\Run32`), and extended Windows Firewall status checks to cover `DomainProfile` alongside `StandardProfile` and `PublicProfile`.
+
 ## [0.5.5] - 2026-12-15
 
 ### Added

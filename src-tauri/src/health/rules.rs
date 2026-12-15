@@ -283,6 +283,7 @@ mod tests {
                 used_bytes: 180 * 1024 * 1024 * 1024,
                 used_percent: 60.0,
             }),
+            elevated_scan: false,
         };
         let startups = vec![StartupAppItem {
             id: "hkcu:Discord".to_string(),

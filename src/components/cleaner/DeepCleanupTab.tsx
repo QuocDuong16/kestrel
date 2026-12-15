@@ -5,6 +5,7 @@ import {
   CircleNotch,
   Power,
   ArrowsClockwise,
+  ShieldCheck,
   ShieldWarning,
   Sparkle,
   Trash,
@@ -120,6 +121,11 @@ export function DeepCleanupTab({
     [runningAppsWithCache],
   );
 
+  const accessDeniedTargets = useMemo(
+    () => (scanResult?.targets ?? []).filter((t) => t.accessDenied),
+    [scanResult],
+  );
+
   const busy = cleaning || closingTargetId !== null;
 
   return (
@@ -127,11 +133,20 @@ export function DeepCleanupTab({
       {/* Action toolbar — flat strip without redundant outer card */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
             <span>Cleanup Preview</span>
             {scanResult && (
               <span className="rounded-md bg-panel px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
                 {formatBytes(scanResult.totalReclaimableBytes)} found
+              </span>
+            )}
+            {scanResult?.elevatedScan && (
+              <span
+                data-testid="deep-clean-admin-verified-badge"
+                className="inline-flex items-center gap-1 rounded-md bg-status-ready-soft px-2 py-0.5 text-[11px] font-medium text-status-ready"
+              >
+                <ShieldCheck className="h-3 w-3" weight="fill" />
+                <span>Admin Verified</span>
               </span>
             )}
           </div>
@@ -160,8 +175,10 @@ export function DeepCleanupTab({
           </button>
           <button
             type="button"
+            data-testid="deep-clean-rescan-btn"
             onClick={onRescan}
             disabled={scanning || cleaning}
+            title="Rescan safe caches & Windows System Junk (Admin)"
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             <ArrowsClockwise
@@ -340,6 +357,38 @@ export function DeepCleanupTab({
         </div>
       )}
 
+      {/* Protected folders callout — explains why C:\Windows\Temp / Prefetch need Admin Scan */}
+      {accessDeniedTargets.length > 0 && !scanResult?.elevatedScan && !cleaning && (
+        <div
+          data-testid="admin-scan-callout"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-accent/45 bg-sky-soft px-4 py-2.5 text-xs text-ink"
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-sky-text" weight="duotone" />
+            <span>
+              <strong>{accessDeniedTargets.length}</strong> protected Windows{" "}
+              {accessDeniedTargets.length === 1 ? "folder requires" : "folders require"}{" "}
+              Administrator permission to measure exact size (e.g.{" "}
+              <span className="font-mono text-[11px]">{accessDeniedTargets[0].title}</span>).
+            </span>
+          </span>
+          <button
+            type="button"
+            data-testid="admin-scan-retry-btn"
+            onClick={onRescan}
+            disabled={scanning || cleaning}
+            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-accent/60 bg-panel px-2.5 text-[11.5px] font-semibold text-sky-text transition-colors hover:bg-sky-accent/15 disabled:opacity-50"
+          >
+            {scanning ? (
+              <CircleNotch className="h-3 w-3 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-3 w-3" weight="duotone" />
+            )}
+            <span>{scanning ? "Scanning..." : "Retry as Admin (UAC)"}</span>
+          </button>
+        </div>
+      )}
+
       {/* UAC notice when Windows System Junk is selected */}
       {selectedRequiresUac && (
         <div className="flex items-center gap-2 rounded-lg border border-sunset-accent/50 bg-sunset-soft px-3.5 py-2 text-xs text-ink">
@@ -444,12 +493,25 @@ export function DeepCleanupTab({
                         </div>
 
                         <div className="shrink-0 text-right tabular-nums">
-                          <div className="text-xs font-semibold text-ink">
-                            {formatBytes(item.sizeBytes)}
-                          </div>
-                          <div className="text-[11px] text-ink-muted">
-                            {item.fileCount.toLocaleString()} items
-                          </div>
+                          {item.accessDenied && item.sizeBytes === 0 ? (
+                            <>
+                              <div className="text-xs font-semibold text-sunset-text">
+                                Admin scan
+                              </div>
+                              <div className="text-[11px] text-ink-muted">
+                                Protected folder
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-xs font-semibold text-ink">
+                                {formatBytes(item.sizeBytes)}
+                              </div>
+                              <div className="text-[11px] text-ink-muted">
+                                {item.fileCount.toLocaleString()} items
+                              </div>
+                            </>
+                          )}
                         </div>
                       </label>
                     </li>

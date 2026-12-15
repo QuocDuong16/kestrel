@@ -28,8 +28,11 @@ use super::types::{
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RUN_SUBKEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+const RUN_WOW64_SUBKEY: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
 const STARTUP_APPROVED_SUBKEY: &str =
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+const STARTUP_APPROVED_RUN32_SUBKEY: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32";
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -149,9 +152,9 @@ fn reg_read_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32> {
     }
 }
 
-fn read_startup_approved_map(root: HKEY) -> HashMap<String, bool> {
+fn read_startup_approved_map_at(root: HKEY, subkey: &str) -> HashMap<String, bool> {
     let mut map = HashMap::new();
-    let wide_sub = to_wide(STARTUP_APPROVED_SUBKEY);
+    let wide_sub = to_wide(subkey);
     let mut handle = HKEY::default();
     if unsafe {
         RegOpenKeyExW(
@@ -202,11 +205,12 @@ fn read_startup_approved_map(root: HKEY) -> HashMap<String, bool> {
 
 fn read_run_entries(
     root: HKEY,
+    run_subkey: &str,
     scope: &str,
     approved: &HashMap<String, bool>,
 ) -> Vec<StartupAppItem> {
     let mut items = Vec::new();
-    let wide_sub = to_wide(RUN_SUBKEY);
+    let wide_sub = to_wide(run_subkey);
     let mut handle = HKEY::default();
     if unsafe {
         RegOpenKeyExW(
@@ -469,10 +473,23 @@ pub fn flush_dns_cache() -> Result<(), String> {
 }
 
 pub fn list_startup_apps() -> Vec<StartupAppItem> {
-    let hkcu_approved = read_startup_approved_map(HKEY_CURRENT_USER);
-    let hklm_approved = read_startup_approved_map(HKEY_LOCAL_MACHINE);
-    let mut items = read_run_entries(HKEY_CURRENT_USER, "HKCU", &hkcu_approved);
-    items.extend(read_run_entries(HKEY_LOCAL_MACHINE, "HKLM", &hklm_approved));
+    let hkcu_approved = read_startup_approved_map_at(HKEY_CURRENT_USER, STARTUP_APPROVED_SUBKEY);
+    let hklm_approved = read_startup_approved_map_at(HKEY_LOCAL_MACHINE, STARTUP_APPROVED_SUBKEY);
+    let hklm32_approved =
+        read_startup_approved_map_at(HKEY_LOCAL_MACHINE, STARTUP_APPROVED_RUN32_SUBKEY);
+    let mut items = read_run_entries(HKEY_CURRENT_USER, RUN_SUBKEY, "HKCU", &hkcu_approved);
+    items.extend(read_run_entries(
+        HKEY_LOCAL_MACHINE,
+        RUN_SUBKEY,
+        "HKLM",
+        &hklm_approved,
+    ));
+    items.extend(read_run_entries(
+        HKEY_LOCAL_MACHINE,
+        RUN_WOW64_SUBKEY,
+        "HKLM32",
+        &hklm32_approved,
+    ));
     items.sort_by(|a, b| {
         b.enabled.cmp(&a.enabled).then_with(|| {
             a.name
@@ -492,12 +509,19 @@ pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem
         return Err("Protected system startup items cannot be modified.".to_string());
     }
 
-    let root = if existing.scope.eq_ignore_ascii_case("HKLM") {
+    let is_machine_scope = existing.scope.eq_ignore_ascii_case("HKLM")
+        || existing.scope.eq_ignore_ascii_case("HKLM32");
+    let root = if is_machine_scope {
         HKEY_LOCAL_MACHINE
     } else {
         HKEY_CURRENT_USER
     };
-    let wide_sub = to_wide(STARTUP_APPROVED_SUBKEY);
+    let approved_subkey = if existing.scope.eq_ignore_ascii_case("HKLM32") {
+        STARTUP_APPROVED_RUN32_SUBKEY
+    } else {
+        STARTUP_APPROVED_SUBKEY
+    };
+    let wide_sub = to_wide(approved_subkey);
     let wide_val = to_wide(&existing.registry_value_name);
     let mut handle = HKEY::default();
 
@@ -514,7 +538,7 @@ pub fn set_startup_app_enabled(id: &str, enabled: bool) -> Result<StartupAppItem
         open_status = unsafe { RegCreateKeyW(root, PCWSTR(wide_sub.as_ptr()), &mut handle) };
     }
     if open_status != ERROR_SUCCESS {
-        return Err(if existing.scope.eq_ignore_ascii_case("HKLM") {
+        return Err(if is_machine_scope {
             "Administrator permission is required to toggle machine-wide (HKLM) startup items. You can disable it in Windows Task Manager → Startup apps."
                 .to_string()
         } else {
@@ -574,11 +598,16 @@ pub fn check_security_status() -> SecurityHealthSummary {
         r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile",
         "EnableFirewall",
     );
-    let firewall_enabled = match (std_fw, pub_fw) {
-        (Some(a), Some(b)) => Some(a != 0 || b != 0),
-        (Some(a), None) => Some(a != 0),
-        (None, Some(b)) => Some(b != 0),
-        (None, None) => None,
+    let dom_fw = reg_read_dword(
+        HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\DomainProfile",
+        "EnableFirewall",
+    );
+    let fw_values: Vec<u32> = [std_fw, pub_fw, dom_fw].into_iter().flatten().collect();
+    let firewall_enabled = if fw_values.is_empty() {
+        None
+    } else {
+        Some(fw_values.iter().any(|&v| v != 0))
     };
 
     let (status, summary) = match (defender_realtime_enabled, firewall_enabled) {
