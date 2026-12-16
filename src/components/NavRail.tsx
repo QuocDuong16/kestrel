@@ -75,13 +75,13 @@ export function NavRail({
             </span>
           )}
         </span>
-        <span className="leading-none">{label}</span>
+        <span className="whitespace-nowrap leading-none">{label}</span>
       </button>
     );
   };
 
   return (
-    <aside className="flex w-[78px] shrink-0 select-none flex-col justify-between border-r border-border-subtle bg-chrome py-2 transition-colors">
+    <aside className="flex w-[88px] shrink-0 select-none flex-col justify-between border-r border-border-subtle bg-chrome py-2 transition-colors">
       <nav aria-label="Dashboard sections" className="flex flex-col">
         {topItems.map((item) =>
           renderTile(item.id, item.label, item.icon, item.badge),

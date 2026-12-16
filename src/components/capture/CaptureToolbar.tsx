@@ -288,7 +288,7 @@ export function CaptureToolbar({
         data-testid="capture-action-toolbar"
         onMouseDown={(e) => e.stopPropagation()}
         style={{ left: actionLeft, top: actionTop }}
-        className="fixed z-30 flex h-10.5 items-center gap-1.5 rounded-2xl border border-[#2E314A] bg-[#131422]/96 px-2 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+        className="fixed z-30 flex h-10.5 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#2E314A] bg-[#131422]/96 px-2 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
       >
         <button
           type="button"

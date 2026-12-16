@@ -38,12 +38,12 @@ pub const SIDE_COLLAPSED_WINDOW_HEIGHT: f64 = 150.0;
 pub const SIDE_ACTIVE_WINDOW_WIDTH: f64 = 68.0;
 pub const SIDE_ACTIVE_WINDOW_HEIGHT: f64 = 178.0;
 
-/// Expanded transparent window footprint giving the ~404x228px spring card room for overshoot + shadow.
-pub const EXPANDED_WINDOW_WIDTH: f64 = 440.0;
+/// Expanded transparent window footprint giving the ~428x228px spring card room for overshoot + shadow.
+pub const EXPANDED_WINDOW_WIDTH: f64 = 464.0;
 pub const EXPANDED_WINDOW_HEIGHT: f64 = 252.0;
 
 /// Taller expanded footprint for File Shelf or expanded cards with the activity tab switcher.
-pub const SHELF_WINDOW_WIDTH: f64 = 440.0;
+pub const SHELF_WINDOW_WIDTH: f64 = 464.0;
 pub const SHELF_WINDOW_HEIGHT: f64 = 300.0;
 
 /// Logical offset from monitor top / side edges.
@@ -92,8 +92,8 @@ pub const fn pill_hit_dimensions_for_mode_and_dock(
         (IslandMode::Active, IslandDock::Left | IslandDock::Right) => (58.0, 168.0),
         (IslandMode::Idle, _) => (176.0, 48.0),
         (IslandMode::Active, _) => (276.0, 52.0),
-        (IslandMode::Expanded, _) => (420.0, 238.0),
-        (IslandMode::Shelf, _) => (420.0, 284.0),
+        (IslandMode::Expanded, _) => (444.0, 238.0),
+        (IslandMode::Shelf, _) => (444.0, 284.0),
     }
 }
 

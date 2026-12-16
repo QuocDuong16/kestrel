@@ -208,7 +208,7 @@ export function IslandIdleCard({
           }}
           aria-label="Capture screenshot"
           title={tx("Capture Screenshot (Alt+S)", "Chụp & Quay màn hình (Alt+S)")}
-          className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
+          className="flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-island-chip-border bg-island-chip px-1.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Camera className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
           <span className="truncate">{t("island.capture")}</span>
@@ -222,12 +222,12 @@ export function IslandIdleCard({
           }}
           aria-label="Open File Shelf"
           title={tx("Open File Shelf & Quick Convert", "Mở Kệ file & Chuyển đổi nhanh")}
-          className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
+          className="flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-island-chip-border bg-island-chip px-1.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Paperclip className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
           <span className="truncate">{t("island.shelf")}</span>
           {shelfCount > 0 && (
-            <span className="rounded-full bg-island-sky-soft px-1 text-[11px] font-semibold tabular-nums text-island-sky">
+            <span className="rounded-full bg-island-sky-soft px-1 text-[10.5px] font-semibold tabular-nums text-island-sky">
               {shelfCount}
             </span>
           )}
@@ -241,7 +241,7 @@ export function IslandIdleCard({
           }}
           aria-label="Open Focus Timer"
           title={tx("Focus / Pomodoro Timer", "Hẹn giờ tập trung / Pomodoro")}
-          className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky ${
+          className={`flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky ${
             focusActiveLabel
               ? "border-island-sky/50 bg-island-sky-soft font-semibold tabular-nums text-island-sky"
               : "border-island-chip-border bg-island-chip text-island-ink-secondary hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink"
@@ -264,7 +264,7 @@ export function IslandIdleCard({
           }}
           aria-label="Open PC Cleaner & Health Check"
           title={tx("PC Health Check & Deep Cleaner", "Kiểm tra sức khỏe & Dọn dẹp PC")}
-          className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sunset/50 hover:bg-island-sunset-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sunset"
+          className="flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-island-chip-border bg-island-chip px-1.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sunset/50 hover:bg-island-sunset-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sunset"
         >
           <Sparkle
             className="h-3.5 w-3.5 shrink-0 text-island-sunset"

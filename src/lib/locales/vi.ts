@@ -70,7 +70,7 @@ export const vi: Record<TranslationKey, string> = {
   "settings.onboarding.replay": "Xem lại hướng dẫn",
 
   // Dynamic Island
-  "island.capture": "Chụp/Quay",
+  "island.capture": "Chụp ảnh",
   "island.shelf": "Kệ file",
   "island.focus": "Tập trung",
   "island.cleaner": "Dọn dẹp",

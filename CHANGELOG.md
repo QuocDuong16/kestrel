@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-16
+
+### Fixed
+- **Dynamic Island & Sidebar Vietnamese Layout Overflow (`Island.tsx`, `src-tauri/src/island.rs`, `SystemGlanceStrip.tsx`, `IslandIdleCard.tsx`, `IslandActivityTabs.tsx`, `NavRail.tsx`, `CaptureToolbar.tsx`)**:
+  - Locked `SystemGlanceStrip` metrics (`CPU`, `RAM`, Boost pill, `↓/↑` network throughput) to strict single-line `flex-nowrap whitespace-nowrap` and tightened the Vietnamese Boost pill label to **`Tối ưu`** so telemetry values never wrap onto two lines or break out of their pill border.
+  - Widened expanded Dynamic Island cards from `404px` to **`428px`** (host window `440px` → `464px`, synced hit-test dimensions) and tuned Quick Tools & Activity Tabs spacing + concise labels (`Chụp ảnh`, `Kệ file`, `Tập trung`, `Dọn dẹp`, `Đang phát`, `Công cụ`) so zero labels truncate with `...`.
+  - Widened `NavRail` (`78px` → `88px` + `whitespace-nowrap`) and hardened `CaptureToolbar` with `whitespace-nowrap` so Vietnamese navigation and capture action labels always sit cleanly on one line.
+
 ## [0.9.1] - 2026-12-16
 
 ### Improved

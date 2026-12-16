@@ -44,10 +44,10 @@ export function IslandActivityTabs({
         : tx("Download", "Đang tải")
       : mediaPlaying
         ? tx("Playing", "Đang phát")
-        : tx("Media", "Phương tiện");
+        : tx("Media", "Nhạc");
 
   const tabClass = (isActive: boolean) =>
-    `flex h-6 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-[9px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky ${
+    `flex h-6 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-[9px] px-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky ${
       isActive
         ? "bg-island-chip-hover text-island-ink shadow-xs"
         : "text-island-ink-muted hover:text-island-ink"

@@ -37,11 +37,11 @@ export function SystemGlanceStrip({
   return (
     <div
       data-testid="system-glance-strip"
-      className="flex items-center justify-between gap-2 border-t border-island-chip-border pt-1.5 text-[11px] font-medium tabular-nums text-island-ink-muted"
+      className="flex flex-nowrap items-center justify-between gap-2 whitespace-nowrap border-t border-island-chip-border pt-1.5 text-[11px] font-medium tabular-nums text-island-ink-muted"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 flex-nowrap items-center gap-2">
         <span
-          className={`inline-flex items-center gap-1 ${
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap ${
             cpuHigh ? "text-island-sunset" : "text-island-ink-secondary"
           }`}
           title={`CPU usage: ${glance.cpuPercent.toFixed(1)}%`}
@@ -50,7 +50,7 @@ export function SystemGlanceStrip({
           <span>CPU {cpu}%</span>
         </span>
         <span
-          className={`inline-flex items-center gap-1 ${
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap ${
             ramHigh ? "text-island-sunset" : "text-island-ink-secondary"
           }`}
           title={`Memory usage: ${glance.memoryPercent.toFixed(1)}%`}
@@ -72,41 +72,41 @@ export function SystemGlanceStrip({
               "PC Boost: trim background RAM & clean safe temp files",
               "Tăng tốc PC: giải phóng RAM nền & dọn tệp tạm an toàn",
             )}
-            className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+            className={`inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-semibold leading-none transition-colors disabled:opacity-60 ${
               ramHigh
                 ? "border-island-sunset/55 bg-island-sunset-soft text-island-sunset hover:border-island-sunset"
                 : "border-island-sky/35 bg-island-sky-soft text-island-sky hover:border-island-sky/65"
             }`}
           >
             {boosting ? (
-              <CircleNotch className="h-2.5 w-2.5 animate-spin" />
+              <CircleNotch className="h-2.5 w-2.5 shrink-0 animate-spin" />
             ) : (
-              <Lightning className="h-2.5 w-2.5" weight="fill" />
+              <Lightning className="h-2.5 w-2.5 shrink-0" weight="fill" />
             )}
             <span>
               {boosting
                 ? tx("Boosting", "Đang dọn")
-                : tx("Boost", "Tăng tốc")}
+                : tx("Boost", "Tối ưu")}
             </span>
           </button>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
         <span
-          className={`inline-flex items-center gap-0.5 ${
+          className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap ${
             downActive ? "text-island-sky" : "text-island-ink-faint"
           }`}
-          title="Network download throughput"
+          title={tx("Network download throughput", "Tốc độ tải xuống")}
         >
           <ArrowDown className="h-2.5 w-2.5 shrink-0" />
           <span>{formatSpeed(glance.netDownBytesPerSec)}</span>
         </span>
         <span
-          className={`inline-flex items-center gap-0.5 ${
+          className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap ${
             upActive ? "text-island-ink" : "text-island-ink-faint"
           }`}
-          title="Network upload throughput"
+          title={tx("Network upload throughput", "Tốc độ tải lên")}
         >
           <ArrowUp className="h-2.5 w-2.5 shrink-0" />
           <span>{formatSpeed(glance.netUpBytesPerSec)}</span>
