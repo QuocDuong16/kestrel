@@ -2,6 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, RwLock};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -27,6 +29,8 @@ const MIN_VALID_TRAINEDDATA_BYTES: u64 = 100_000;
 const OCR_BORDER_PADDING_PX: u32 = 16;
 
 static OCR_INSTALLING: AtomicBool = AtomicBool::new(false);
+static LIVE_OCR_STATUS: LazyLock<RwLock<Option<OcrPackStatus>>> =
+    LazyLock::new(|| RwLock::new(None));
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,12 +129,17 @@ pub fn is_vietnamese_pack_ready() -> bool {
 
 pub fn current_ocr_pack_status() -> OcrPackStatus {
     if OCR_INSTALLING.load(Ordering::Acquire) {
+        if let Ok(guard) = LIVE_OCR_STATUS.read()
+            && let Some(live) = guard.as_ref()
+        {
+            return live.clone();
+        }
         return OcrPackStatus {
             state: "installing".to_string(),
             vietnamese_ready: false,
             active_engine: "windows-ocr".to_string(),
-            progress: Some(15.0),
-            message: Some("Installing Vietnamese + English OCR pack...".to_string()),
+            progress: Some(5.0),
+            message: Some("Preparing Vietnamese + English OCR pack...".to_string()),
             tesseract_path: find_tesseract_binary().map(|p| p.display().to_string()),
         };
     }
@@ -344,6 +353,9 @@ pub fn run_tesseract_ocr(width: u32, height: u32, rgba: &[u8]) -> Result<String,
 }
 
 fn emit_ocr_status(app: &AppHandle, status: &OcrPackStatus) {
+    if let Ok(mut guard) = LIVE_OCR_STATUS.write() {
+        *guard = Some(status.clone());
+    }
     let _ = app.emit(OCR_STATUS_EVENT, status);
 }
 
@@ -419,21 +431,21 @@ async fn download_file_with_progress(
 }
 
 #[cfg(target_os = "windows")]
-fn run_elevated_tesseract_silent_setup(installer: &Path, target_dir: &Path) -> Result<(), String> {
+fn run_elevated_tesseract_silent_setup(installer: &Path) -> Result<(), String> {
     use std::mem::size_of;
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::System::Threading::{TerminateProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
-    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
 
-    let _ = fs::create_dir_all(target_dir);
+    const SETUP_TIMEOUT_MS: u32 = 120_000;
     let file_wide = HSTRING::from(installer.as_os_str());
-    // NSIS `/D=` MUST be the last parameter and MUST NOT be quoted even if path has spaces.
-    let params_str = format!("/S /D={}", target_dir.display());
-    let params_wide = HSTRING::from(params_str);
+    // Pass ONLY `/S` (standard NSIS silent install -> `C:\Program Files\Tesseract-OCR`).
+    // Combining `/D=` with UB-Mannheim's MULTIUSER NSIS installer is known to hang/abort silently.
+    let params_wide = HSTRING::from("/S");
 
-    // SAFETY: Standard Win32 ShellExecuteExW elevation + process wait; handle closed cleanly.
+    // SAFETY: Standard Win32 ShellExecuteExW elevation + bounded process wait; handle closed cleanly.
     unsafe {
         let mut sei = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -441,22 +453,32 @@ fn run_elevated_tesseract_silent_setup(installer: &Path, target_dir: &Path) -> R
             lpVerb: w!("runas"),
             lpFile: PCWSTR(file_wide.as_ptr()),
             lpParameters: PCWSTR(params_wide.as_ptr()),
-            nShow: SW_HIDE.0,
+            nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
         ShellExecuteExW(&mut sei).map_err(|err| {
             format!("Tesseract installer was cancelled or blocked by UAC ({err})")
         })?;
         if !sei.hProcess.is_invalid() {
-            let _ = WaitForSingleObject(sei.hProcess, INFINITE);
+            let wait_res = WaitForSingleObject(sei.hProcess, SETUP_TIMEOUT_MS);
+            if wait_res == WAIT_TIMEOUT {
+                let _ = TerminateProcess(sei.hProcess, 1);
+                let _ = CloseHandle(sei.hProcess);
+                return Err(
+                    "Tesseract installer timed out after 2 minutes. Please retry or install UB-Mannheim Tesseract manually."
+                        .to_string(),
+                );
+            }
             let _ = CloseHandle(sei.hProcess);
+            if wait_res != WAIT_OBJECT_0 {
+                return Err("Failed waiting for Tesseract installer to finish.".to_string());
+            }
         }
     }
 
     if find_tesseract_binary().is_none() {
         return Err(
-            "Tesseract installer finished, but tesseract.exe was not found in the target folder."
-                .to_string(),
+            "Tesseract installer finished, but tesseract.exe was not found on this PC.".to_string(),
         );
     }
     Ok(())
@@ -503,6 +525,8 @@ pub async fn install_vietnamese_ocr_pack(app: AppHandle) -> Result<OcrPackStatus
 async fn install_vietnamese_ocr_pack_inner(app: &AppHandle) -> Result<OcrPackStatus, String> {
     let client = reqwest::Client::builder()
         .user_agent("Kestrel-OCR-Installer/1.0")
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|err| format!("Failed initializing HTTP client: {err}"))?;
 
@@ -542,19 +566,17 @@ async fn install_vietnamese_ocr_pack_inner(app: &AppHandle) -> Result<OcrPackSta
                 active_engine: "windows-ocr".to_string(),
                 progress: Some(58.0),
                 message: Some(
-                    "Extracting Tesseract 5.5 (approve UAC prompt if shown)...".to_string(),
+                    "Installing Tesseract 5.5 (approve Windows UAC prompt)...".to_string(),
                 ),
                 tesseract_path: None,
             },
         );
 
-        let target_dir = managed_tesseract_dir();
         let setup_clone = tmp_setup.clone();
-        let install_res = tokio::task::spawn_blocking(move || {
-            run_elevated_tesseract_silent_setup(&setup_clone, &target_dir)
-        })
-        .await
-        .map_err(|err| format!("Tesseract setup thread panicked: {err}"))?;
+        let install_res =
+            tokio::task::spawn_blocking(move || run_elevated_tesseract_silent_setup(&setup_clone))
+                .await
+                .map_err(|err| format!("Tesseract setup thread panicked: {err}"))?;
         let _ = fs::remove_file(&tmp_setup);
         install_res?;
     }
@@ -606,7 +628,7 @@ async fn install_vietnamese_ocr_pack_inner(app: &AppHandle) -> Result<OcrPackSta
             tesseract_path: None,
         },
     );
-    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
     Ok(OcrPackStatus {
         state: "ready".to_string(),
         vietnamese_ready: true,

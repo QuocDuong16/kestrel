@@ -163,7 +163,16 @@ export function SettingsView({
       const next = await installVietnameseOcrPack();
       setOcrStatus(next);
     } catch (err) {
-      setOcrError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setOcrError(msg);
+      setOcrStatus((prev) => ({
+        state: "error",
+        vietnameseReady: false,
+        activeEngine: prev?.activeEngine ?? "windows-ocr",
+        progress: null,
+        message: msg,
+        tesseractPath: prev?.tesseractPath ?? null,
+      }));
     }
   };
   return (

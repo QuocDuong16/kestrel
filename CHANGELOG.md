@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.2] - 2026-12-16
+
+### Fixed
+- **Vietnamese OCR Pack Installer Hang at 15% (`src-tauri/src/capture/ocr.rs`, `SettingsView.tsx`)**:
+  - Removed the custom `/D=` switch when launching UB-Mannheim's NSIS Tesseract 5.5 installer (which triggered a known `MULTIUSER` NSIS silent-install hang) and switched to clean `/S` silent installation with `SW_SHOWNORMAL` and a hard 120-second process wait timeout plus `reqwest` `connect_timeout(20s)` / `read_timeout(30s)`.
+  - Cached the real live `OcrPackStatus` in `LIVE_OCR_STATUS` instead of returning a hardcoded `15%` placeholder whenever Settings re-queries install progress.
+  - Reset UI button state to `"error"` immediately if installation fails or UAC is cancelled so users can retry without getting stuck on a disabled button.
+
 ## [0.8.1] - 2026-12-16
 
 ### Added
