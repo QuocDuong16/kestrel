@@ -18,6 +18,7 @@ import {
   getWhatsNewNotice,
   installFfmpeg,
   installUpdate,
+  removeManagedFfmpeg,
   onDashboardNavigate,
   onDashboardPrefillDownload,
   onDownloadsProgress,
@@ -348,6 +349,16 @@ export function Dashboard({ initialTab }: DashboardProps) {
         progress: null,
         message: msg,
       });
+    }
+  }, []);
+
+  const handleRemoveFfmpeg = useCallback(async () => {
+    setActionError(null);
+    try {
+      const result = await removeManagedFfmpeg();
+      setFfmpeg(result);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -754,6 +765,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onToggleAutoCategorize={handleToggleAutoCategorize}
               onPickDownloadFolder={handlePickDownloadFolder}
               onInstallFfmpeg={handleInstallFfmpeg}
+              onRemoveFfmpeg={handleRemoveFfmpeg}
               onCheckForUpdates={handleCheckForUpdates}
             />
           )}

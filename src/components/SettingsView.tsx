@@ -8,6 +8,7 @@ import {
   Moon,
   Scan,
   Sun,
+  Trash,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
@@ -15,6 +16,7 @@ import {
   getOcrPackStatus,
   installVietnameseOcrPack,
   onOcrPackStatus,
+  removeVietnameseOcrPack,
   type AppSettings,
   type BridgeInfo,
   type FfmpegStatus,
@@ -52,6 +54,7 @@ interface SettingsViewProps {
   onToggleAutoCategorize: () => Promise<void>;
   onPickDownloadFolder: () => Promise<void>;
   onInstallFfmpeg: () => Promise<void>;
+  onRemoveFfmpeg: () => Promise<void>;
   onCheckForUpdates: () => Promise<void>;
 }
 
@@ -108,6 +111,7 @@ export function SettingsView({
   onToggleAutoCategorize,
   onPickDownloadFolder,
   onInstallFfmpeg,
+  onRemoveFfmpeg,
   onCheckForUpdates,
 }: SettingsViewProps) {
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
@@ -121,6 +125,8 @@ export function SettingsView({
     appSettings?.captureSaveDir ?? "Pictures/Kestrel Screenshots";
   const [ocrStatus, setOcrStatus] = useState<OcrPackStatus | null>(null);
   const [ocrError, setOcrError] = useState<string | null>(null);
+  const [removingOcr, setRemovingOcr] = useState(false);
+  const [removingFfmpeg, setRemovingFfmpeg] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -173,6 +179,29 @@ export function SettingsView({
         message: msg,
         tesseractPath: prev?.tesseractPath ?? null,
       }));
+    }
+  };
+
+  const handleRemoveOcrPack = async () => {
+    setOcrError(null);
+    setRemovingOcr(true);
+    try {
+      const next = await removeVietnameseOcrPack();
+      setOcrStatus(next);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setOcrError(msg);
+    } finally {
+      setRemovingOcr(false);
+    }
+  };
+
+  const handleRemoveFfmpeg = async () => {
+    setRemovingFfmpeg(true);
+    try {
+      await onRemoveFfmpeg();
+    } finally {
+      setRemovingFfmpeg(false);
     }
   };
   return (
@@ -444,21 +473,43 @@ export function SettingsView({
                   {ocrStatus.message ?? "Installing Vietnamese OCR pack..."}
                 </span>
               ) : ocrStatus?.vietnameseReady ? (
-                "Active for Capture OCR (O) — auto dark-mode inversion, 2× upscale & full Vietnamese diacritics."
+                "Active for Capture OCR (O) — RGB color-distance normalization, 3× upscale, unsharp diacritics & Tesseract 5 LSTM."
               ) : (
-                "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~36 MB) for accurate Tiếng Việt."
+                "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~32 MB) for accurate Tiếng Việt."
               )}
             </div>
           </div>
 
           {ocrStatus?.vietnameseReady ? (
-            <span
-              data-testid="settings-ocr-ready-badge"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
-            >
-              <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-              <span>VI + EN Ready</span>
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                data-testid="settings-ocr-ready-badge"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
+              >
+                <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+                <span>VI + EN Ready</span>
+              </span>
+              <button
+                type="button"
+                data-testid="settings-remove-ocr-btn"
+                disabled={removingOcr}
+                onClick={() => void handleRemoveOcrPack()}
+                title="Remove downloaded Vietnamese OCR models & managed Tesseract"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+              >
+                {removingOcr ? (
+                  <>
+                    <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                    <span>Removing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash className="h-3.5 w-3.5" />
+                    <span>Remove</span>
+                  </>
+                )}
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -619,10 +670,36 @@ export function SettingsView({
             </div>
           </div>
           {ffmpeg?.installed ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
-              <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
-              <span>Installed</span>
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
+                <span>
+                  {ffmpeg.source === "system" ? "System PATH" : "Installed"}
+                </span>
+              </span>
+              {ffmpeg.source === "managed" && (
+                <button
+                  type="button"
+                  data-testid="settings-remove-ffmpeg-btn"
+                  disabled={removingFfmpeg}
+                  onClick={() => void handleRemoveFfmpeg()}
+                  title="Remove Kestrel's managed FFmpeg binary"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                >
+                  {removingFfmpeg ? (
+                    <>
+                      <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                      <span>Removing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash className="h-3.5 w-3.5" />
+                      <span>Remove</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           ) : (
             <button
               type="button"

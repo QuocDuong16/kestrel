@@ -330,4 +330,17 @@ mod tests {
             Some(super::WEBVIEW2_ADDITIONAL_ARGS)
         );
     }
+
+    #[test]
+    fn nsis_hooks_clean_all_kestrel_leftovers_only_on_real_uninstall() {
+        let hooks = include_str!("../../nsis/hooks.nsh");
+        assert!(hooks.contains("NSIS_HOOK_PREUNINSTALL"));
+        assert!(hooks.contains("NSIS_HOOK_POSTUNINSTALL"));
+        assert!(hooks.contains("${If} $UpdateMode <> 1"));
+        assert!(hooks.contains(r#"RMDir /r "$LOCALAPPDATA\kestrel""#));
+        assert!(hooks.contains(r#"RMDir /r "$LOCALAPPDATA\${BUNDLEID}""#));
+        assert!(hooks.contains("StartupApproved\\Run"));
+        assert!(hooks.contains(r#"Delete "$TEMP\kestrel-*""#));
+        assert!(!hooks.contains("aria2c.exe"));
+    }
 }

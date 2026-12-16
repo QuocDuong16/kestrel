@@ -878,6 +878,21 @@ export async function installVietnameseOcrPack(): Promise<OcrPackStatus> {
   return invoke<OcrPackStatus>("install_vietnamese_ocr_pack");
 }
 
+export async function removeVietnameseOcrPack(): Promise<OcrPackStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "missing",
+      vietnameseReady: false,
+      activeEngine: "windows-ocr",
+      progress: null,
+      message:
+        "Using Windows OCR (English). Install Vietnamese pack (~36 MB) for accurate diacritics.",
+      tesseractPath: null,
+    };
+  }
+  return invoke<OcrPackStatus>("remove_vietnamese_ocr_pack");
+}
+
 export async function onOcrPackStatus(
   handler: (status: OcrPackStatus) => void,
 ): Promise<UnlistenFn> {
@@ -1738,6 +1753,13 @@ export async function installFfmpeg(): Promise<FfmpegStatus> {
     };
   }
   return invoke<FfmpegStatus>("install_ffmpeg");
+}
+
+export async function removeManagedFfmpeg(): Promise<FfmpegStatus> {
+  if (!isTauriRuntime()) {
+    return { ...FALLBACK_FFMPEG_STATUS };
+  }
+  return invoke<FfmpegStatus>("remove_ffmpeg");
 }
 
 export async function onFfmpegStatus(

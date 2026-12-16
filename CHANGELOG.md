@@ -4,6 +4,24 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.3] - 2026-12-16
+
+### Improved
+- **Higher-Accuracy Vietnamese OCR Preprocessing & Engine Flags (`src-tauri/src/capture/ocr.rs`)**:
+  - Replaced Rec.601 grayscale conversion on uniform-background crops with **Euclidean RGB color-distance from the border median background** so colored headings (e.g. blue `#3B82F6`), muted gray subtext (`#8A909E`), and thin anti-aliased Vietnamese diacritics (`ằ`, `ấ`, `ả`, `ệ`) all convert into crisp dark ink on pure white instead of washing out under Otsu thresholding.
+  - Upgraded adaptive upscaling to **3×** for compact UI crops (`< 900×350`) with a mild **3×3 unsharp mask** after bilinear scaling, and switched Tesseract invocation to `-l vie --oem 1 --psm 6 --dpi 300 -c preserve_interword_spaces=1` so English dictionary scoring no longer strips uppercase Vietnamese diacritics (`BẰNG CẤP` → `BANG CAP`).
+
+### Added
+- **1-Click Remove for On-Demand Downloads (`SettingsView.tsx`, `ocr.rs`, `ffmpeg.rs`, `commands.rs`)**:
+  - Added a **Remove** action beside **Vietnamese OCR** (removes `tessdata`, managed folder, and silently uninstalls `Tesseract-OCR` if Kestrel itself installed it via `tesseract_managed.marker`) and beside **Managed FFmpeg** (`%LocalAppData%\kestrel\bin\ffmpeg.exe` & `ffprobe.exe`, while displaying `System PATH` for user-installed system FFmpeg).
+- **Zero-Leftover Windows NSIS Uninstaller (`src-tauri/nsis/hooks.nsh`)**:
+  - Added `NSIS_HOOK_PREUNINSTALL` and `NSIS_HOOK_POSTUNINSTALL` guarded by `${If} $UpdateMode <> 1` so silent auto-updates (`/UPDATE`) preserve all user data and tools, while real uninstalls cleanly wipe `%LOCALAPPDATA%\kestrel`, `%LOCALAPPDATA%\io.niand.kestrel` (WebView2 cache), `%APPDATA%\io.niand.kestrel`, `Run` + `StartupApproved\Run` registry entries, NSIS install keys, `%TEMP%\kestrel-*` temp files, and Kestrel-managed Tesseract — without ever touching `Downloads` or `Pictures`.
+
+### Fixed
+- **Vietnamese OCR Installer Stuck at 98% (`src-tauri/src/capture/ocr.rs`)**:
+  - Cleared `OCR_INSTALLING` and `LIVE_OCR_STATUS` *before* evaluating the final `OcrPackStatus`, ensuring Settings switches immediately from `Installing (98%)` to `VI + EN Ready` on completion.
+- Removed stale `aria2c.exe` kill line from `src-tauri/nsis/hooks.nsh`.
+
 ## [0.8.2] - 2026-12-16
 
 ### Fixed

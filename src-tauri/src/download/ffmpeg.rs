@@ -521,6 +521,34 @@ pub async fn install_ffmpeg_on_demand(app: AppHandle) -> Result<FfmpegStatus, St
     }
 }
 
+/// Removes Kestrel's managed on-demand FFmpeg binaries (`ffmpeg` + `ffprobe`) from
+/// `%LocalAppData%\kestrel\bin` without touching any user-installed system FFmpeg in `PATH`.
+pub fn remove_managed_ffmpeg(app: &AppHandle) -> Result<FfmpegStatus, String> {
+    if INSTALLING.load(Ordering::Acquire) {
+        return Err("Wait for FFmpeg installation to finish before removing.".to_string());
+    }
+
+    let managed_dir = managed_ffmpeg_dir();
+    let binaries = if cfg!(target_os = "windows") {
+        ["ffmpeg.exe", "ffprobe.exe"]
+    } else {
+        ["ffmpeg", "ffprobe"]
+    };
+
+    for name in binaries {
+        let target = managed_dir.join(name);
+        if target.is_file() {
+            fs::remove_file(&target)
+                .map_err(|err| format!("Failed removing managed {name}: {err}"))?;
+        }
+    }
+
+    info!(dir = %managed_dir.display(), "removed managed FFmpeg binaries");
+    let status = current_ffmpeg_status();
+    emit_status(app, &status);
+    Ok(status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{managed_ffmpeg_dir, parse_curl_progress_chunk};

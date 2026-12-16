@@ -9,7 +9,9 @@ pub mod types;
 pub mod ytdlp;
 
 pub use checksum::DownloadChecksum;
-pub use ffmpeg::{FfmpegStatus, current_ffmpeg_status, install_ffmpeg_on_demand};
+pub use ffmpeg::{
+    FfmpegStatus, current_ffmpeg_status, install_ffmpeg_on_demand, remove_managed_ffmpeg,
+};
 pub use manager::{
     BatchDownloadResult, DOWNLOADS_PROGRESS_EVENT, DownloadManager, PostDownloadAction,
 };

@@ -13,7 +13,7 @@ use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadManager, DownloadPrefill,
     DownloadTransferDetails, DownloadsSnapshot, FfmpegStatus, InterceptDownloadRequest,
     PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest, current_ffmpeg_status,
-    install_ffmpeg_on_demand, ytdlp,
+    install_ffmpeg_on_demand, remove_managed_ffmpeg, ytdlp,
 };
 use crate::health::{
     HealthCheckReport, HealthCheckState, HealthOptimizeReport, HealthOptimizeRequest,
@@ -498,6 +498,11 @@ pub fn get_ffmpeg_status() -> FfmpegStatus {
 #[tauri::command]
 pub async fn install_ffmpeg(app: AppHandle) -> Result<FfmpegStatus, String> {
     install_ffmpeg_on_demand(app).await
+}
+
+#[tauri::command]
+pub fn remove_ffmpeg(app: AppHandle) -> Result<FfmpegStatus, String> {
+    remove_managed_ffmpeg(&app)
 }
 
 #[tauri::command]
@@ -1239,6 +1244,13 @@ pub async fn install_vietnamese_ocr_pack(
     app: AppHandle,
 ) -> Result<capture::ocr::OcrPackStatus, String> {
     capture::ocr::install_vietnamese_ocr_pack(app).await
+}
+
+#[tauri::command]
+pub async fn remove_vietnamese_ocr_pack(
+    app: AppHandle,
+) -> Result<capture::ocr::OcrPackStatus, String> {
+    capture::ocr::remove_vietnamese_ocr_pack(app).await
 }
 
 #[tauri::command]
