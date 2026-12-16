@@ -6,6 +6,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
+import { useI18n } from "../../lib/i18n";
 import {
   cancelScreenCapture,
   copyCaptureColor,
@@ -148,6 +149,7 @@ function cursorForToolOrHandle(
 }
 
 export function ScreenshotOverlay() {
+  const { tx } = useI18n();
   const [frameMeta, setFrameMeta] = useState<CaptureFrameMeta | null>(null);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({
@@ -1201,18 +1203,27 @@ export function ScreenshotOverlay() {
         >
           {activeTool === "eyedropper" ? (
             <>
-              <span className="text-amber-300">Color Picker (8× Loupe)</span> · Click to copy{" "}
+              <span className="text-amber-300">
+                {tx("Color Picker (8× Loupe)", "Hút màu (Kính lúp 8×)")}
+              </span>{" "}
+              · {tx("Click to copy", "Bấm để chép")}{" "}
               <span className="text-[#8DB9F0]">#HEX</span> · Shift+Click{" "}
               <span className="text-[#8DB9F0]">RGB</span> ·{" "}
-              <span className="text-[#F5B69E]">I / Esc</span> back
+              <span className="text-[#F5B69E]">I / Esc</span>{" "}
+              {tx("back", "quay lại")}
             </>
           ) : (
             <>
-              Drag to select ·{" "}
-              <span className="text-amber-300">I</span> color picker ·{" "}
-              <span className="text-[#8DB9F0]">Ctrl+A</span> full screen ·{" "}
-              <span className="text-[#E9E8F8]">Right-click</span> menu ·{" "}
-              <span className="text-[#F5B69E]">Esc</span> exit
+              {tx("Drag to select", "Kéo chọn vùng")} ·{" "}
+              <span className="text-amber-300">I</span>{" "}
+              {tx("color picker", "hút màu")} ·{" "}
+              <span className="text-[#8DB9F0]">Ctrl+A</span>{" "}
+              {tx("full screen", "toàn màn hình")} ·{" "}
+              <span className="text-[#E9E8F8]">
+                {tx("Right-click", "Chuột phải")}
+              </span>{" "}
+              menu · <span className="text-[#F5B69E]">Esc</span>{" "}
+              {tx("exit", "thoát")}
             </>
           )}
         </div>
@@ -1274,7 +1285,7 @@ export function ScreenshotOverlay() {
               autoFocus
               rows={Math.max(1, lines.length)}
               value={pendingText.value}
-              placeholder="Type note..."
+              placeholder={tx("Type note...", "Nhập ghi chú...")}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => {
@@ -1310,7 +1321,10 @@ export function ScreenshotOverlay() {
               className="resize-none overflow-auto whitespace-pre select-text rounded-lg border-2 border-[#8DB9F0] bg-[#131422]/94 px-2.5 py-1 font-semibold shadow-2xl outline-none backdrop-blur-md placeholder:text-xs placeholder:font-normal placeholder:text-[#8E91B5]"
             />
             <span className="pointer-events-none rounded-md border border-[#2E314A] bg-[#131422]/92 px-2 py-0.5 text-[11px] font-medium text-[#A4A8C6] shadow-md backdrop-blur-md">
-              Enter: new line · Ctrl+Enter or click outside: done
+              {tx(
+                "Enter: new line · Ctrl+Enter or click outside: done",
+                "Enter: xuống dòng · Ctrl+Enter hoặc bấm ra ngoài: xong",
+              )}
             </span>
           </div>
         );

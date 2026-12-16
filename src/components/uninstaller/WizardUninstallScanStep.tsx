@@ -6,6 +6,7 @@ import {
   MagnifyingGlass,
 } from "@phosphor-icons/react";
 
+import { useI18n } from "../../lib/i18n";
 import type { ScanMode } from "../../lib/tauri";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
 import {
@@ -32,6 +33,7 @@ export function WizardUninstallScanStep({
   onCancel,
   onRunScan,
 }: WizardUninstallScanStepProps) {
+  const { tx } = useI18n();
   return (
     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
       <WizardStepper step={2} />
@@ -42,12 +44,20 @@ export function WizardUninstallScanStep({
           <div>
             <h3 className="text-sm font-semibold text-ink">
               {stage.resumedAfterReboot
-                ? `Resumed Uninstall — ${stage.app.displayName}`
-                : `Ready to Scan Leftovers — ${stage.app.displayName}`}
+                ? tx(
+                    `Resumed Uninstall — ${stage.app.displayName}`,
+                    `Tiếp tục gỡ cài đặt — ${stage.app.displayName}`,
+                  )
+                : tx(
+                    `Ready to Scan Leftovers — ${stage.app.displayName}`,
+                    `Sẵn sàng quét tệp thừa — ${stage.app.displayName}`,
+                  )}
             </h3>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Make sure the program&apos;s built-in uninstaller window has
-              finished closing, then choose a scanning mode and click Scan.
+              {tx(
+                "Make sure the program's built-in uninstaller window has finished closing, then choose a scanning mode and click Scan.",
+                "Hãy đảm bảo cửa sổ trình gỡ gốc của ứng dụng đã đóng hoàn toàn, sau đó chọn chế độ quét và bấm Quét.",
+              )}
             </p>
           </div>
         </div>
@@ -56,8 +66,10 @@ export function WizardUninstallScanStep({
           <li className="flex items-center gap-2 text-ink">
             <CheckCircle className="h-4 w-4 shrink-0 text-status-ready" />
             <span>
-              Reboot-safe session recorded — leftover scan stays recoverable
-              after restart.
+              {tx(
+                "Reboot-safe session recorded — leftover scan stays recoverable after restart.",
+                "Đã lưu phiên an toàn — có thể tiếp tục quét tệp thừa ngay cả sau khi khởi động lại.",
+              )}
             </span>
           </li>
           <li className="flex items-center gap-2 text-ink">
@@ -80,15 +92,21 @@ export function WizardUninstallScanStep({
               {stage.nativeResult
                 ? stage.nativeResult.message
                 : stage.resumedAfterReboot
-                  ? "Resumed after reboot/restart using saved application install metadata."
-                  : "Skipped built-in uninstaller (manual leftover scan)."}
+                  ? tx(
+                      "Resumed after reboot/restart using saved application install metadata.",
+                      "Đã khôi phục phiên sau khi khởi động lại bằng thông tin cài đặt đã lưu.",
+                    )
+                  : tx(
+                      "Skipped built-in uninstaller (manual leftover scan).",
+                      "Bỏ qua trình gỡ gốc (quét tệp thừa thủ công).",
+                    )}
             </span>
           </li>
         </ul>
 
         <div>
           <div className="mb-2 text-xs font-semibold text-ink">
-            Scanning mode
+            {tx("Scanning mode", "Chế độ quét")}
           </div>
           <div
             role="radiogroup"
@@ -112,10 +130,10 @@ export function WizardUninstallScanStep({
                   }`}
                 >
                   <span className="text-xs font-semibold text-ink">
-                    {opt.title}
+                    {tx(opt.title, opt.titleVi)}
                   </span>
                   <span className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                    {opt.description}
+                    {tx(opt.description, opt.descriptionVi)}
                   </span>
                 </button>
               );
@@ -132,7 +150,7 @@ export function WizardUninstallScanStep({
           className={SUBTLE_BTN_CLASS}
         >
           <ArrowLeft className="h-3.5 w-3.5 text-ink-secondary" />
-          <span>Cancel</span>
+          <span>{tx("Cancel", "Hủy")}</span>
         </button>
 
         <button
@@ -146,7 +164,11 @@ export function WizardUninstallScanStep({
           ) : (
             <MagnifyingGlass className="h-3.5 w-3.5" />
           )}
-          <span>{stage.scanning ? "Scanning..." : "Scan"}</span>
+          <span>
+            {stage.scanning
+              ? tx("Scanning...", "Đang quét...")
+              : tx("Scan", "Quét")}
+          </span>
         </button>
       </div>
     </div>

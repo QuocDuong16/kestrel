@@ -4,6 +4,17 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-16
+
+### Improved
+- **Complete 100% Vietnamese / English Localization Across Every UI Surface** (`src/lib/i18n.tsx`, `src/hooks/useClock.ts`, and all 40+ UI components):
+  - Completed full bilingual translation across **Downloads** (`DownloadsView`, `DownloadOptionsModal`, `DownloadTransferInspector`, `DownloadErrorModal`, `RefreshUrlModal`, including right-click context menu, segment inspector, checksum verification, and expired-URL refresh).
+  - Completed full bilingual translation across **PC Boost, Health Check & Deep Cleaner** (`CleanerView`, `HealthCheckTab`, `HealthCheckHero`, `NetworkHealthCard`, `DeepCleanupTab`, `DevProjectsTab`, `LargeFilesTab`).
+  - Completed full bilingual translation across **Deep Uninstaller** (`UninstallerView`, `AppListPanel`, `UninstallerShared`, `WizardConfirmStep`, `WizardUninstallScanStep`, `WizardLeftoverSteps`, `BrokenShortcutsPanel`, `RegistryTreeView`).
+  - Completed full bilingual translation across **Dynamic Island, File Shelf, System Glance & Kestrel Capture** (`Island`, `IslandCompactPills`, `IslandSideNotch`, `IslandActivityTabs`, `IslandIdleCard`, `IslandDownloadCard`, `IslandCompletedCard`, `IslandInterceptCard`, `IslandMediaCard`, `IslandFocusCard`, `IslandShelfView`, `SystemGlanceStrip`, `ScreenshotOverlay`, `CaptureToolbar`, `CaptureContextMenu`, `EyedropperLoupe`), plus locale-aware date formatting in `useClock`.
+  - Completed full bilingual translation across **Settings, Dashboard banners, TitleBar tooltips, Shortcuts Cheatsheet, and Release Notes**.
+  - Added automated Vitest verification confirming Vietnamese rendering across Dashboard, Settings, Cleaner, and Uninstaller (`OnboardingModal.test.tsx`).
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

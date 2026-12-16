@@ -15,6 +15,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   resolveMediaUrl,
   type AddDownloadInput,
@@ -130,36 +131,51 @@ function previewCategorySubfolder(
 const QUALITY_OPTIONS: {
   id: DownloadQualityPreset;
   label: string;
+  labelVi: string;
   captionWithFfmpeg: string;
+  captionWithFfmpegVi: string;
   captionNoFfmpeg: string;
+  captionNoFfmpegVi: string;
   icon: typeof Sparkle;
 }[] = [
   {
     id: "best",
     label: "Best Quality",
+    labelVi: "Chất lượng cao nhất",
     captionWithFfmpeg: "Up to 4K / 1080p",
+    captionWithFfmpegVi: "Tối đa 4K / 1080p",
     captionNoFfmpeg: "Best single MP4",
+    captionNoFfmpegVi: "Bản MP4 tốt nhất",
     icon: Sparkle,
   },
   {
     id: "1080p",
     label: "1080p MP4",
+    labelVi: "1080p MP4",
     captionWithFfmpeg: "Full HD merged",
+    captionWithFfmpegVi: "Full HD đã ghép âm thanh",
     captionNoFfmpeg: "Up to 1080p MP4",
+    captionNoFfmpegVi: "Tối đa 1080p MP4",
     icon: VideoCamera,
   },
   {
     id: "720p",
     label: "720p MP4",
+    labelVi: "720p MP4",
     captionWithFfmpeg: "HD fast download",
+    captionWithFfmpegVi: "Tải nhanh chuẩn HD",
     captionNoFfmpeg: "HD MP4 stream",
+    captionNoFfmpegVi: "Luồng HD MP4",
     icon: VideoCamera,
   },
   {
     id: "audio",
     label: "Audio Only",
+    labelVi: "Chỉ tải âm thanh",
     captionWithFfmpeg: "High-bitrate MP3",
+    captionWithFfmpegVi: "MP3 chất lượng cao",
     captionNoFfmpeg: "Original M4A audio",
+    captionNoFfmpegVi: "Âm thanh M4A gốc",
     icon: MusicNotes,
   },
 ];
@@ -174,6 +190,7 @@ export function DownloadOptionsModal({
   onPickFolder,
   onConfirm,
 }: DownloadOptionsModalProps) {
+  const { tx } = useI18n();
   const isDirectFile = prefill.engine === "aria2";
   const [url, setUrl] = useState(prefill.url ?? "");
   const [filename, setFilename] = useState(
@@ -187,8 +204,14 @@ export function DownloadOptionsModal({
   const [resolveNote, setResolveNote] = useState<string | null>(
     prefill.url && prefill.urlSource === "extension"
       ? isDirectFile
-        ? "Captured exact download URL & session cookies from Chrome Extension."
-        : "Captured exact tab URL & cookies from Chrome Extension."
+        ? tx(
+            "Captured exact download URL & session cookies from Chrome Extension.",
+            "Đã bắt đúng đường dẫn tải & cookie phiên từ tiện ích Chrome.",
+          )
+        : tx(
+            "Captured exact tab URL & cookies from Chrome Extension.",
+            "Đã bắt đúng đường dẫn tab & cookie từ tiện ích Chrome.",
+          )
       : null,
   );
   const [resolveError, setResolveError] = useState<string | null>(null);
@@ -215,14 +238,22 @@ export function DownloadOptionsModal({
       .then((foundUrl) => {
         if (!active) return;
         setUrl((current) => (current.trim() ? current : foundUrl));
-        setResolveNote("Resolved video link automatically via yt-dlp.");
+        setResolveNote(
+          tx(
+            "Resolved video link automatically via yt-dlp.",
+            "Đã tự động dò thấy link video qua yt-dlp.",
+          ),
+        );
       })
       .catch((err) => {
         if (!active) return;
         setResolveError(
           err instanceof Error
             ? err.message
-            : "Could not resolve link automatically — paste the URL below or connect the Chrome Extension.",
+            : tx(
+                "Could not resolve link automatically — paste the URL below or connect the Chrome Extension.",
+                "Không tự dò được đường dẫn — hãy dán URL bên dưới hoặc kết nối tiện ích Chrome.",
+              ),
         );
       })
       .finally(() => {
@@ -234,7 +265,7 @@ export function DownloadOptionsModal({
     return () => {
       active = false;
     };
-  }, [isDirectFile, prefill.artist, prefill.title, prefill.url]);
+  }, [isDirectFile, prefill.artist, prefill.title, prefill.url, tx]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -298,7 +329,10 @@ export function DownloadOptionsModal({
                 id="download-options-modal-title"
                 className="truncate text-sm font-semibold text-ink"
               >
-                {prefill.title || (isDirectFile ? "Download File" : "Download Media")}
+                {prefill.title ||
+                  (isDirectFile
+                    ? tx("Download File", "Tải tệp tin")
+                    : tx("Download Media", "Tải video / nhạc"))}
               </h3>
               <p className="mt-0.5 truncate text-xs text-ink-secondary">
                 {[
@@ -311,8 +345,8 @@ export function DownloadOptionsModal({
                   .filter(Boolean)
                   .join(" · ") ||
                   (isDirectFile
-                    ? "Confirm file name and save location"
-                    : "Confirm link and quality options")}
+                    ? tx("Confirm file name and save location", "Xác nhận tên tệp và thư mục lưu")
+                    : tx("Confirm link and quality options", "Xác nhận đường dẫn và chất lượng tải"))}
               </p>
             </div>
           </div>
@@ -336,12 +370,14 @@ export function DownloadOptionsModal({
                   htmlFor="prefill-url-input"
                   className="text-[11px] font-medium text-ink-secondary"
                 >
-                  {isDirectFile ? "Download URL" : "Media URL"}
+                  {isDirectFile
+                    ? tx("Download URL", "Đường dẫn tải")
+                    : tx("Media URL", "Đường dẫn video/nhạc")}
                 </label>
                 {resolving && (
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-sky-text">
                     <CircleNotch className="h-3 w-3 animate-spin" />
-                    <span>Finding video link...</span>
+                    <span>{tx("Finding video link...", "Đang dò tìm link video...")}</span>
                   </span>
                 )}
               </div>
@@ -355,7 +391,10 @@ export function DownloadOptionsModal({
                   onChange={(event) => setUrl(event.target.value)}
                   placeholder={
                     resolving
-                      ? "Resolving link from playing media..."
+                      ? tx(
+                          "Resolving link from playing media...",
+                          "Đang dò đường dẫn từ nội dung đang phát...",
+                        )
                       : isDirectFile
                         ? "https://example.com/archive.zip"
                         : "https://www.youtube.com/watch?v=..."
@@ -387,23 +426,34 @@ export function DownloadOptionsModal({
                 <div className="flex items-center gap-2 text-ink">
                   <Lightning className="h-3.5 w-3.5 shrink-0 text-sky-text" />
                   <span className="font-medium tabular-nums">
-                    Kestrel Native · Up to {maxConnections} parallel streams
+                    {tx(
+                      `Kestrel Native · Up to ${maxConnections} parallel streams`,
+                      `Kestrel Native · Tối đa ${maxConnections} luồng song song`,
+                    )}
                   </span>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
                   <Stack className="h-3 w-3 shrink-0 text-sunset-text" />
-                  <span>Direct-offset write · Auto-resume</span>
+                  <span>
+                    {tx(
+                      "Direct-offset write · Auto-resume",
+                      "Ghi thẳng offset · Tự tải tiếp",
+                    )}
+                  </span>
                 </span>
               </div>
             ) : (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-ink-secondary">
-                    Quality &amp; Format
-                  </span>
+                    <span className="text-[11px] font-medium text-ink-secondary">
+                      {tx("Quality & Format", "Chất lượng & Định dạng")}
+                    </span>
                   {!hasFfmpeg && (
                     <span className="text-[11px] text-ink-muted">
-                      Install FFmpeg in Downloads for 1080p/4K &amp; MP3 merging
+                      {tx(
+                        "Install FFmpeg in Downloads for 1080p/4K & MP3 merging",
+                        "Cài FFmpeg ở mục Tải xuống để ghép 1080p/4K & MP3",
+                      )}
                     </span>
                   )}
                 </div>
@@ -430,12 +480,12 @@ export function DownloadOptionsModal({
                         />
                         <span className="min-w-0">
                           <span className="block text-xs font-medium leading-tight text-ink">
-                            {opt.label}
+                            {tx(opt.label, opt.labelVi)}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-ink-muted">
                             {hasFfmpeg
-                              ? opt.captionWithFfmpeg
-                              : opt.captionNoFfmpeg}
+                              ? tx(opt.captionWithFfmpeg, opt.captionWithFfmpegVi)
+                              : tx(opt.captionNoFfmpeg, opt.captionNoFfmpegVi)}
                           </span>
                         </span>
                       </button>
@@ -452,7 +502,9 @@ export function DownloadOptionsModal({
                   htmlFor="prefill-filename-input"
                   className="mb-1.5 block text-[11px] font-medium text-ink-secondary"
                 >
-                  {isDirectFile ? "Save as filename" : "Filename (optional)"}
+                  {isDirectFile
+                    ? tx("Save as filename", "Lưu với tên tệp")
+                    : tx("Filename (optional)", "Tên tệp (tùy chọn)")}
                 </label>
                 <input
                   id="prefill-filename-input"
@@ -460,7 +512,9 @@ export function DownloadOptionsModal({
                   value={filename}
                   onChange={(event) => setFilename(event.target.value)}
                   placeholder={
-                    isDirectFile ? "Auto from server" : "Auto from video title"
+                    isDirectFile
+                      ? tx("Auto from server", "Tự lấy từ máy chủ")
+                      : tx("Auto from video title", "Tự lấy từ tiêu đề video")
                   }
                   className="h-9 w-full rounded-lg border border-border-subtle bg-recessed px-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
                 />
@@ -469,14 +523,14 @@ export function DownloadOptionsModal({
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <span className="text-[11px] font-medium text-ink-secondary">
-                    Save folder
+                    {tx("Save folder", "Thư mục lưu")}
                   </span>
                   <button
                     type="button"
                     onClick={() => void onPickFolder()}
                     className="cursor-pointer text-[11px] font-medium text-sky-text hover:underline"
                   >
-                    Change
+                    {tx("Change", "Thay đổi")}
                   </button>
                 </div>
                 {(() => {
@@ -513,7 +567,7 @@ export function DownloadOptionsModal({
               onClick={onClose}
               className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
             >
-              Cancel
+              {tx("Cancel", "Hủy")}
             </button>
             <button
               type="submit"
@@ -525,7 +579,11 @@ export function DownloadOptionsModal({
               ) : (
                 <DownloadSimple className="h-3.5 w-3.5" />
               )}
-              <span>{submitting ? "Starting..." : "Start Download"}</span>
+              <span>
+                {submitting
+                  ? tx("Starting...", "Đang bắt đầu...")
+                  : tx("Start Download", "Bắt đầu tải")}
+              </span>
             </button>
           </div>
         </form>

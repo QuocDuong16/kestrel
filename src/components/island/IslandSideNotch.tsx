@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 
 import type { FocusTimerState } from "../../hooks/useFocusTimer";
+import { useI18n } from "../../lib/i18n";
 import type {
   DownloadItem,
   IslandMode,
@@ -76,6 +77,7 @@ export function IslandSideNotch({
   onStopRecording,
   onStartDrag,
 }: IslandSideNotchProps) {
+  const { tx } = useI18n();
   const dragGrip = (
     <button
       type="button"
@@ -83,7 +85,7 @@ export function IslandSideNotch({
       onMouseDown={onStartDrag}
       onClick={(event) => event.stopPropagation()}
       aria-label="Drag to reposition Dynamic Island"
-      title="Drag to move Island"
+      title={tx("Drag to move Island", "Kéo để di chuyển Island")}
       className="flex h-4 w-7 shrink-0 cursor-grab items-center justify-center rounded-full text-island-ink-faint transition-colors hover:bg-island-chip-hover hover:text-island-ink active:cursor-grabbing"
     >
       <DotsSix className="h-3.5 w-3.5" weight="bold" />
@@ -102,7 +104,7 @@ export function IslandSideNotch({
         className="flex h-full w-full flex-col items-center justify-center gap-2 py-3 text-island-sky"
       >
         <Link className="h-4 w-4 shrink-0" weight="bold" />
-        <span className="text-[11px] font-semibold">Drop</span>
+        <span className="text-[11px] font-semibold">{tx("Drop", "Thả")}</span>
       </motion.div>
     );
   }
@@ -167,7 +169,7 @@ export function IslandSideNotch({
               <SpeakerHigh className="h-4.5 w-4.5 text-island-sky" weight="fill" />
             )}
             <span className="font-mono text-[11px] font-semibold tabular-nums text-island-ink">
-              {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+              {hudEvent.muted ? tx("Mute", "Tắt") : `${hudEvent.percent}%`}
             </span>
           </>
         ) : hudEvent.kind === "bluetooth" ? (
@@ -296,9 +298,9 @@ export function IslandSideNotch({
           </span>
           <span className="text-[11px] font-medium text-island-ink-muted">
             {primaryItem.status === "paused"
-              ? "Pause"
+              ? tx("Pause", "Dừng")
               : primaryItem.phase === "merging"
-                ? "Merge"
+                ? tx("Merge", "Ghép")
                 : "DL"}
           </span>
         </div>
@@ -326,10 +328,10 @@ export function IslandSideNotch({
         )}
         <span className="text-[11px] font-semibold text-island-ink">
           {toast.kind === "error"
-            ? "Err"
+            ? tx("Err", "Lỗi")
             : toast.kind === "queued"
-              ? "Add"
-              : "Done"}
+              ? tx("Add", "Thêm")
+              : tx("Done", "Xong")}
         </span>
         {dragGrip}
       </motion.div>

@@ -2,7 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../lib/i18n";
+import { CleanerView } from "./CleanerView";
+import { Dashboard } from "./Dashboard";
 import { OnboardingModal } from "./OnboardingModal";
+import { UninstallerView } from "./UninstallerView";
 
 describe("OnboardingModal & i18n", () => {
   afterEach(() => {
@@ -58,6 +61,52 @@ describe("OnboardingModal & i18n", () => {
     fireEvent.click(screen.getByTestId("onboarding-finish-btn"));
     await waitFor(() => {
       expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("renders full Vietnamese translations across Dashboard, Downloads, Cleaner, Uninstaller, and Settings", async () => {
+    window.localStorage.setItem("kestrel.lang", "vi");
+
+    const { unmount } = render(
+      <I18nProvider>
+        <Dashboard initialTab="settings" />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Ngôn ngữ / Language")).toBeInTheDocument();
+      expect(
+        screen.getByText("Khởi động Kestrel cùng Windows"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Thư mục tải xuống mặc định"),
+      ).toBeInTheDocument();
+    });
+    unmount();
+
+    const { unmount: unmountCleaner } = render(
+      <I18nProvider>
+        <CleanerView />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Tăng tốc PC & Dọn dẹp sâu")).toBeInTheDocument();
+      expect(screen.getByText("Tăng tốc ngay")).toBeInTheDocument();
+      expect(screen.getByText("Kiểm tra sức khỏe")).toBeInTheDocument();
+      expect(screen.getByText("Dọn dẹp sâu")).toBeInTheDocument();
+    });
+    unmountCleaner();
+
+    render(
+      <I18nProvider>
+        <UninstallerView />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Gỡ cài đặt sâu")).toBeInTheDocument();
+      expect(screen.getByText("Ứng dụng máy tính")).toBeInTheDocument();
+      expect(screen.getByText("Ứng dụng Store")).toBeInTheDocument();
+      expect(screen.getByText("Lối tắt hỏng")).toBeInTheDocument();
     });
   });
 });

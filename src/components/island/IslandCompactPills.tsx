@@ -26,6 +26,7 @@ import {
 
 import type { FocusTimerState } from "../../hooks/useFocusTimer";
 import { formatSpeed } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type {
   DownloadItem,
   DownloadsSnapshot,
@@ -113,6 +114,7 @@ export function IslandCompactPills({
   onStopRecording,
   onCancelPostAction,
 }: IslandCompactPillsProps) {
+  const { tx } = useI18n();
   if (dragActive) {
     return (
       <motion.div
@@ -124,7 +126,7 @@ export function IslandCompactPills({
         className="flex h-full w-full items-center justify-center gap-2 px-3 text-xs font-semibold text-island-sky"
       >
         <Link className="h-3.5 w-3.5 shrink-0" />
-        <span>Drop link to download</span>
+        <span>{tx("Drop link to download", "Thả đường dẫn để tải")}</span>
       </motion.div>
     );
   }
@@ -143,8 +145,15 @@ export function IslandCompactPills({
         <div className="flex min-w-0 items-center gap-2">
           <Power className="h-4 w-4 shrink-0 text-island-sunset" weight="bold" />
           <span className="truncate text-[12px] font-semibold tabular-nums text-island-ink">
-            {postActionCountdown.action === "shutdown" ? "Shutdown" : "Sleep"} in{" "}
-            {postActionCountdown.remainingSecs}s
+            {postActionCountdown.action === "shutdown"
+              ? tx(
+                  `Shutdown in ${postActionCountdown.remainingSecs}s`,
+                  `Tắt máy sau ${postActionCountdown.remainingSecs}s`,
+                )
+              : tx(
+                  `Sleep in ${postActionCountdown.remainingSecs}s`,
+                  `Ngủ máy sau ${postActionCountdown.remainingSecs}s`,
+                )}
           </span>
         </div>
         <button
@@ -155,7 +164,7 @@ export function IslandCompactPills({
           }}
           className="shrink-0 cursor-pointer rounded-full bg-island-sunset-soft px-2.5 py-0.5 text-[11px] font-semibold text-island-sunset transition-colors hover:bg-island-sunset hover:text-[#11182B]"
         >
-          Cancel
+          {tx("Cancel", "Hủy")}
         </button>
       </motion.div>
     );
@@ -184,7 +193,7 @@ export function IslandCompactPills({
           />
           <span className="font-mono text-[12px] font-semibold tabular-nums text-island-ink">
             {isFinalizing
-              ? "Saving..."
+              ? tx("Saving...", "Đang lưu...")
               : `REC ${formatRecTime(recording.elapsedSec)}`}
           </span>
           {recording.format && (
@@ -205,7 +214,7 @@ export function IslandCompactPills({
             className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-rose-500 px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
           >
             <Stop className="h-3 w-3" weight="fill" />
-            <span>Stop</span>
+            <span>{tx("Stop", "Dừng")}</span>
           </button>
         )}
       </motion.div>
@@ -268,7 +277,7 @@ export function IslandCompactPills({
               />
             </div>
             <span className="w-8 text-right font-mono text-[11.5px] font-semibold tabular-nums text-island-ink">
-              {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+              {hudEvent.muted ? tx("Mute", "Tắt") : `${hudEvent.percent}%`}
             </span>
           </div>
         </motion.div>
@@ -318,7 +327,9 @@ export function IslandCompactPills({
             </span>
           ) : (
             <span className="shrink-0 text-[11px] font-medium text-island-ink-muted">
-              {hudEvent.connected ? "Connected" : "Disconnected"}
+              {hudEvent.connected
+                ? tx("Connected", "Đã kết nối")
+                : tx("Disconnected", "Ngắt kết nối")}
             </span>
           )}
         </motion.div>
@@ -359,7 +370,7 @@ export function IslandCompactPills({
                 : "bg-amber-500/20 text-amber-300"
             }`}
           >
-            {hudEvent.muted ? "MUTED" : "LIVE"}
+            {hudEvent.muted ? tx("MUTED", "ĐÃ TẮT") : tx("LIVE", "BẬT")}
           </span>
         </motion.div>
       );
@@ -406,7 +417,7 @@ export function IslandCompactPills({
               }}
               className="shrink-0 cursor-pointer rounded-full bg-island-chip px-2 py-0.5 text-[11px] font-semibold text-island-ink hover:bg-rose-500/25 hover:text-rose-300"
             >
-              Mute
+              {tx("Mute", "Tắt mic")}
             </button>
           )}
         </motion.div>
@@ -441,7 +452,7 @@ export function IslandCompactPills({
               : "bg-island-chip text-island-ink-muted"
           }`}
         >
-          {hudEvent.enabled ? "ON" : "OFF"}
+          {hudEvent.enabled ? tx("ON", "BẬT") : tx("OFF", "TẮT")}
         </span>
       </motion.div>
     );
@@ -544,7 +555,7 @@ export function IslandCompactPills({
           }`}
         >
           {primaryItem.status === "paused"
-            ? "Paused"
+            ? tx("Paused", "Tạm dừng")
             : formatSpeed(downloads.totalSpeedBytesPerSec)}
         </span>
       </motion.div>
@@ -593,7 +604,7 @@ export function IslandCompactPills({
             className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-[#11182B]"
           >
             <ArrowSquareOut className="h-3 w-3" weight="bold" />
-            <span>Open</span>
+            <span>{tx("Open", "Mở")}</span>
           </button>
         )}
         {toast.kind === "success" && toast.itemId && (
@@ -605,7 +616,7 @@ export function IslandCompactPills({
                 onToastOpenFile?.(toast.itemId!);
               }}
               aria-label="Open downloaded file"
-              title="Open file"
+              title={tx("Open file", "Mở tệp")}
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-ready-soft text-island-ready transition-colors hover:bg-island-sky-soft hover:text-island-sky"
             >
               <ArrowSquareOut className="h-3.5 w-3.5" />
@@ -617,7 +628,7 @@ export function IslandCompactPills({
                 onToastOpenFolder?.(toast.itemId!);
               }}
               aria-label="Open containing folder"
-              title="Open folder"
+              title={tx("Open folder", "Mở thư mục")}
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-ready-soft text-island-ready transition-colors hover:bg-island-sky-soft hover:text-island-sky"
             >
               <FolderOpen className="h-3.5 w-3.5" />
@@ -657,7 +668,11 @@ export function IslandCompactPills({
             <Timer className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
           )}
           <span className="truncate text-[12px] font-medium text-island-ink">
-            {isPaused ? "Paused" : isBreak ? "Break" : "Focus"}
+            {isPaused
+              ? tx("Paused", "Tạm dừng")
+              : isBreak
+                ? tx("Break", "Giải lao")
+                : tx("Focus", "Tập trung")}
           </span>
         </div>
 
@@ -736,11 +751,11 @@ export function IslandCompactPills({
           <span className="truncate text-[12px] font-medium text-island-ink">
             {shelfItems.length === 1
               ? shelfItems[0].name
-              : `${shelfItems.length} items on Shelf`}
+              : tx(`${shelfItems.length} items on Shelf`, `${shelfItems.length} mục trên Kệ`)}
           </span>
         </div>
         <span className="shrink-0 rounded-full bg-island-sky-soft px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-island-sky">
-          Shelf
+          {tx("Shelf", "Kệ")}
         </span>
       </motion.div>
     );

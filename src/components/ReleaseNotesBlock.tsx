@@ -1,6 +1,8 @@
 import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 
+import { useI18n } from "../lib/i18n";
+
 interface ReleaseNotesBlockProps {
   markdown: string;
   defaultExpanded?: boolean;
@@ -100,6 +102,7 @@ export function ReleaseNotesBlock({
   markdown,
   defaultExpanded = false,
 }: ReleaseNotesBlockProps) {
+  const { tx } = useI18n();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const blocks = useMemo(() => parseReleaseNotes(markdown), [markdown]);
   const lineCount = useMemo(
@@ -155,12 +158,12 @@ export function ReleaseNotesBlock({
           {expanded ? (
             <>
               <CaretUp className="h-3 w-3" />
-              <span>Collapse release notes</span>
+              <span>{tx("Collapse release notes", "Thu gọn ghi chú")}</span>
             </>
           ) : (
             <>
               <CaretDown className="h-3 w-3" />
-              <span>Read full release notes</span>
+              <span>{tx("Read full release notes", "Xem đầy đủ ghi chú")}</span>
             </>
           )}
         </button>

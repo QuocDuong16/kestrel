@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { formatSpeed } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import type { SystemGlance } from "../lib/tauri";
 
 interface SystemGlanceStripProps {
@@ -21,6 +22,7 @@ export function SystemGlanceStrip({
   boosting = false,
   onBoost,
 }: SystemGlanceStripProps) {
+  const { tx } = useI18n();
   if (!glance) {
     return null;
   }
@@ -66,7 +68,10 @@ export function SystemGlanceStrip({
               event.stopPropagation();
               onBoost();
             }}
-            title="PC Boost: trim background RAM & clean safe temp files"
+            title={tx(
+              "PC Boost: trim background RAM & clean safe temp files",
+              "Tăng tốc PC: giải phóng RAM nền & dọn tệp tạm an toàn",
+            )}
             className={`inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
               ramHigh
                 ? "border-island-sunset/55 bg-island-sunset-soft text-island-sunset hover:border-island-sunset"
@@ -78,7 +83,11 @@ export function SystemGlanceStrip({
             ) : (
               <Lightning className="h-2.5 w-2.5" weight="fill" />
             )}
-            <span>{boosting ? "Boosting" : "Boost"}</span>
+            <span>
+              {boosting
+                ? tx("Boosting", "Đang dọn")
+                : tx("Boost", "Tăng tốc")}
+            </span>
           </button>
         )}
       </div>

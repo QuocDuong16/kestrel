@@ -10,6 +10,7 @@ import {
 import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type { DeepCleanReport, LargeFileItem } from "../../lib/tauri";
 
 interface LargeFilesTabProps {
@@ -45,6 +46,7 @@ export function LargeFilesTab({
   onRevealPath,
   onTrashSelected,
 }: LargeFilesTabProps) {
+  const { tx } = useI18n();
   const selectedBytes = useMemo(
     () =>
       files
@@ -58,7 +60,7 @@ export function LargeFilesTab({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-[11px] font-medium text-ink-muted">
-            Minimum size:
+            {tx("Minimum size:", "Dung lượng tối thiểu:")}
           </span>
           {THRESHOLDS.map((opt) => (
             <button
@@ -86,7 +88,11 @@ export function LargeFilesTab({
             <ArrowsClockwise
               className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
             />
-            <span>{scanning ? "Scanning..." : "Scan User Folders"}</span>
+            <span>
+              {scanning
+                ? tx("Scanning...", "Đang quét...")
+                : tx("Scan User Folders", "Quét thư mục người dùng")}
+            </span>
           </button>
           <button
             type="button"
@@ -100,7 +106,12 @@ export function LargeFilesTab({
             ) : (
               <Trash className="h-3.5 w-3.5" />
             )}
-            <span>Move to Recycle Bin ({formatBytes(selectedBytes)})</span>
+            <span>
+              {tx(
+                `Move to Recycle Bin (${formatBytes(selectedBytes)})`,
+                `Chuyển vào Thùng rác (${formatBytes(selectedBytes)})`,
+              )}
+            </span>
           </button>
         </div>
       </div>
@@ -110,8 +121,10 @@ export function LargeFilesTab({
           <div className="flex items-center gap-2 font-semibold text-status-ready">
             <CheckCircle className="h-4 w-4 shrink-0" />
             <span>
-              Moved {report.clearedTargets.length} large file(s) (
-              {formatBytes(report.freedBytes)}) to the Recycle Bin.
+              {tx(
+                `Moved ${report.clearedTargets.length} large file(s) (${formatBytes(report.freedBytes)}) to the Recycle Bin.`,
+                `Đã chuyển ${report.clearedTargets.length} tệp dung lượng lớn (${formatBytes(report.freedBytes)}) vào Thùng rác.`,
+              )}
             </span>
           </div>
         </div>
@@ -120,13 +133,21 @@ export function LargeFilesTab({
       {scanning ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
           <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
-          <span>Scanning Downloads, Desktop, Documents, and Videos...</span>
+          <span>
+            {tx(
+              "Scanning Downloads, Desktop, Documents, and Videos...",
+              "Đang quét Downloads, Desktop, Documents và Videos...",
+            )}
+          </span>
         </div>
       ) : files.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
           <HardDrive className="h-5 w-5 opacity-70" />
           <span>
-            No files larger than {minSizeMb} MB found in your user folders.
+            {tx(
+              `No files larger than ${minSizeMb} MB found in your user folders.`,
+              `Không tìm thấy tệp nào lớn hơn ${minSizeMb} MB trong các thư mục người dùng.`,
+            )}
           </span>
         </div>
       ) : (
@@ -175,7 +196,7 @@ export function LargeFilesTab({
                     <button
                       type="button"
                       onClick={() => onRevealPath(file.path)}
-                      title="Reveal in File Explorer"
+                      title={tx("Reveal in File Explorer", "Mở trong File Explorer")}
                       className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />

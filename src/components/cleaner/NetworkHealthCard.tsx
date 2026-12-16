@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Check, Copy } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
 import { formatSpeed } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import { getSystemGlance, type NetworkHealthSummary } from "../../lib/tauri";
 
 interface ThroughputSample {
@@ -38,6 +39,7 @@ interface NetworkHealthCardProps {
 }
 
 export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
+  const { tx } = useI18n();
   const [samples, setSamples] = useState<ThroughputSample[]>(() =>
     Array.from({ length: 12 }, () => ({ down: 0, up: 0 })),
   );
@@ -90,7 +92,7 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
 
   const rows: { label: string; value: string; copyable?: boolean }[] = [
     {
-      label: "Connection",
+      label: tx("Connection", "Kết nối"),
       value: network.connectionType
         ? network.linkSpeedMbps
           ? `${network.connectionType} · ${network.linkSpeedMbps >= 1000 ? `${(network.linkSpeedMbps / 1000).toFixed(network.linkSpeedMbps % 1000 === 0 ? 0 : 1)} Gbps` : `${network.linkSpeedMbps} Mbps`}`
@@ -98,28 +100,28 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
         : "--",
     },
     {
-      label: "Adapter",
+      label: tx("Adapter", "Card mạng"),
       value: network.adapterName ?? "--",
     },
     {
-      label: "IPv4 address",
+      label: tx("IPv4 address", "Địa chỉ IPv4"),
       value: network.ipv4Address ?? "--",
       copyable: Boolean(network.ipv4Address),
     },
     {
-      label: "IPv6 address",
+      label: tx("IPv6 address", "Địa chỉ IPv6"),
       value: network.ipv6Address ?? "--",
     },
     {
-      label: "Subnet mask",
+      label: tx("Subnet mask", "Mặt nạ mạng"),
       value: network.subnetMask ?? "--",
     },
     {
-      label: "Default gateway",
+      label: tx("Default gateway", "Cổng mặc định"),
       value: network.defaultGateway ?? "--",
     },
     {
-      label: "DNS servers",
+      label: tx("DNS servers", "Máy chủ DNS"),
       value:
         network.dnsServers && network.dnsServers.length > 0
           ? network.dnsServers.join(", ")
@@ -136,14 +138,14 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
       <div className="flex flex-col justify-between rounded-xl border border-border-subtle bg-panel p-3.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-ink">
-            Real-time speed
+            {tx("Real-time speed", "Tốc độ thời gian thực")}
           </span>
           <span className="font-mono text-[11px] font-medium tabular-nums text-status-ready">
             {network.latencyMs !== null
-              ? `Latency ${network.latencyMs} ms`
+              ? tx(`Latency ${network.latencyMs} ms`, `Độ trễ ${network.latencyMs} ms`)
               : network.connected
-                ? "Online"
-                : "Offline"}
+                ? tx("Online", "Trực tuyến")
+                : tx("Offline", "Ngoại tuyến")}
           </span>
         </div>
 
@@ -236,7 +238,9 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
       {/* Right: Adapter Diagnostics */}
       <div className="rounded-xl border border-border-subtle bg-panel p-3.5">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink">Network status</span>
+          <span className="text-xs font-semibold text-ink">
+            {tx("Network status", "Trạng thái mạng")}
+          </span>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-status-ready">
             <span
               aria-hidden="true"
@@ -244,7 +248,11 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
                 network.connected ? "bg-status-ready-dot" : "bg-status-error"
               }`}
             />
-            <span>{network.connected ? "Connected" : "Disconnected"}</span>
+            <span>
+              {network.connected
+                ? tx("Connected", "Đã kết nối")
+                : tx("Disconnected", "Mất kết nối")}
+            </span>
           </span>
         </div>
 
@@ -264,7 +272,7 @@ export function NetworkHealthCard({ network }: NetworkHealthCardProps) {
                     type="button"
                     onClick={handleCopyIpv4}
                     aria-label="Copy IPv4 address"
-                    title="Copy IPv4 address"
+                    title={tx("Copy IPv4 address", "Sao chép địa chỉ IPv4")}
                     className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
                   >
                     {copiedIp ? (

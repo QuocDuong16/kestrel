@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { formatBytes, formatSpeed } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   computeDownloadChecksum,
   getDownloadDetails,
@@ -57,6 +58,7 @@ function ytdlpStageStatus(
 export function DownloadTransferInspector({
   item,
 }: DownloadTransferInspectorProps) {
+  const { tx } = useI18n();
   const [details, setDetails] = useState<DownloadTransferDetails | null>(null);
   const [checksum, setChecksum] = useState<DownloadChecksum | null>(null);
   const [hashing, setHashing] = useState(false);
@@ -225,7 +227,9 @@ export function DownloadTransferInspector({
           {/* Segmented Chunk Map */}
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
-              <span className="font-medium text-ink">Segment Map</span>
+              <span className="font-medium text-ink">
+                {tx("Segment Map", "Bản đồ phân mảnh")}
+              </span>
               <span className="font-mono tabular-nums text-ink-muted">
                 {numPieces > 0
                   ? `${completedPieces} / ${numPieces} pieces${
@@ -251,9 +255,14 @@ export function DownloadTransferInspector({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-ink-secondary">
                 <span className="font-medium text-ink">
-                  Active Connections ({servers.length})
+                  {tx(
+                    `Active Connections (${servers.length})`,
+                    `Kết nối đang chạy (${servers.length})`,
+                  )}
                 </span>
-                <span className="text-ink-muted">Speed per stream</span>
+                <span className="text-ink-muted">
+                  {tx("Speed per stream", "Tốc độ từng luồng")}
+                </span>
               </div>
               <div
                 data-testid="inspector-server-grid"
@@ -375,7 +384,7 @@ export function DownloadTransferInspector({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink">
               <ShieldCheck className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
-              <span>File Integrity (SHA-256 / MD5)</span>
+              <span>{tx("File Integrity (SHA-256 / MD5)", "Kiểm tra toàn vẹn tệp (SHA-256 / MD5)")}</span>
             </span>
             {!checksum && (
               <button
@@ -388,10 +397,10 @@ export function DownloadTransferInspector({
                 {hashing ? (
                   <>
                     <CircleNotch className="h-3 w-3 animate-spin text-sky-text" />
-                    <span>Computing hash...</span>
+                    <span>{tx("Computing hash...", "Đang tính mã băm...")}</span>
                   </>
                 ) : (
-                  <span>Verify Checksum</span>
+                  <span>{tx("Verify Checksum", "Kiểm tra mã băm")}</span>
                 )}
               </button>
             )}
@@ -447,7 +456,10 @@ export function DownloadTransferInspector({
                   data-testid="inspector-checksum-compare"
                   value={expectedHash}
                   onChange={(e) => setExpectedHash(e.target.value)}
-                  placeholder="Paste expected SHA-256 or MD5 to compare..."
+                  placeholder={tx(
+                    "Paste expected SHA-256 or MD5 to compare...",
+                    "Dán mã SHA-256 hoặc MD5 gốc để đối chiếu...",
+                  )}
                   className="min-w-[200px] flex-1 rounded-md border border-border-subtle bg-panel px-2 py-1 font-mono text-[11px] text-ink placeholder:font-sans placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
                 />
                 {hashMatchState === "match" && (
@@ -456,7 +468,7 @@ export function DownloadTransferInspector({
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-ready"
                   >
                     <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-                    <span>Match verified</span>
+                    <span>{tx("Match verified", "Khớp hoàn toàn")}</span>
                   </span>
                 )}
                 {hashMatchState === "mismatch" && (
@@ -465,7 +477,7 @@ export function DownloadTransferInspector({
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-error"
                   >
                     <WarningCircle className="h-3.5 w-3.5" weight="fill" />
-                    <span>Mismatch</span>
+                    <span>{tx("Mismatch", "Không khớp")}</span>
                   </span>
                 )}
               </div>

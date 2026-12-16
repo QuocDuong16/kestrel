@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   cancelHealthCheck,
   cleanUsageTraces,
@@ -133,6 +134,7 @@ function mergePostCleanScan(
 }
 
 export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
+  const { tx } = useI18n();
   const [subTab, setSubTab] = useState<CleanerSubTab>("health");
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [driveInfo, setDriveInfo] = useState<DriveSpaceInfo | null>(null);
@@ -631,10 +633,13 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
             id="cleaner-heading"
             className="text-base font-semibold tracking-tight text-ink"
           >
-            PC Boost &amp; Deep Cleaner
+            {tx("PC Boost & Deep Cleaner", "Tăng tốc PC & Dọn dẹp sâu")}
           </h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Trim idle background RAM, clear safe caches, and reclaim disk space.
+            {tx(
+              "Trim idle background RAM, clear safe caches, and reclaim disk space.",
+              "Giải phóng RAM nền nhàn rỗi, dọn bộ nhớ đệm an toàn và lấy lại dung lượng ổ đĩa.",
+            )}
           </p>
         </div>
 
@@ -650,7 +655,11 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           ) : (
             <Lightning className="h-3.5 w-3.5" weight="fill" />
           )}
-          <span>{boosting ? "Boosting..." : "Boost Now"}</span>
+          <span>
+            {boosting
+              ? tx("Boosting...", "Đang tăng tốc...")
+              : tx("Boost Now", "Tăng tốc ngay")}
+          </span>
         </button>
       </header>
 
@@ -660,7 +669,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <Memory className="h-4 w-4 text-sky-text" weight="duotone" />
-              <span>Memory (RAM)</span>
+              <span>{tx("Memory (RAM)", "Bộ nhớ (RAM)")}</span>
             </span>
             <span
               className={`font-mono font-semibold tabular-nums ${
@@ -682,9 +691,9 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
             <span>
               {glance
                 ? `${formatBytes(glance.memoryUsedBytes)} / ${formatBytes(glance.memoryTotalBytes)}`
-                : "Measuring memory..."}
+                : tx("Measuring memory...", "Đang đo bộ nhớ...")}
             </span>
-            <span>Zero-UAC trim</span>
+            <span>{tx("Zero-UAC trim", "Tối ưu không cần UAC")}</span>
           </div>
         </div>
 
@@ -692,7 +701,12 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <HardDrive className="h-4 w-4 text-sky-text" weight="duotone" />
-              <span>System Drive ({driveInfo?.driveLabel ?? "C:"})</span>
+              <span>
+                {tx(
+                  `System Drive (${driveInfo?.driveLabel ?? "C:"})`,
+                  `Ổ đĩa hệ thống (${driveInfo?.driveLabel ?? "C:"})`,
+                )}
+              </span>
             </span>
             <span
               className={`font-mono font-semibold tabular-nums ${
@@ -714,10 +728,15 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
             <span>
               {driveInfo
                 ? `${formatBytes(driveInfo.usedBytes)} / ${formatBytes(driveInfo.totalBytes)}`
-                : "Measuring disk..."}
+                : tx("Measuring disk...", "Đang đo ổ đĩa...")}
             </span>
             <span className={driveHigh ? "font-medium text-sunset-text" : ""}>
-              {driveInfo ? `${formatBytes(driveInfo.freeBytes)} free` : ""}
+              {driveInfo
+                ? tx(
+                    `${formatBytes(driveInfo.freeBytes)} free`,
+                    `Còn trống ${formatBytes(driveInfo.freeBytes)}`,
+                  )
+                : ""}
             </span>
           </div>
         </div>
@@ -735,9 +754,15 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
               weight="fill"
             />
             <span className="font-semibold text-status-ready">
-              Freed {formatBytes(boostResult.freedRamBytes)} RAM
+              {tx(
+                `Freed ${formatBytes(boostResult.freedRamBytes)} RAM`,
+                `Đã giải phóng ${formatBytes(boostResult.freedRamBytes)} RAM`,
+              )}
               {boostResult.freedTempBytes > 0
-                ? ` · ${formatBytes(boostResult.freedTempBytes)} temp`
+                ? tx(
+                    ` · ${formatBytes(boostResult.freedTempBytes)} temp`,
+                    ` · ${formatBytes(boostResult.freedTempBytes)} tệp tạm`,
+                  )
                 : ""}
             </span>
             <span className="text-[11px] text-ink-secondary">
@@ -783,7 +808,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           }`}
         >
           <Heartbeat className="h-3.5 w-3.5" weight="duotone" />
-          <span>Health Check</span>
+          <span>{tx("Health Check", "Kiểm tra sức khỏe")}</span>
         </button>
 
         <button
@@ -798,7 +823,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           }`}
         >
           <Sparkle className="h-3.5 w-3.5" />
-          <span>Deep Cleanup</span>
+          <span>{tx("Deep Cleanup", "Dọn dẹp sâu")}</span>
         </button>
 
         <button
@@ -813,7 +838,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           }`}
         >
           <Code className="h-3.5 w-3.5" />
-          <span>Dev Projects</span>
+          <span>{tx("Dev Projects", "Dự án lập trình")}</span>
         </button>
 
         <button
@@ -828,7 +853,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           }`}
         >
           <HardDrive className="h-3.5 w-3.5" />
-          <span>Large Files</span>
+          <span>{tx("Large Files", "Tệp dung lượng lớn")}</span>
         </button>
       </div>
 

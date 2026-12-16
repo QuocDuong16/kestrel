@@ -56,7 +56,7 @@ export function TitleBar({
   onCheckForUpdates,
   onOpenShortcuts,
 }: TitleBarProps) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -110,7 +110,10 @@ export function TitleBar({
           {updateInfo?.available && (
             <span
               data-testid="update-available-dot"
-              title={`Update v${updateInfo.latestVersion} available`}
+              title={tx(
+                `Update v${updateInfo.latestVersion} available`,
+                `Có bản cập nhật mới v${updateInfo.latestVersion}`,
+              )}
               className="h-1.5 w-1.5 rounded-full bg-sunset-accent ring-2 ring-sunset-soft"
             />
           )}
@@ -127,8 +130,14 @@ export function TitleBar({
         <div
           title={
             downloads.aria2Ready
-              ? `Local extension bridge active on ${bridgeAddress}`
-              : "Kestrel Native engine standing by"
+              ? tx(
+                  `Local extension bridge active on ${bridgeAddress}`,
+                  `Cầu nối tiện ích đang chạy tại ${bridgeAddress}`,
+                )
+              : tx(
+                  "Kestrel Native engine standing by",
+                  "Động cơ Kestrel Native đang sẵn sàng",
+                )
           }
           className="hidden h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border border-border-subtle bg-recessed px-2.5 text-[11.5px] md:flex"
         >
@@ -143,7 +152,9 @@ export function TitleBar({
             <span className="hidden text-ink-muted lg:inline">
               {t("titlebar.bridge")}
             </span>
-            <span className="text-ink-muted lg:hidden">Bridge</span>
+            <span className="text-ink-muted lg:hidden">
+              {tx("Bridge", "Cầu nối")}
+            </span>
             <span className="font-mono text-[11px] text-ink tabular-nums">
               {bridgeAddress}
             </span>
@@ -160,7 +171,7 @@ export function TitleBar({
                 ? formatSpeed(downloads.totalSpeedBytesPerSec)
                 : downloads.aria2Ready
                   ? t("titlebar.nativeReady")
-                  : "standby"}
+                  : tx("standby", "chờ")}
             </span>
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-status-ready-soft px-1 font-mono text-[11px] font-semibold text-status-ready">
               {downloads.activeCount}
@@ -175,7 +186,10 @@ export function TitleBar({
           title={
             updateInfo && !updateInfo.available
               ? updateInfo.message
-              : "Check GitHub Releases for a newer Kestrel version"
+              : tx(
+                  "Check GitHub Releases for a newer Kestrel version",
+                  "Kiểm tra GitHub Releases xem có bản Kestrel mới hơn không",
+                )
           }
           className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
         >
@@ -206,7 +220,11 @@ export function TitleBar({
           aria-label={
             isDark ? "Switch to Twilight Light theme" : "Switch to Midnight Dark theme"
           }
-          title={isDark ? "Switch to Twilight Light" : "Switch to Midnight Dark"}
+          title={
+            isDark
+              ? tx("Switch to Twilight Light", "Chuyển sang giao diện Sáng")
+              : tx("Switch to Midnight Dark", "Chuyển sang giao diện Tối")
+          }
           className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
         >
           {isDark ? (
@@ -223,7 +241,7 @@ export function TitleBar({
           }
           aria-label="Open Settings"
           aria-pressed={activeTab === "settings"}
-          title="Settings"
+          title={t("nav.settings")}
           className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
             activeTab === "settings"
               ? "bg-sky-soft text-sky-text"
@@ -242,7 +260,7 @@ export function TitleBar({
             type="button"
             onClick={() => void minimizeCurrentWindow()}
             aria-label="Minimize window"
-            title="Minimize"
+            title={tx("Minimize", "Thu nhỏ")}
             className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
           >
             <Minus className="h-3.5 w-3.5" />
@@ -251,7 +269,11 @@ export function TitleBar({
             type="button"
             onClick={() => void handleToggleMaximize()}
             aria-label={maximized ? "Restore window" : "Maximize window"}
-            title={maximized ? "Restore" : "Maximize"}
+            title={
+              maximized
+                ? tx("Restore", "Khôi phục kích thước")
+                : tx("Maximize", "Phóng to")
+            }
             className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
           >
             {maximized ? (
@@ -264,7 +286,10 @@ export function TitleBar({
             type="button"
             onClick={() => void closeCurrentWindow()}
             aria-label="Close window"
-            title="Close (releases Dashboard RAM)"
+            title={tx(
+              "Close (releases Dashboard RAM)",
+              "Đóng (giải phóng toàn bộ RAM Dashboard)",
+            )}
             className="flex h-full w-11 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-[#e81123] hover:text-white"
           >
             <X className="h-4 w-4" />

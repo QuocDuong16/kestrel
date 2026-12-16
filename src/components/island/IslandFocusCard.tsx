@@ -14,6 +14,7 @@ import {
   FOCUS_PRESETS,
   type FocusTimerState,
 } from "../../hooks/useFocusTimer";
+import { useI18n } from "../../lib/i18n";
 import type { SystemGlance } from "../../lib/tauri";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
 
@@ -38,6 +39,7 @@ export function IslandFocusCard({
   showBackButton = true,
   onTogglePin,
 }: IslandFocusCardProps) {
+  const { tx } = useI18n();
   const isBreak = timer.phase === "break";
   const isRunning = timer.status === "running";
   const isPaused = timer.status === "paused";
@@ -75,30 +77,30 @@ export function IslandFocusCard({
               <span>
                 {isCompleted
                   ? isBreak
-                    ? "Break Complete"
-                    : "Focus Complete"
+                    ? tx("Break Complete", "Hết giờ nghỉ")
+                    : tx("Focus Complete", "Hoàn thành phiên")
                   : isBreak
-                    ? "Short Break"
-                    : "Focus Timer"}
+                    ? tx("Short Break", "Nghỉ giải lao")
+                    : tx("Focus Timer", "Hẹn giờ tập trung")}
               </span>
               {timer.completedToday > 0 && (
                 <span className="rounded-full bg-island-sky-soft px-1.5 py-0.5 text-[11px] font-medium text-island-sky tabular-nums">
-                  {timer.completedToday} today
+                  {tx(`${timer.completedToday} today`, `${timer.completedToday} hôm nay`)}
                 </span>
               )}
             </div>
             <div className="text-[11px] text-island-ink-muted">
               {isRunning
                 ? isBreak
-                  ? "Recharge · breathe & stretch"
-                  : "Deep work in progress"
+                  ? tx("Recharge · breathe & stretch", "Thư giãn · hít thở & vươn vai")
+                  : tx("Deep work in progress", "Đang tập trung cao độ")
                 : isPaused
-                  ? "Paused — resume when ready"
+                  ? tx("Paused — resume when ready", "Đang tạm dừng — bấm tiếp khi sẵn sàng")
                   : isCompleted
                     ? isBreak
-                      ? "Ready for your next 25m sprint"
-                      : "Great sprint — take a 5m break"
-                    : "Pick a preset & start focusing"}
+                      ? tx("Ready for your next 25m sprint", "Sẵn sàng cho phiên 25 phút tiếp theo")
+                      : tx("Great sprint — take a 5m break", "Xuất sắc — nghỉ ngơi 5 phút nhé")
+                    : tx("Pick a preset & start focusing", "Chọn mốc thời gian & bắt đầu tập trung")}
             </div>
           </div>
         </div>
@@ -113,7 +115,7 @@ export function IslandFocusCard({
               }}
               className="h-6.5 cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2.5 text-[11px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/45 hover:text-island-ink"
             >
-              Back
+              {tx("Back", "Quay lại")}
             </button>
           )}
           <button
@@ -212,7 +214,11 @@ export function IslandFocusCard({
               className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl bg-island-cta px-3.5 text-xs font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover"
             >
               <Play className="h-3.5 w-3.5" weight="fill" />
-              <span>{isBreak ? "Start 25m Focus" : "Start 5m Break"}</span>
+              <span>
+                {isBreak
+                  ? tx("Start 25m Focus", "Tập trung 25p")
+                  : tx("Start 5m Break", "Nghỉ 5 phút")}
+              </span>
             </button>
           ) : isRunning ? (
             <button
@@ -225,7 +231,7 @@ export function IslandFocusCard({
               className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-island-sunset/50 bg-island-sunset-soft px-3.5 text-xs font-semibold text-island-sunset transition-colors hover:border-island-sunset"
             >
               <Pause className="h-3.5 w-3.5" weight="fill" />
-              <span>Pause</span>
+              <span>{tx("Pause", "Tạm dừng")}</span>
             </button>
           ) : (
             <button
@@ -242,7 +248,11 @@ export function IslandFocusCard({
               className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl bg-island-cta px-3.5 text-xs font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover"
             >
               <Play className="h-3.5 w-3.5" weight="fill" />
-              <span>{isPaused ? "Resume" : "Start Focus"}</span>
+              <span>
+                {isPaused
+                  ? tx("Resume", "Tiếp tục")
+                  : tx("Start Focus", "Bắt đầu")}
+              </span>
             </button>
           )}
 
@@ -275,7 +285,9 @@ export function IslandFocusCard({
         </div>
 
         <span className="text-[11px] text-island-ink-faint">
-          {isBreak ? "Next: 25m focus" : "Next: 5m break"}
+          {isBreak
+            ? tx("Next: 25m focus", "Tiếp: tập trung 25p")
+            : tx("Next: 5m break", "Tiếp: nghỉ 5p")}
         </span>
       </div>
 

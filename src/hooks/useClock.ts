@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import type { AppLanguage } from "../lib/tauri";
+
 export interface ClockSnapshot {
   timeShort: string;
   timeFull: string;
@@ -19,31 +21,35 @@ const fullFormatter = new Intl.DateTimeFormat(undefined, {
   hour12: false,
 });
 
-const dateFormatter = new Intl.DateTimeFormat(undefined, {
+const dateFormatterEn = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
   day: "numeric",
 });
 
-function formatSnapshot(now: Date): ClockSnapshot {
+const dateFormatterVi = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
+function formatSnapshot(now: Date, lang?: AppLanguage): ClockSnapshot {
   return {
     timeShort: shortFormatter.format(now),
     timeFull: fullFormatter.format(now),
-    dateLabel: dateFormatter.format(now),
+    dateLabel: (lang === "vi" ? dateFormatterVi : dateFormatterEn).format(now),
   };
 }
 
-export function useClock(): ClockSnapshot {
-  const [snapshot, setSnapshot] = useState<ClockSnapshot>(() =>
-    formatSnapshot(new Date()),
-  );
+export function useClock(lang?: AppLanguage): ClockSnapshot {
+  const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setSnapshot(formatSnapshot(new Date()));
+      setNow(new Date());
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  return snapshot;
+  return formatSnapshot(now, lang);
 }

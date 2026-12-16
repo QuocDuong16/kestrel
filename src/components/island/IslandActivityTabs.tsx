@@ -6,6 +6,8 @@ import {
   Timer,
 } from "@phosphor-icons/react";
 
+import { useI18n } from "../../lib/i18n";
+
 export type IslandTab = "main" | "tools" | "shelf" | "focus";
 
 export const ISLAND_ACTIVITY_TAB_ORDER: readonly IslandTab[] = [
@@ -34,14 +36,15 @@ export function IslandActivityTabs({
   focusActiveLabel,
   onSelectTab,
 }: IslandActivityTabsProps) {
+  const { tx } = useI18n();
   const primaryLabel =
     primaryKind === "download"
       ? typeof downloadProgress === "number"
         ? `DL ${Math.round(downloadProgress)}%`
-        : "Download"
+        : tx("Download", "Đang tải")
       : mediaPlaying
-        ? "Playing"
-        : "Media";
+        ? tx("Playing", "Đang phát")
+        : tx("Media", "Phương tiện");
 
   const tabClass = (isActive: boolean) =>
     `flex h-6 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-[9px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky ${
@@ -108,7 +111,7 @@ export function IslandActivityTabs({
           }`}
           weight="duotone"
         />
-        <span className="truncate">Tools</span>
+        <span className="truncate">{tx("Tools", "Công cụ")}</span>
       </button>
 
       <button
@@ -128,7 +131,7 @@ export function IslandActivityTabs({
           }`}
           weight="duotone"
         />
-        <span className="truncate">Shelf</span>
+        <span className="truncate">{tx("Shelf", "Kệ file")}</span>
         {shelfCount > 0 && (
           <span className="shrink-0 tabular-nums text-[11px] font-semibold text-island-sky">
             {shelfCount}
@@ -156,7 +159,7 @@ export function IslandActivityTabs({
           weight="duotone"
         />
         <span className="truncate tabular-nums">
-          {focusActiveLabel ?? "Focus"}
+          {focusActiveLabel ?? tx("Focus", "Tập trung")}
         </span>
       </button>
     </div>

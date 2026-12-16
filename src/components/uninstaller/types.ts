@@ -74,25 +74,36 @@ export type WorkflowStage =
 export const SCAN_MODE_OPTIONS: {
   id: ScanMode;
   title: string;
+  titleVi: string;
   description: string;
+  descriptionVi: string;
 }[] = [
   {
     id: "safe",
     title: "Safe",
+    titleVi: "An toàn",
     description:
       "Exact install folder, AppData, ~/.config, and core Software keys.",
+    descriptionVi:
+      "Thư mục cài đặt chính xác, AppData, ~/.config và khóa Software cốt lõi.",
   },
   {
     id: "moderate",
     title: "Moderate",
+    titleVi: "Tiêu chuẩn",
     description:
       "Recommended. Adds URL protocols, MuiCache, Run entries, Program Files & shortcuts.",
+    descriptionVi:
+      "Khuyên dùng. Quét thêm giao thức URL, MuiCache, mục Run, Program Files & lối tắt.",
   },
   {
     id: "advanced",
     title: "Advanced",
+    titleVi: "Nâng cao",
     description:
       "Deepest sweep across LocalLow, Temp, Compatibility Store & publisher remnants.",
+    descriptionVi:
+      "Quét sâu nhất trên LocalLow, Temp, Compatibility Store & tệp thừa của nhà phát hành.",
   },
 ];
 

@@ -18,6 +18,7 @@ import {
 import { useClock } from "../hooks/useClock";
 import { useFocusTimer, type FocusPhase } from "../hooks/useFocusTimer";
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   DEFAULT_ISLAND_POSITION,
   EMPTY_DOWNLOADS_SNAPSHOT,
@@ -191,7 +192,12 @@ function extractDroppedHtmlUrl(html: string): string | null {
 }
 
 export function Island() {
-  const clock = useClock();
+  const { lang, tx } = useI18n();
+  const txRef = useRef(tx);
+  useEffect(() => {
+    txRef.current = tx;
+  }, [tx]);
+  const clock = useClock(lang);
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [islandTab, setIslandTab] = useState<IslandTab>("main");
@@ -398,7 +404,9 @@ export function Island() {
         setRecording(null);
         setToast({
           kind: "error",
-          title: st.message ?? "Screen recording failed",
+          title:
+            st.message ??
+            txRef.current("Screen recording failed", "Quay màn hình thất bại"),
         });
       } else {
         setRecording(st);
@@ -449,15 +457,15 @@ export function Island() {
       kind: "success",
       title:
         finishedPhase === "focus"
-          ? "Focus complete — take a 5m break"
-          : "Break complete — ready to focus",
+          ? tx("Focus complete — take a 5m break", "Hết phiên tập trung — nghỉ 5 phút nhé")
+          : tx("Break complete — ready to focus", "Hết giờ nghỉ — sẵn sàng tập trung"),
     });
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       void setIslandToastActive(false);
       toastTimerRef.current = null;
     }, COMPLETED_TOAST_DURATION_MS);
-  }, []);
+  }, [tx]);
 
   const focusTimer = useFocusTimer(handleFocusComplete);
 
@@ -695,11 +703,11 @@ export function Island() {
       void startShelfDrag(ids).catch((err) => {
         showToast({
           kind: "error",
-          title: err instanceof Error ? err.message : "Could not drag file",
+          title: err instanceof Error ? err.message : tx("Could not drag file", "Không thể kéo tệp"),
         });
       });
     },
-    [showToast],
+    [showToast, tx],
   );
 
   const handleCopyShelfItems = useCallback(
@@ -709,11 +717,11 @@ export function Island() {
       } catch (err) {
         showToast({
           kind: "error",
-          title: err instanceof Error ? err.message : "Copy failed",
+          title: err instanceof Error ? err.message : tx("Copy failed", "Sao chép thất bại"),
         });
       }
     },
-    [showToast],
+    [showToast, tx],
   );
 
   const handleRemoveShelfItem = useCallback(async (id: string) => {
@@ -744,7 +752,7 @@ export function Island() {
         setShelfItems(refreshed);
         showToast({
           kind: "queued",
-          title: `Ready on Shelf: ${created.name}`,
+          title: tx(`Ready on Shelf: ${created.name}`, `Sẵn sàng trên Kệ: ${created.name}`),
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -753,12 +761,12 @@ export function Island() {
         } else {
           showToast({
             kind: "error",
-            title: msg || "Conversion failed",
+            title: msg || tx("Conversion failed", "Chuyển đổi thất bại"),
           });
         }
       }
     },
-    [showToast],
+    [showToast, tx],
   );
 
   const handleInstallFfmpegFromShelf = useCallback(async () => {
@@ -768,17 +776,17 @@ export function Island() {
       setFfmpegMissing(false);
       showToast({
         kind: "queued",
-        title: "FFmpeg installed — ready to convert",
+        title: tx("FFmpeg installed — ready to convert", "Đã cài FFmpeg — sẵn sàng chuyển đổi"),
       });
     } catch (err) {
       showToast({
         kind: "error",
-        title: err instanceof Error ? err.message : "FFmpeg install failed",
+        title: err instanceof Error ? err.message : tx("FFmpeg install failed", "Cài FFmpeg thất bại"),
       });
     } finally {
       setInstallingFfmpeg(false);
     }
-  }, [showToast]);
+  }, [showToast, tx]);
 
   const handlePcBoost = useCallback(async () => {
     if (boosting) return;
@@ -793,12 +801,12 @@ export function Island() {
         parts.push(`${formatBytes(result.freedRamBytes)} RAM`);
       }
       if (result.freedTempBytes > 0) {
-        parts.push(`${formatBytes(result.freedTempBytes)} temp`);
+        parts.push(tx(`${formatBytes(result.freedTempBytes)} temp`, `${formatBytes(result.freedTempBytes)} tệp tạm`));
       }
       const summary =
         parts.length > 0
-          ? `Freed ${parts.join(" · ")}`
-          : `Boosted ${result.trimmedProcesses} background apps`;
+          ? tx(`Freed ${parts.join(" · ")}`, `Đã giải phóng ${parts.join(" · ")}`)
+          : tx(`Boosted ${result.trimmedProcesses} background apps`, `Đã tối ưu ${result.trimmedProcesses} ứng dụng nền`);
       showToast({
         kind: "success",
         title: summary,
@@ -808,12 +816,12 @@ export function Island() {
     } catch (err) {
       showToast({
         kind: "error",
-        title: err instanceof Error ? err.message : "PC Boost failed",
+        title: err instanceof Error ? err.message : tx("PC Boost failed", "Tăng tốc PC thất bại"),
       });
     } finally {
       setBoosting(false);
     }
-  }, [boosting, showToast]);
+  }, [boosting, showToast, tx]);
 
   const handleOpenDashboard = useCallback(
     async (tab: DashboardTab) => {
@@ -826,11 +834,11 @@ export function Island() {
       } catch (err) {
         showToast({
           kind: "error",
-          title: err instanceof Error ? err.message : "Could not open Dashboard",
+          title: err instanceof Error ? err.message : tx("Could not open Dashboard", "Không thể mở Bảng điều khiển"),
         });
       }
     },
-    [clearCloseTimer, showToast],
+    [clearCloseTimer, showToast, tx],
   );
 
   const applyIncomingMedia = useCallback(
@@ -998,17 +1006,17 @@ export function Island() {
       }
       showToast({
         kind: "queued",
-        title: `Started: ${activeIntercept.filename}`,
+        title: tx(`Started: ${activeIntercept.filename}`, `Đang tải: ${activeIntercept.filename}`),
       });
     } catch (err) {
       showToast({
         kind: "error",
-        title: err instanceof Error ? err.message : "Failed to start download",
+        title: err instanceof Error ? err.message : tx("Failed to start download", "Không thể bắt đầu tải"),
       });
     } finally {
       setConfirmingIntercept(false);
     }
-  }, [activeIntercept, interceptQuality, pendingIntercepts, showToast]);
+  }, [activeIntercept, interceptQuality, pendingIntercepts, showToast, tx]);
 
   const handleOpenInterceptOptions = useCallback(async () => {
     if (!activeIntercept) return;
@@ -1056,7 +1064,7 @@ export function Island() {
           if (item.status === "complete") {
             showToast({
               kind: "success",
-              title: `Done: ${item.filename}`,
+              title: tx(`Done: ${item.filename}`, `Xong: ${item.filename}`),
               itemId: item.id,
               filename: item.filename,
               fileSizeBytes: item.totalBytes || item.completedBytes,
@@ -1065,7 +1073,7 @@ export function Island() {
           } else if (item.status === "error") {
             showToast({
               kind: "error",
-              title: `Failed: ${item.filename}`,
+              title: tx(`Failed: ${item.filename}`, `Lỗi: ${item.filename}`),
               itemId: item.id,
             });
           }
@@ -1079,7 +1087,7 @@ export function Island() {
       downloadsHydratedRef.current = true;
       setDownloads(snap);
     },
-    [showToast],
+    [showToast, tx],
   );
 
   useEffect(() => {
@@ -1657,18 +1665,18 @@ export function Island() {
 
   const dockBadgeLabel = draggingWindow
     ? dragCandidateDock === "left"
-      ? "← Snap Left Notch"
+      ? tx("← Snap Left Notch", "← Gắn cạnh trái")
       : dragCandidateDock === "right"
-        ? "Snap Right Notch →"
+        ? tx("Snap Right Notch →", "Gắn cạnh phải →")
         : dragCandidateDock === "top"
-          ? "↑ Snap Top Center"
-          : "Drop to Float"
+          ? tx("↑ Snap Top Center", "↑ Gắn giữa trên")
+          : tx("Drop to Float", "Thả để nổi tự do")
     : islandPosition.dock === "left"
-      ? "Left Notch"
+      ? tx("Left Notch", "Cạnh trái")
       : islandPosition.dock === "right"
-        ? "Right Notch"
+        ? tx("Right Notch", "Cạnh phải")
         : islandPosition.dock === "floating"
-          ? "Floating"
+          ? tx("Floating", "Nổi tự do")
           : null;
 
   return (
@@ -1895,7 +1903,7 @@ export function Island() {
                           />
                         </div>
                         <span className="w-8 text-right font-mono font-semibold tabular-nums text-island-sky">
-                          {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+                          {hudEvent.muted ? tx("Mute", "Tắt") : `${hudEvent.percent}%`}
                         </span>
                       </div>
                     </>
@@ -1906,8 +1914,8 @@ export function Island() {
                         {hudEvent.connected
                           ? hudEvent.batteryPercent !== null
                             ? `${hudEvent.batteryPercent}%`
-                            : "Connected"
-                          : "Disconnected"}
+                            : tx("Connected", "Đã kết nối")
+                          : tx("Disconnected", "Ngắt kết nối")}
                       </span>
                     </>
                   ) : hudEvent.kind === "mic" ? (
@@ -1918,7 +1926,7 @@ export function Island() {
                           hudEvent.muted ? "text-rose-300" : "text-amber-300"
                         }`}
                       >
-                        {hudEvent.muted ? "MUTED" : "LIVE"}
+                        {hudEvent.muted ? tx("MUTED", "ĐÃ TẮT") : tx("LIVE", "BẬT")}
                       </span>
                     </>
                   ) : hudEvent.kind === "privacy" ? (
@@ -1944,7 +1952,7 @@ export function Island() {
                             : "text-island-ink-muted"
                         }`}
                       >
-                        {hudEvent.enabled ? "ON" : "OFF"}
+                        {hudEvent.enabled ? tx("ON", "BẬT") : tx("OFF", "TẮT")}
                       </span>
                     </>
                   )}
@@ -1976,7 +1984,10 @@ export function Island() {
                   }}
                   onClick={(event) => event.stopPropagation()}
                   aria-label="Drag to move Dynamic Island"
-                  title="Drag to move Island — snaps to Top, Left, or Right edge"
+                  title={tx(
+                    "Drag to move Island — snaps to Top, Left, or Right edge",
+                    "Kéo để di chuyển Island — tự hít vào cạnh Trên, Trái hoặc Phải",
+                  )}
                   className="flex h-4.5 w-14 shrink-0 cursor-grab items-center justify-center rounded-full border border-transparent bg-island-chip text-island-ink-muted transition-colors hover:border-island-sky/40 hover:bg-island-sky-soft hover:text-island-sky active:cursor-grabbing"
                 >
                   <DotsSix className="h-3.5 w-3.5" weight="bold" />
@@ -1992,11 +2003,11 @@ export function Island() {
                         void handleResetIslandPosition();
                       }}
                       aria-label="Reset Dynamic Island to Top Center"
-                      title="Snap back to Top Center"
+                      title={tx("Snap back to Top Center", "Đưa về giữa cạnh trên")}
                       className="inline-flex h-4.5 cursor-pointer items-center gap-1 rounded-full border border-island-sky/35 bg-island-sky-soft px-2 text-[11px] font-medium leading-none text-island-sky transition-colors hover:border-island-sky"
                     >
                       <CrosshairSimple className="h-3 w-3 shrink-0" />
-                      <span>Center</span>
+                      <span>{tx("Center", "Về giữa")}</span>
                     </button>
                   )}
                 </div>
@@ -2055,11 +2066,14 @@ export function Island() {
                   <div className="space-y-0.5">
                     <div className="text-[13px] font-semibold text-island-ink">
                       {dragHint === "image"
-                        ? "Drop image to download"
-                        : "Drop link to download"}
+                        ? tx("Drop image to download", "Thả ảnh vào để tải xuống")
+                        : tx("Drop link to download", "Thả đường dẫn để tải xuống")}
                     </div>
                     <div className="text-[11px] text-island-ink-muted">
-                      Release to open Quick Download options right here
+                      {tx(
+                        "Release to open Quick Download options right here",
+                        "Thả tay để mở tùy chọn Tải nhanh ngay tại đây",
+                      )}
                     </div>
                   </div>
                 </div>

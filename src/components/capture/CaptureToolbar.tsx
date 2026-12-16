@@ -22,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import { useState } from "react";
 
+import { useI18n } from "../../lib/i18n";
 import type { RecordingFormat } from "../../lib/tauri";
 import {
   CAPTURE_COLORS,
@@ -70,17 +71,18 @@ interface CaptureToolbarProps {
 const TOOL_BUTTONS: {
   id: CaptureTool;
   label: string;
+  labelVi: string;
   shortcut: string;
   Icon: typeof Cursor;
 }[] = [
-  { id: "select", label: "Move / Resize", shortcut: "V", Icon: Cursor },
-  { id: "pen", label: "Freehand Pen", shortcut: "P", Icon: PencilSimple },
-  { id: "arrow", label: "Arrow", shortcut: "A", Icon: ArrowUpRight },
-  { id: "rect", label: "Rectangle", shortcut: "R", Icon: Square },
-  { id: "highlight", label: "Highlighter", shortcut: "H", Icon: Highlighter },
-  { id: "blur", label: "Mosaic Blur (Hide secrets)", shortcut: "B", Icon: GridFour },
-  { id: "text", label: "Add Text", shortcut: "T", Icon: TextT },
-  { id: "eyedropper", label: "Color Picker (8× Loupe)", shortcut: "I", Icon: Eyedropper },
+  { id: "select", label: "Move / Resize", labelVi: "Di chuyển / Đổi cỡ", shortcut: "V", Icon: Cursor },
+  { id: "pen", label: "Freehand Pen", labelVi: "Bút vẽ tự do", shortcut: "P", Icon: PencilSimple },
+  { id: "arrow", label: "Arrow", labelVi: "Mũi tên", shortcut: "A", Icon: ArrowUpRight },
+  { id: "rect", label: "Rectangle", labelVi: "Hình chữ nhật", shortcut: "R", Icon: Square },
+  { id: "highlight", label: "Highlighter", labelVi: "Bút đánh dấu", shortcut: "H", Icon: Highlighter },
+  { id: "blur", label: "Mosaic Blur (Hide secrets)", labelVi: "Làm mờ ô vuông (Che thông tin nhạy cảm)", shortcut: "B", Icon: GridFour },
+  { id: "text", label: "Add Text", labelVi: "Chèn chữ", shortcut: "T", Icon: TextT },
+  { id: "eyedropper", label: "Color Picker (8× Loupe)", labelVi: "Hút màu (Kính lúp 8×)", shortcut: "I", Icon: Eyedropper },
 ];
 
 export function CaptureToolbar({
@@ -110,6 +112,7 @@ export function CaptureToolbar({
   onPin,
   onCancel,
 }: CaptureToolbarProps) {
+  const { tx } = useI18n();
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
 
   const margin = 10;
@@ -155,7 +158,7 @@ export function CaptureToolbar({
         style={{ left: toolLeft, top: toolTop }}
         className="fixed z-30 flex w-11 flex-col items-center gap-1 rounded-2xl border border-[#2E314A] bg-[#131422]/96 p-1.5 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
       >
-        {TOOL_BUTTONS.map(({ id, label, shortcut, Icon }) => {
+        {TOOL_BUTTONS.map(({ id, label, labelVi, shortcut, Icon }) => {
           const active = activeTool === id;
           return (
             <button
@@ -164,7 +167,7 @@ export function CaptureToolbar({
               data-testid={`capture-tool-${id}`}
               aria-label={label}
               aria-pressed={active}
-              title={`${label} (${shortcut})`}
+              title={`${tx(label, labelVi)} (${shortcut})`}
               onClick={() => onSelectTool(id)}
               className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl transition-colors ${
                 active
@@ -185,7 +188,7 @@ export function CaptureToolbar({
             type="button"
             data-testid="capture-style-trigger"
             aria-label="Color and stroke width"
-            title="Color & Stroke size"
+            title={tx("Color & Stroke size", "Màu mực & Cỡ nét")}
             onClick={() => setStyleMenuOpen((prev) => !prev)}
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] transition-colors hover:border-[#8DB9F0]/60"
           >
@@ -203,7 +206,7 @@ export function CaptureToolbar({
               }`}
             >
               <div className="mb-2 text-[11px] font-medium text-[#A2A4C6]">
-                Ink Color
+                {tx("Ink Color", "Màu mực")}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {CAPTURE_COLORS.map((swatch) => {
@@ -227,7 +230,7 @@ export function CaptureToolbar({
               </div>
 
               <div className="mt-3 mb-1.5 text-[11px] font-medium text-[#A2A4C6]">
-                Stroke &amp; Text Size
+                {tx("Stroke & Text Size", "Cỡ nét & Cỡ chữ")}
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {STROKE_PRESETS.map((preset) => {
@@ -261,7 +264,7 @@ export function CaptureToolbar({
           disabled={!canUndo}
           onClick={onUndo}
           aria-label="Undo annotation"
-          title="Undo (Ctrl+Z)"
+          title={tx("Undo (Ctrl+Z)", "Hoàn tác (Ctrl+Z)")}
           className="flex h-7 w-8 cursor-pointer items-center justify-center rounded-xl text-[#B6B8D6] transition-colors hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8] disabled:cursor-not-allowed disabled:opacity-35"
         >
           <ArrowArcLeft className="h-3.5 w-3.5" />
@@ -273,7 +276,7 @@ export function CaptureToolbar({
           disabled={!canRedo}
           onClick={onRedo}
           aria-label="Redo annotation"
-          title="Redo (Ctrl+Y)"
+          title={tx("Redo (Ctrl+Y)", "Làm lại (Ctrl+Y)")}
           className="flex h-7 w-8 cursor-pointer items-center justify-center rounded-xl text-[#B6B8D6] transition-colors hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8] disabled:cursor-not-allowed disabled:opacity-35"
         >
           <ArrowArcRight className="h-3.5 w-3.5" />
@@ -292,7 +295,7 @@ export function CaptureToolbar({
           data-testid="capture-copy-btn"
           disabled={busyAction !== null}
           onClick={onCopy}
-          title="Copy to Clipboard (Ctrl+C / Enter)"
+          title={tx("Copy to Clipboard (Ctrl+C / Enter)", "Sao chép vào Clipboard (Ctrl+C / Enter)")}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl bg-[#8DB9F0] px-3 text-xs font-semibold text-[#11182B] transition-colors hover:bg-[#A4C8F5] disabled:opacity-55"
         >
           {busyAction === "copy" ? (
@@ -300,7 +303,7 @@ export function CaptureToolbar({
           ) : (
             <Copy className="h-3.5 w-3.5" weight="bold" />
           )}
-          <span>Copy</span>
+          <span>{tx("Copy", "Chép")}</span>
         </button>
 
         <button
@@ -308,7 +311,10 @@ export function CaptureToolbar({
           data-testid="capture-save-btn"
           disabled={busyAction !== null}
           onClick={onSave}
-          title="Quick Save PNG to Screenshots folder (Ctrl+S)"
+          title={tx(
+            "Quick Save PNG to Screenshots folder (Ctrl+S)",
+            "Lưu nhanh PNG vào thư mục Ảnh chụp (Ctrl+S)",
+          )}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/16 disabled:opacity-55"
         >
           {busyAction === "save" ? (
@@ -316,7 +322,7 @@ export function CaptureToolbar({
           ) : (
             <FloppyDisk className="h-3.5 w-3.5 text-[#8DB9F0]" />
           )}
-          <span>Save</span>
+          <span>{tx("Save", "Lưu")}</span>
         </button>
 
         <button
@@ -325,7 +331,7 @@ export function CaptureToolbar({
           disabled={busyAction !== null}
           onClick={onSaveAs}
           aria-label="Save Screenshot As"
-          title="Save As… (Ctrl+Shift+S)"
+          title={tx("Save As… (Ctrl+Shift+S)", "Lưu thành… (Ctrl+Shift+S)")}
           className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#B6B8D6] transition-colors hover:border-[#8DB9F0]/55 hover:text-[#E9E8F8] disabled:opacity-55"
         >
           {busyAction === "save-as" ? (
@@ -340,7 +346,7 @@ export function CaptureToolbar({
           data-testid="capture-ocr-btn"
           disabled={busyAction !== null}
           onClick={onOcr}
-          title="Copy Text via Offline OCR (O)"
+          title={tx("Copy Text via Offline OCR (O)", "Quét chữ ngoại tuyến OCR (O)")}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-2.5 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400/70 hover:bg-emerald-400/25 disabled:opacity-55"
         >
           {busyAction === "ocr" ? (
@@ -356,7 +362,7 @@ export function CaptureToolbar({
           data-testid="capture-qr-btn"
           disabled={busyAction !== null}
           onClick={onQr}
-          title="Scan QR Code Offline (Q)"
+          title={tx("Scan QR Code Offline (Q)", "Quét mã QR ngoại tuyến (Q)")}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/15 px-2 text-xs font-medium text-sky-300 transition-colors hover:border-sky-400/70 hover:bg-sky-400/25 disabled:opacity-55"
         >
           {busyAction === "qr" ? (
@@ -374,7 +380,10 @@ export function CaptureToolbar({
             data-testid="capture-record-btn"
             disabled={busyAction !== null}
             onClick={onRecord}
-            title={`Record Region as ${recordFormat.toUpperCase()} (G)`}
+            title={tx(
+              `Record Region as ${recordFormat.toUpperCase()} (G)`,
+              `Quay vùng chọn định dạng ${recordFormat.toUpperCase()} (G)`,
+            )}
             className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-55"
           >
             {busyAction === "record" ? (
@@ -382,14 +391,17 @@ export function CaptureToolbar({
             ) : (
               <Record className="h-3.5 w-3.5 text-rose-400" weight="fill" />
             )}
-            <span>Rec</span>
+            <span>{tx("Rec", "Quay")}</span>
           </button>
           <button
             type="button"
             data-testid="capture-record-format-btn"
             disabled={busyAction !== null}
             onClick={onToggleRecordFormat}
-            title="Switch recording format between MP4 and GIF"
+            title={tx(
+              "Switch recording format between MP4 and GIF",
+              "Chuyển định dạng quay giữa MP4 và GIF",
+            )}
             className="h-full cursor-pointer border-l border-rose-400/30 px-1.5 font-mono text-[10px] font-bold uppercase text-rose-200 transition-colors hover:bg-rose-500/30 disabled:opacity-55"
           >
             {recordFormat}
@@ -401,7 +413,10 @@ export function CaptureToolbar({
           data-testid="capture-pin-btn"
           disabled={busyAction !== null}
           onClick={onPin}
-          title="Pin Screenshot on top of Desktop (Ctrl+P)"
+          title={tx(
+            "Pin Screenshot on top of Desktop (Ctrl+P)",
+            "Ghim ảnh nổi trên màn hình (Ctrl+P)",
+          )}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/16 disabled:opacity-55"
         >
           {busyAction === "pin" ? (
@@ -409,7 +424,7 @@ export function CaptureToolbar({
           ) : (
             <PushPin className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
           )}
-          <span>Pin</span>
+          <span>{tx("Pin", "Ghim")}</span>
         </button>
 
         <button
@@ -417,7 +432,10 @@ export function CaptureToolbar({
           data-testid="capture-shelf-btn"
           disabled={busyAction !== null}
           onClick={onSendToShelf}
-          title="Send straight to Dynamic Island File Shelf"
+          title={tx(
+            "Send straight to Dynamic Island File Shelf",
+            "Gửi thẳng vào Kệ file trên Dynamic Island",
+          )}
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#F5B69E]/35 bg-[#F5B69E]/15 px-2.5 text-xs font-medium text-[#F5B69E] transition-colors hover:border-[#F5B69E]/70 hover:bg-[#F5B69E]/25 disabled:opacity-55"
         >
           {busyAction === "shelf" ? (
@@ -425,7 +443,7 @@ export function CaptureToolbar({
           ) : (
             <Paperclip className="h-3.5 w-3.5" weight="duotone" />
           )}
-          <span>Shelf</span>
+          <span>{tx("Shelf", "Kệ")}</span>
         </button>
 
         <button
@@ -433,7 +451,7 @@ export function CaptureToolbar({
           data-testid="capture-cancel-btn"
           onClick={onCancel}
           aria-label="Cancel capture"
-          title="Cancel (Esc)"
+          title={tx("Cancel (Esc)", "Hủy (Esc)")}
           className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A2A4C6] transition-colors hover:border-rose-400/50 hover:text-rose-300"
         >
           <X className="h-3.5 w-3.5" />

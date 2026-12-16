@@ -60,6 +60,7 @@ import {
   type UpdateProgressEvent,
   type WhatsNewNotice,
 } from "../lib/tauri";
+import { useI18n } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 import { CleanerView } from "./CleanerView";
 import { DownloadOptionsModal } from "./DownloadOptionsModal";
@@ -77,6 +78,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ initialTab }: DashboardProps) {
+  const { tx } = useI18n();
   const { theme, setTheme, toggleTheme, syncFromSettings } = useTheme();
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -641,7 +643,12 @@ export function Dashboard({ initialTab }: DashboardProps) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-ready-dot" />
-                    <span>Updated to Kestrel v{whatsNew.version}</span>
+                    <span>
+                      {tx(
+                        `Updated to Kestrel v${whatsNew.version}`,
+                        `Đã cập nhật lên Kestrel v${whatsNew.version}`,
+                      )}
+                    </span>
                     {whatsNew.date && (
                       <span className="text-xs font-normal text-ink-muted tabular-nums">
                         {whatsNew.date}
@@ -655,7 +662,10 @@ export function Dashboard({ initialTab }: DashboardProps) {
                     />
                   ) : (
                     <p className="mt-1 text-xs text-ink-secondary">
-                      Kestrel has been updated to v{whatsNew.version}.
+                      {tx(
+                        `Kestrel has been updated to v${whatsNew.version}.`,
+                        `Kestrel đã được cập nhật lên phiên bản v${whatsNew.version}.`,
+                      )}
                     </p>
                   )}
                 </div>
@@ -681,7 +691,10 @@ export function Dashboard({ initialTab }: DashboardProps) {
                   <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sunset-accent" />
                     <span>
-                      Update Available: Kestrel v{updateInfo.latestVersion}
+                      {tx(
+                        `Update Available: Kestrel v${updateInfo.latestVersion}`,
+                        `Có bản cập nhật mới: Kestrel v${updateInfo.latestVersion}`,
+                      )}
                     </span>
                     {updateInfo.date && (
                       <span className="text-xs font-normal text-ink-muted tabular-nums">
@@ -704,7 +717,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
                     <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                   )}
                   <span>
-                    {installingUpdate ? "Updating..." : "Update & Restart"}
+                    {installingUpdate
+                      ? tx("Updating...", "Đang cập nhật...")
+                      : tx("Update & Restart", "Cập nhật & Khởi động lại")}
                   </span>
                 </button>
               </div>

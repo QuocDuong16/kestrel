@@ -51,12 +51,14 @@ interface I18nContextValue {
   lang: AppLanguage;
   setLanguage: (next: AppLanguage) => Promise<void>;
   t: (key: TranslationKey) => string;
+  tx: (enText: string, viText: string) => string;
 }
 
 const I18nContext = createContext<I18nContextValue>({
   lang: "en",
   setLanguage: async () => {},
   t: (key) => en[key],
+  tx: (enText) => enText,
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -113,9 +115,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     [lang],
   );
 
+  const tx = useCallback(
+    (enText: string, viText: string): string => (lang === "vi" ? viText : enText),
+    [lang],
+  );
+
   const value = useMemo(
-    () => ({ lang, setLanguage, t }),
-    [lang, setLanguage, t],
+    () => ({ lang, setLanguage, t, tx }),
+    [lang, setLanguage, t, tx],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

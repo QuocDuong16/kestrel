@@ -6,6 +6,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type { SystemGlance } from "../../lib/tauri";
 import { FileTypeBadge } from "../FileTypeBadge";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
@@ -37,6 +38,7 @@ export function IslandCompletedCard({
   onOpenFolder,
   onDismiss,
 }: IslandCompletedCardProps) {
+  const { tx } = useI18n();
   const filename =
     toast.filename || toast.title.replace(/^Done:\s*/i, "").trim();
   const folderLabel = compactSaveFolder(toast.saveDir);
@@ -53,7 +55,7 @@ export function IslandCompletedCard({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-island-ready">
               <CheckCircle className="h-3.5 w-3.5 shrink-0" weight="fill" />
-              <span>Download complete</span>
+              <span>{tx("Download complete", "Tải xuống hoàn tất")}</span>
             </div>
             <div
               title={filename}
@@ -64,7 +66,7 @@ export function IslandCompletedCard({
             <div className="mt-0.5 truncate text-[11px] text-island-ink-muted tabular-nums">
               {toast.fileSizeBytes && toast.fileSizeBytes > 0
                 ? formatBytes(toast.fileSizeBytes)
-                : "Saved"}
+                : tx("Saved", "Đã lưu")}
               {folderLabel ? ` · ${folderLabel}` : ""}
             </div>
           </div>
@@ -96,7 +98,7 @@ export function IslandCompletedCard({
           className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-island-cta px-3 text-xs font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
         >
           <ArrowSquareOut className="h-3.5 w-3.5 shrink-0" weight="bold" />
-          <span>Open File</span>
+          <span>{tx("Open File", "Mở tệp")}</span>
         </button>
 
         <button
@@ -109,7 +111,7 @@ export function IslandCompletedCard({
           className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-3 text-xs font-semibold text-island-ink transition-colors hover:border-island-sky/60 hover:bg-island-chip-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-island-sky" />
-          <span>Open Folder</span>
+          <span>{tx("Open Folder", "Mở thư mục")}</span>
         </button>
       </div>
 

@@ -29,7 +29,7 @@ export const en = {
   "settings.islandDock.desc":
     "Drag the grip handle on the Island to snap to Top Center, Left Notch, Right Notch, or Float anywhere.",
   "settings.islandDock.reset": "Reset to Top Center",
-  "settings.autostart.title": "Launch Kestrel at Windows sign-in",
+  "settings.autostart.title": "Launch at startup",
   "settings.autostart.desc":
     "Runs quietly in the System Tray so Dynamic Island and the local download bridge are always ready.",
   "settings.autohide.title": "Auto-hide Dynamic Island when idle",

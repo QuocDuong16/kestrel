@@ -10,6 +10,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   armDownloadUrlRefresh,
   cancelDownloadUrlRefresh,
@@ -29,6 +30,7 @@ export function RefreshUrlModal({
   onClose,
   onRefreshed,
 }: RefreshUrlModalProps) {
+  const { tx } = useI18n();
   const [newUrl, setNewUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [listeningChrome, setListeningChrome] = useState(false);
@@ -142,7 +144,7 @@ export function RefreshUrlModal({
                 id="refresh-url-modal-title"
                 className="text-sm font-semibold text-ink"
               >
-                Refresh Expired Download URL
+                {tx("Refresh Expired Download URL", "Cập nhật link tải mới")}
               </h3>
               <p className="truncate text-xs text-ink-muted">{item.filename}</p>
             </div>
@@ -163,7 +165,12 @@ export function RefreshUrlModal({
         <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
           <div className="rounded-lg border border-border-subtle bg-recessed px-3.5 py-2.5 text-xs">
             <div className="flex items-center justify-between gap-2 text-ink-secondary tabular-nums">
-              <span>Existing progress preserved on disk</span>
+              <span>
+                {tx(
+                  "Existing progress preserved on disk",
+                  "Tiến độ đã tải được giữ nguyên trên ổ đĩa",
+                )}
+              </span>
               <span className="font-semibold text-ink">
                 {item.progress.toFixed(1)}% · {formatBytes(item.completedBytes)}
                 {item.totalBytes > 0 ? ` / ${formatBytes(item.totalBytes)}` : ""}
@@ -180,7 +187,7 @@ export function RefreshUrlModal({
                 htmlFor="refresh-new-url-input"
                 className="text-xs font-medium text-ink"
               >
-                New download link
+                {tx("New download link", "Đường dẫn tải mới")}
               </label>
               <button
                 type="button"
@@ -188,7 +195,7 @@ export function RefreshUrlModal({
                 className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-sky-text transition-colors hover:underline"
               >
                 <ClipboardText className="h-3.5 w-3.5" />
-                <span>Paste from clipboard</span>
+                <span>{tx("Paste from clipboard", "Dán từ bộ nhớ tạm")}</span>
               </button>
             </div>
             <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
@@ -210,12 +217,23 @@ export function RefreshUrlModal({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
                   <Globe className="h-3.5 w-3.5 shrink-0 text-sky-text" />
-                  <span>Or capture automatically from Chrome</span>
+                  <span>
+                    {tx(
+                      "Or capture automatically from Chrome",
+                      "Hoặc tự bắt link mới từ Chrome",
+                    )}
+                  </span>
                 </div>
                 <p className="mt-0.5 text-[11px] text-ink-muted">
                   {listeningChrome
-                    ? "Listening… Re-click the download button on the source page to capture fresh URL & cookies."
-                    : "Arm Kestrel, then click Download again on the original webpage."}
+                    ? tx(
+                        "Listening… Re-click the download button on the source page to capture fresh URL & cookies.",
+                        "Đang chờ… Bấm lại nút Tải trên trang web gốc để lấy link & cookie mới.",
+                      )
+                    : tx(
+                        "Arm Kestrel, then click Download again on the original webpage.",
+                        "Bật lắng nghe, sau đó bấm Tải lại trên trang web gốc.",
+                      )}
                 </p>
               </div>
               <button
@@ -231,7 +249,9 @@ export function RefreshUrlModal({
                   <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                 )}
                 <span>
-                  {listeningChrome ? "Stop Listening" : "Listen from Chrome"}
+                  {listeningChrome
+                    ? tx("Stop Listening", "Ngừng lắng nghe")
+                    : tx("Listen from Chrome", "Chờ từ Chrome")}
                 </span>
               </button>
             </div>
@@ -256,7 +276,7 @@ export function RefreshUrlModal({
               }}
               className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
             >
-              Cancel
+              {tx("Cancel", "Hủy")}
             </button>
             <button
               type="submit"
@@ -268,7 +288,11 @@ export function RefreshUrlModal({
               ) : (
                 <ArrowsClockwise className="h-3.5 w-3.5" />
               )}
-              <span>{submitting ? "Resuming..." : "Refresh & Resume"}</span>
+              <span>
+                {submitting
+                  ? tx("Resuming...", "Đang tiếp tục...")
+                  : tx("Refresh & Resume", "Cập nhật & Tải tiếp")}
+              </span>
             </button>
           </div>
         </form>

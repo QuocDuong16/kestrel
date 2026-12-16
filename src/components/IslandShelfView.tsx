@@ -21,6 +21,7 @@ import {
 import { useMemo, useState } from "react";
 
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import type {
   ConvertAction,
   ConvertProgressEvent,
@@ -98,6 +99,7 @@ export function IslandShelfView({
   onConvert,
   onInstallFfmpeg,
 }: IslandShelfViewProps) {
+  const { tx } = useI18n();
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const quickActions = useMemo<QuickActionDef[]>(() => {
@@ -109,12 +111,12 @@ export function IslandShelfView({
     if (firstVideo) {
       actions.push({
         action: "compress-video",
-        label: "Compress Video",
+        label: tx("Compress Video", "Nén video"),
         targetIds: [firstVideo.id],
       });
       actions.push({
         action: "extract-mp3",
-        label: "Extract MP3",
+        label: tx("Extract MP3", "Tách MP3"),
         targetIds: [firstVideo.id],
       });
     } else if (firstImage) {
@@ -138,13 +140,16 @@ export function IslandShelfView({
     if (items.length > 1 || nonArchiveCount > 0) {
       actions.push({
         action: "compress-zip",
-        label: items.length > 1 ? `ZIP (${items.length})` : "Compress ZIP",
+        label:
+          items.length > 1
+            ? `ZIP (${items.length})`
+            : tx("Compress ZIP", "Nén ZIP"),
         targetIds: items.map((it) => it.id),
       });
     }
 
     return actions;
-  }, [items]);
+  }, [items, tx]);
 
   const isConverting = convertProgress !== null && !convertProgress.done;
 
@@ -168,7 +173,7 @@ export function IslandShelfView({
             <Paperclip className="h-3.5 w-3.5" weight="duotone" />
           </span>
           <span className="text-[12.5px] font-semibold text-island-ink">
-            File Shelf
+            {tx("File Shelf", "Kệ file")}
           </span>
           <span className="rounded-full bg-island-chip-hover px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-island-ink-muted">
             {items.length}
@@ -182,7 +187,9 @@ export function IslandShelfView({
               }}
               className="cursor-pointer rounded-full border border-island-chip-border bg-island-chip px-2 py-0.5 text-[11px] font-medium text-island-ink-muted transition-colors hover:border-island-sky/45 hover:text-island-ink"
             >
-              {hasOtherActivity ? "Now Playing" : "Overview"}
+              {hasOtherActivity
+                ? tx("Now Playing", "Đang phát")
+                : tx("Overview", "Tổng quan")}
             </button>
           )}
         </div>
@@ -197,11 +204,14 @@ export function IslandShelfView({
                 onDragItems(items.map((it) => it.id));
               }}
               onClick={(event) => event.stopPropagation()}
-              title="Drag all shelf files into another app"
+              title={tx(
+                "Drag all shelf files into another app",
+                "Kéo tất cả tệp trên Kệ sang ứng dụng khác",
+              )}
               className="flex h-6 cursor-grab items-center gap-1 rounded-full border border-island-sky/35 bg-island-sky-soft px-2 text-[11px] font-semibold text-island-sky transition-colors hover:border-island-sky/60 active:cursor-grabbing"
             >
               <DotsSixVertical className="h-3 w-3" />
-              <span>Drag All</span>
+              <span>{tx("Drag All", "Kéo tất cả")}</span>
             </button>
           )}
           {items.length > 0 && (
@@ -241,10 +251,16 @@ export function IslandShelfView({
         {items.length === 0 ? (
           <div className="flex h-full min-h-[78px] flex-col items-center justify-center rounded-xl border border-dashed border-island-chip-border bg-island-chip px-3 text-center">
             <span className="text-[11.5px] font-medium text-island-ink-secondary">
-              Drop files, images, or press Ctrl+V
+              {tx(
+                "Drop files, images, or press Ctrl+V",
+                "Thả tệp, ảnh vào đây hoặc nhấn Ctrl+V",
+              )}
             </span>
             <span className="mt-0.5 text-[11px] text-island-ink-faint">
-              Hold items here, compress, or drag straight into Zalo / Discord / Gmail
+              {tx(
+                "Hold items here, compress, or drag straight into Zalo / Discord / Gmail",
+                "Giữ tạm tệp, nén nhanh hoặc kéo thả thẳng vào Zalo / Discord / Gmail",
+              )}
             </span>
           </div>
         ) : (
@@ -274,7 +290,10 @@ export function IslandShelfView({
                     </div>
                     <div className="truncate text-[11px] tabular-nums text-island-ink-muted">
                       {item.kind === "folder"
-                        ? `Folder · ${formatBytes(item.sizeBytes)}`
+                        ? tx(
+                            `Folder · ${formatBytes(item.sizeBytes)}`,
+                            `Thư mục · ${formatBytes(item.sizeBytes)}`,
+                          )
                         : item.textPreview
                           ? item.textPreview
                           : formatBytes(item.sizeBytes)}
@@ -357,7 +376,10 @@ export function IslandShelfView({
       ) : ffmpegMissing ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-island-sunset/35 bg-island-sunset-soft px-2.5 py-1.5 text-[11px]">
           <span className="truncate text-island-sunset">
-            FFmpeg required for video/image convert
+            {tx(
+              "FFmpeg required for video/image convert",
+              "Cần FFmpeg để chuyển đổi video/ảnh",
+            )}
           </span>
           <button
             type="button"
@@ -373,7 +395,11 @@ export function IslandShelfView({
             ) : (
               <DownloadSimple className="h-3 w-3" />
             )}
-            <span>{installingFfmpeg ? "Installing…" : "Install FFmpeg"}</span>
+            <span>
+              {installingFfmpeg
+                ? tx("Installing…", "Đang cài…")
+                : tx("Install FFmpeg", "Cài FFmpeg")}
+            </span>
           </button>
         </div>
       ) : quickActions.length > 0 ? (

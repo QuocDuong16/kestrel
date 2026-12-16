@@ -120,7 +120,7 @@ export function SettingsView({
   onCheckForUpdates,
   onReplayOnboarding,
 }: SettingsViewProps) {
-  const { lang, setLanguage, t } = useI18n();
+  const { lang, setLanguage, t, tx } = useI18n();
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   const downloadConnections = appSettings?.downloadConnections ?? 16;
@@ -300,10 +300,10 @@ export function SettingsView({
               </span>
               <span>
                 <span className="block text-xs font-semibold text-ink">
-                  Twilight Light
+                  {t("settings.appearance.light")}
                 </span>
                 <span className="block text-[11px] text-ink-muted">
-                  Lavender canvas · Indigo ink
+                  {tx("Lavender canvas · Indigo ink", "Nền oải hương · Chữ chàm sâu")}
                 </span>
               </span>
             </span>
@@ -330,10 +330,10 @@ export function SettingsView({
               </span>
               <span>
                 <span className="block text-xs font-semibold text-ink">
-                  Midnight Dark
+                  {t("settings.appearance.dark")}
                 </span>
                 <span className="block text-[11px] text-ink-muted">
-                  Deep slate · Sky &amp; sunset
+                  {tx("Deep slate · Sky & sunset", "Nền tối sâu · Xanh trời & hoàng hôn")}
                 </span>
               </span>
             </span>
@@ -348,10 +348,10 @@ export function SettingsView({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3.5">
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Dynamic Island theme
+              {t("settings.islandTheme.title")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              Sync automatically with the app theme or keep the Island light or dark.
+              {t("settings.islandTheme.desc")}
             </div>
           </div>
           <div
@@ -361,9 +361,9 @@ export function SettingsView({
           >
             {(
               [
-                { id: "follow", label: "Follow App" },
-                { id: "light", label: "Always Light" },
-                { id: "dark", label: "Always Dark" },
+                { id: "follow", label: tx("Follow App", "Theo ứng dụng") },
+                { id: "light", label: tx("Always Light", "Luôn sáng") },
+                { id: "dark", label: tx("Always Dark", "Luôn tối") },
               ] as const
             ).map((opt) => (
               <button
@@ -389,18 +389,18 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Dynamic Island dock position
+              {t("settings.islandDock.title")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              Drag the grip handle on the Island to snap to Top Center, Left/Right Side Notch, or float anywhere.
+              {t("settings.islandDock.desc")}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: "top", label: "Top Center" },
-                { id: "left", label: "Left Notch" },
-                { id: "right", label: "Right Notch" },
+                { id: "top", label: t("onboarding.step1.dockTop") },
+                { id: "left", label: t("onboarding.step1.dockLeft") },
+                { id: "right", label: t("onboarding.step1.dockRight") },
               ] as const
             ).map((opt) => (
               <button
@@ -424,30 +424,33 @@ export function SettingsView({
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
               >
                 <CrosshairSimple className="h-3.5 w-3.5" />
-                <span>Reset</span>
+                <span>{tx("Reset", "Đặt lại")}</span>
               </button>
             )}
           </div>
         </div>
         <SwitchRow
-          title="Launch at startup"
-          description="Start Kestrel automatically in the System Tray when you sign in to Windows."
+          title={t("settings.autostart.title")}
+          description={t("settings.autostart.desc")}
           checked={Boolean(status?.autostartEnabled)}
           onChange={() => void onToggleAutostart()}
         />
         <SwitchRow
-          title="Auto-hide when idle"
-          description="Hide the Dynamic Island pill until a download, media playback, or top-edge hover occurs."
+          title={t("settings.autohide.title")}
+          description={t("settings.autohide.desc")}
           checked={Boolean(status?.autoHideWhenIdle)}
           onChange={() => void onToggleAutoHide()}
         />
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Island global hotkey
+              {tx("Island global hotkey", "Phím tắt toàn cục Dynamic Island")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              Toggle the Dynamic Island from any desktop application.
+              {tx(
+                "Toggle the Dynamic Island from any desktop application.",
+                "Bật hoặc mở rộng Dynamic Island từ bất kỳ ứng dụng nào trên Windows.",
+              )}
             </div>
           </div>
           <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
@@ -457,10 +460,10 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Screenshot capture hotkey
+              {t("settings.capture.title")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              Freeze the screen for Lightshot-style selection, annotations, Blur/Mosaic, and File Shelf drop.
+              {t("settings.capture.desc")}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -486,7 +489,7 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
-              Screenshots quick-save folder
+              {t("settings.capture.folder")}
             </div>
             <div
               title={captureSaveDir}
@@ -501,7 +504,7 @@ export function SettingsView({
             className={ACTION_BTN_CLASS}
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>Change Folder</span>
+            <span>{t("settings.capture.changeFolder")}</span>
           </button>
         </div>
         <div
@@ -511,19 +514,26 @@ export function SettingsView({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
               <Scan className="h-3.5 w-3.5 text-sky-text" weight="bold" />
-              <span>Offline Vietnamese + English OCR (Tesseract 5 LSTM)</span>
+              <span>{t("settings.ocr.title")}</span>
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
               {ocrError ? (
                 <span className="text-status-error">{ocrError}</span>
               ) : ocrStatus?.state === "installing" ? (
                 <span className="tabular-nums text-sky-text">
-                  {ocrStatus.message ?? "Installing Vietnamese OCR pack..."}
+                  {ocrStatus.message ??
+                    tx("Installing Vietnamese OCR pack...", "Đang cài đặt gói OCR Tiếng Việt...")}
                 </span>
               ) : ocrStatus?.vietnameseReady ? (
-                "Active for Capture OCR (O) — RGB color-distance normalization, 3× upscale, unsharp diacritics & Tesseract 5 LSTM."
+                tx(
+                  "Active for Capture OCR (O) — RGB color-distance normalization, 3× upscale, unsharp diacritics & Tesseract 5 LSTM.",
+                  "Đang bật cho Capture OCR (O) — chuẩn hóa màu nền RGB, phóng nét 3×, sắc nét dấu tiếng Việt & Tesseract 5 LSTM.",
+                )
               ) : (
-                "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~32 MB) for accurate Tiếng Việt."
+                tx(
+                  "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~32 MB) for accurate Tiếng Việt.",
+                  "OCR mặc định của Windows chỉ hỗ trợ tiếng Anh. Cài Tesseract 5 + mô hình Tiếng Việt (~32 MB) để đọc dấu chuẩn xác.",
+                )
               )}
             </div>
           </div>
@@ -535,25 +545,28 @@ export function SettingsView({
                 className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
               >
                 <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-                <span>VI + EN Ready</span>
+                <span>{t("settings.ocr.ready")}</span>
               </span>
               <button
                 type="button"
                 data-testid="settings-remove-ocr-btn"
                 disabled={removingOcr}
                 onClick={() => void handleRemoveOcrPack()}
-                title="Remove downloaded Vietnamese OCR models & managed Tesseract"
+                title={tx(
+                  "Remove downloaded Vietnamese OCR models & Tesseract",
+                  "Xóa mô hình OCR Tiếng Việt đã tải và gỡ Tesseract",
+                )}
                 className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
               >
                 {removingOcr ? (
                   <>
                     <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                    <span>Removing...</span>
+                    <span>{t("settings.ocr.removing")}</span>
                   </>
                 ) : (
                   <>
                     <Trash className="h-3.5 w-3.5" />
-                    <span>Remove</span>
+                    <span>{t("settings.ocr.remove")}</span>
                   </>
                 )}
               </button>
@@ -571,14 +584,17 @@ export function SettingsView({
                   <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
                   <span className="tabular-nums">
                     {ocrStatus.progress !== null
-                      ? `Installing (${Math.round(ocrStatus.progress)}%)`
-                      : "Installing..."}
+                      ? tx(
+                          `Installing (${Math.round(ocrStatus.progress)}%)`,
+                          `Đang cài (${Math.round(ocrStatus.progress)}%)`,
+                        )
+                      : tx("Installing...", "Đang cài...")}
                   </span>
                 </>
               ) : (
                 <>
                   <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
-                  <span>Install Vietnamese OCR</span>
+                  <span>{t("settings.ocr.install")}</span>
                 </>
               )}
             </button>
@@ -594,10 +610,10 @@ export function SettingsView({
           </span>
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Keyboard Shortcuts Reference
+              {t("settings.shortcuts.title")}
             </div>
             <div className="text-xs text-ink-muted">
-              Press <kbd className="rounded border border-border-subtle bg-recessed px-1 font-mono text-[11px] text-ink">?</kbd> anywhere in Dashboard to open this cheatsheet quickly.
+              {t("settings.shortcuts.hint")}
             </div>
           </div>
         </div>
@@ -610,8 +626,8 @@ export function SettingsView({
       {/* Smart Boost (Opt-in Background Optimizer) */}
       <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
         <SwitchRow
-          title="Smart Boost (automatic background RAM trim)"
-          description="Automatically runs Zero-UAC PC Boost when RAM exceeds your threshold (30-minute cooldown, paused during fullscreen games & videos)."
+          title={t("settings.smartBoost.title")}
+          description={t("settings.smartBoost.desc")}
           checked={smartBoostEnabled}
           onChange={() =>
             void onUpdateSmartBoost(!smartBoostEnabled, smartBoostThreshold)
@@ -620,10 +636,10 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div>
             <div className="text-[13px] font-medium text-ink">
-              Smart Boost RAM threshold
+              {t("settings.smartBoost.threshold")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              Trigger automatic boost once physical RAM reaches this percentage.
+              {t("settings.smartBoost.thresholdDesc")}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -650,7 +666,7 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
-              Default download folder
+              {t("settings.downloads.folder")}
             </div>
             <div className="mt-0.5 truncate font-mono text-xs text-ink-muted">
               {bridge?.defaultDownloadDir ?? "~/Downloads"}
@@ -662,13 +678,13 @@ export function SettingsView({
             className={ACTION_BTN_CLASS}
           >
             <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Change Folder</span>
+            <span>{t("settings.capture.changeFolder")}</span>
           </button>
         </div>
 
         <SwitchRow
-          title="Auto-sort downloads into category folders (IDM style)"
-          description="Automatically save files into Compressed, Programs, Documents, Music, Video, Images, or Other subfolders inside your download folder."
+          title={t("settings.downloads.autoCategorize")}
+          description={t("settings.downloads.autoCategorizeDesc")}
           checked={autoCategorize}
           onChange={() => void onToggleAutoCategorize()}
         />
@@ -676,11 +692,13 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
-              Max parallel connections
+              {t("settings.downloads.connections")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
-              16 maximizes throttled servers · 8 can run steadier on Gigabit
-              fiber · 64 MB disk cache &amp; 4 MB split active.
+              {tx(
+                "16 maximizes throttled servers · 8 can run steadier on Gigabit fiber · 64 MB disk cache & 4 MB split active.",
+                "16 luồng tối đa hóa tốc độ máy chủ giới hạn băng thông · 8 luồng ổn định trên cáp quang Gigabit.",
+              )}
             </div>
           </div>
           <div
@@ -709,12 +727,19 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
-              FFmpeg binary (1080p/4K merging)
+              {t("settings.downloads.ffmpeg")}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
               {ffmpeg?.installed
-                ? (ffmpeg.path ?? "FFmpeg ready for high-resolution video muxing.")
-                : "Optional static FFmpeg binary downloaded on demand into %LocalAppData%\\kestrel\\bin."}
+                ? (ffmpeg.path ??
+                  tx(
+                    "FFmpeg ready for high-resolution video muxing & screen recording.",
+                    "FFmpeg sẵn sàng cho ghép video 4K và quay màn hình GIF/MP4.",
+                  ))
+                : tx(
+                    "Optional static FFmpeg binary downloaded on demand into %LocalAppData%\\kestrel\\bin.",
+                    "Công cụ FFmpeg tùy chọn được tải theo yêu cầu vào %LocalAppData%\\kestrel\\bin.",
+                  )}
             </div>
           </div>
           {ffmpeg?.installed ? (
@@ -722,7 +747,9 @@ export function SettingsView({
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
                 <span>
-                  {ffmpeg.source === "system" ? "System PATH" : "Installed"}
+                  {ffmpeg.source === "system"
+                    ? t("settings.downloads.ffmpegSystem")
+                    : t("settings.downloads.ffmpegInstalled")}
                 </span>
               </span>
               {ffmpeg.source === "managed" && (
@@ -731,18 +758,21 @@ export function SettingsView({
                   data-testid="settings-remove-ffmpeg-btn"
                   disabled={removingFfmpeg}
                   onClick={() => void handleRemoveFfmpeg()}
-                  title="Remove Kestrel's managed FFmpeg binary"
+                  title={tx(
+                    "Remove Kestrel's managed FFmpeg binary",
+                    "Xóa file FFmpeg do Kestrel tải về",
+                  )}
                   className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
                 >
                   {removingFfmpeg ? (
                     <>
                       <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                      <span>Removing...</span>
+                      <span>{t("settings.ocr.removing")}</span>
                     </>
                   ) : (
                     <>
                       <Trash className="h-3.5 w-3.5" />
-                      <span>Remove</span>
+                      <span>{t("settings.ocr.remove")}</span>
                     </>
                   )}
                 </button>
@@ -762,10 +792,10 @@ export function SettingsView({
               ffmpeg?.state === "extracting" ? (
                 <>
                   <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                  <span>Installing...</span>
+                  <span>{tx("Installing...", "Đang cài...")}</span>
                 </>
               ) : (
-                <span>Install FFmpeg</span>
+                <span>{t("settings.downloads.ffmpegInstall")}</span>
               )}
             </button>
           )}
@@ -781,7 +811,10 @@ export function SettingsView({
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
               {updateInfo?.message ??
-                `Running on ${status?.platform ?? "initializing"} · Closing Dashboard releases WebView2 RAM.`}
+                tx(
+                  `Running on ${status?.platform ?? "initializing"} · Closing Dashboard releases WebView2 RAM.`,
+                  `Đang chạy trên ${status?.platform ?? "khởi tạo"} · Đóng Dashboard sẽ giải phóng toàn bộ RAM WebView2.`,
+                )}
             </div>
           </div>
           <div className="flex items-center gap-2">

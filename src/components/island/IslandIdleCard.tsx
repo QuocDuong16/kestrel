@@ -65,7 +65,7 @@ export function IslandIdleCard({
   onTogglePin,
   onOpenDashboard,
 }: IslandIdleCardProps) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const camActive = (privacy?.camActiveApps.length ?? 0) > 0;
   const micActive = (privacy?.micActiveApps.length ?? 0) > 0;
   const micMuted = Boolean(privacy?.micMuted);
@@ -112,7 +112,7 @@ export function IslandIdleCard({
               <Stop className="h-3 w-3" weight="fill" />
               <span className="tabular-nums">
                 {recording?.state === "finalizing"
-                  ? "Saving..."
+                  ? tx("Saving...", "Đang lưu...")
                   : `${Math.floor((recording?.elapsedSec ?? 0) / 60)
                       .toString()
                       .padStart(2, "0")}:${((recording?.elapsedSec ?? 0) % 60)
@@ -132,10 +132,13 @@ export function IslandIdleCard({
               aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
               title={
                 privacyApp
-                  ? `${privacyApp} using ${camActive && micActive ? "Cam & Mic" : camActive ? "Camera" : "Mic"} — click to ${micMuted ? "unmute" : "mute"} mic`
+                  ? tx(
+                      `${privacyApp} using ${camActive && micActive ? "Cam & Mic" : camActive ? "Camera" : "Mic"} — click to ${micMuted ? "unmute" : "mute"} mic`,
+                      `${privacyApp} đang dùng ${camActive && micActive ? "Cam & Mic" : camActive ? "Camera" : "Mic"} — bấm để ${micMuted ? "bật lại" : "tắt"} mic`,
+                    )
                   : micMuted
-                    ? "Microphone muted — click to unmute"
-                    : "Click to mute microphone globally"
+                    ? tx("Microphone muted — click to unmute", "Mic đang tắt — bấm để bật lại")
+                    : tx("Click to mute microphone globally", "Bấm để tắt micro toàn hệ thống")
               }
               className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors ${
                 micMuted
@@ -174,7 +177,11 @@ export function IslandIdleCard({
             aria-label={
               pinned ? "Unpin and collapse Island" : "Pin Island open"
             }
-            title={pinned ? "Unpin and collapse" : "Pin open"}
+            title={
+              pinned
+                ? tx("Unpin and collapse", "Bỏ ghim và thu gọn")
+                : tx("Pin open", "Ghim mở")
+            }
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-island-chip-border bg-island-chip text-island-ink-muted transition-colors hover:border-island-border hover:bg-island-chip-hover hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
           >
             {pinned ? (
@@ -200,7 +207,7 @@ export function IslandIdleCard({
             onCaptureScreen();
           }}
           aria-label="Capture screenshot"
-          title="Capture Screenshot (Alt+S)"
+          title={tx("Capture Screenshot (Alt+S)", "Chụp & Quay màn hình (Alt+S)")}
           className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Camera className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
@@ -214,7 +221,7 @@ export function IslandIdleCard({
             onOpenShelf();
           }}
           aria-label="Open File Shelf"
-          title="Open File Shelf & Quick Convert"
+          title={tx("Open File Shelf & Quick Convert", "Mở Kệ file & Chuyển đổi nhanh")}
           className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Paperclip className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
@@ -233,7 +240,7 @@ export function IslandIdleCard({
             onOpenFocus();
           }}
           aria-label="Open Focus Timer"
-          title="Focus / Pomodoro Timer"
+          title={tx("Focus / Pomodoro Timer", "Hẹn giờ tập trung / Pomodoro")}
           className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky ${
             focusActiveLabel
               ? "border-island-sky/50 bg-island-sky-soft font-semibold tabular-nums text-island-sky"
@@ -256,7 +263,7 @@ export function IslandIdleCard({
             onOpenDashboard("cleaner");
           }}
           aria-label="Open PC Cleaner & Health Check"
-          title="PC Health Check & Deep Cleaner"
+          title={tx("PC Health Check & Deep Cleaner", "Kiểm tra sức khỏe & Dọn dẹp PC")}
           className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sunset/50 hover:bg-island-sunset-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sunset"
         >
           <Sparkle

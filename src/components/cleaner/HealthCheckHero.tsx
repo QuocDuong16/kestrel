@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 
+import { useI18n } from "../../lib/i18n";
 import type { HealthProgressEvent, HealthStageId } from "../../lib/tauri";
 
 interface HealthCheckHeroProps {
@@ -10,6 +11,7 @@ interface HealthCheckHeroProps {
 interface CalloutConfig {
   id: HealthStageId;
   label: string;
+  labelVi: string;
   positionClass: string;
 }
 
@@ -17,31 +19,37 @@ const FLOATING_CALLOUTS: CalloutConfig[] = [
   {
     id: "network",
     label: "Network Check",
+    labelVi: "Kiểm tra mạng",
     positionClass: "left-3 top-4 sm:left-8 sm:top-5",
   },
   {
     id: "startupApps",
     label: "Startup Apps",
+    labelVi: "Khởi động cùng máy",
     positionClass: "left-2 top-1/2 -translate-y-1/2 sm:left-4",
   },
   {
     id: "spaceCleanup",
     label: "Space Cleanup",
+    labelVi: "Dọn dẹp ổ đĩa",
     positionClass: "bottom-4 left-3 sm:bottom-5 sm:left-8",
   },
   {
     id: "security",
     label: "Windows Security",
+    labelVi: "Bảo mật Windows",
     positionClass: "right-3 top-4 sm:right-8 sm:top-5",
   },
   {
     id: "brokenShortcuts",
     label: "Broken Shortcuts",
+    labelVi: "Lối tắt hỏng",
     positionClass: "bottom-4 right-3 sm:bottom-5 sm:right-8",
   },
 ];
 
 export function HealthCheckHero({ mode, progress }: HealthCheckHeroProps) {
+  const { tx } = useI18n();
   const isScanning = mode === "scanning";
   const currentStage = progress?.currentStage ?? null;
   const completedSet = new Set(progress?.completedStages ?? []);
@@ -405,11 +413,13 @@ export function HealthCheckHero({ mode, progress }: HealthCheckHeroProps) {
                     : "bg-border-strong"
               }`}
             />
-            <span>{callout.label}</span>
+            <span>{tx(callout.label, callout.labelVi)}</span>
             {active && (
               <>
                 <span className="text-border-strong">|</span>
-                <span className="text-sky-text">Scanning...</span>
+                <span className="text-sky-text">
+                  {tx("Scanning...", "Đang quét...")}
+                </span>
               </>
             )}
             {!active && done && badgeText && (

@@ -196,6 +196,7 @@ export function ShortcutsModal({
   islandShortcut = "Alt+K",
   captureShortcut = "Alt+S",
 }: ShortcutsModalProps) {
+  const { t, tx } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -235,10 +236,13 @@ export function ShortcutsModal({
                 id="shortcuts-modal-title"
                 className="text-sm font-semibold text-ink"
               >
-                Keyboard Shortcuts
+                {t("shortcuts.modalTitle")}
               </h2>
               <p className="text-[11px] text-ink-muted">
-                Every hotkey across Dynamic Island, Kestrel Capture, and Dashboard
+                {tx(
+                  "Every hotkey across Dynamic Island, Kestrel Capture, and Dashboard",
+                  "Toàn bộ phím tắt của Dynamic Island, Kestrel Capture và Bảng điều khiển",
+                )}
               </p>
             </div>
           </div>

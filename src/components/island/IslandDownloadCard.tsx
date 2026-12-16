@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { formatEta, formatSpeed } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type {
   DashboardTab,
   DownloadItem,
@@ -48,6 +49,7 @@ export function IslandDownloadCard({
   onOpenFolder,
   onOpenDashboard,
 }: IslandDownloadCardProps) {
+  const { tx } = useI18n();
   return (
     <>
       <div className="flex items-center justify-between gap-2.5">
@@ -71,9 +73,9 @@ export function IslandDownloadCard({
                 }`}
               >
                 {item.status === "paused"
-                  ? "Paused"
+                  ? tx("Paused", "Tạm dừng")
                   : item.phase === "merging"
-                    ? "Merging (FFmpeg)"
+                    ? tx("Merging (FFmpeg)", "Đang ghép (FFmpeg)")
                     : formatSpeed(item.speedBytesPerSec)}
               </span>
               <span aria-hidden="true" className="text-island-ink-faint">
@@ -95,7 +97,7 @@ export function IslandDownloadCard({
                   <span aria-hidden="true" className="text-island-ink-faint">
                     ·
                   </span>
-                  <span>ETA {formatEta(item.etaSeconds)}</span>
+                  <span>{tx("ETA", "Còn")} {formatEta(item.etaSeconds)}</span>
                 </>
               )}
             </div>
@@ -162,12 +164,12 @@ export function IslandDownloadCard({
           {item.status === "paused" ? (
             <>
               <Play className="h-3.5 w-3.5 text-island-sky" />
-              <span>Resume</span>
+              <span>{tx("Resume", "Tiếp tục")}</span>
             </>
           ) : (
             <>
               <Pause className="h-3.5 w-3.5 text-island-sunset" />
-              <span>Pause</span>
+              <span>{tx("Pause", "Tạm dừng")}</span>
             </>
           )}
         </button>
@@ -181,7 +183,7 @@ export function IslandDownloadCard({
           className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2.5 py-1.5 text-[11.5px] font-medium text-island-ink transition-colors hover:border-island-border hover:bg-island-chip-hover"
         >
           <FolderOpen className="h-3.5 w-3.5 text-island-ink-muted" />
-          <span>Folder</span>
+          <span>{tx("Folder", "Thư mục")}</span>
         </button>
 
         <button

@@ -8,16 +8,21 @@ import {
 } from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type {
   DownloadQualityPreset,
   PendingIntercept,
 } from "../../lib/tauri";
 
-const ISLAND_VIDEO_PRESETS: { id: DownloadQualityPreset; label: string }[] = [
-  { id: "best", label: "Best" },
-  { id: "1080p", label: "1080p" },
-  { id: "720p", label: "720p" },
-  { id: "audio", label: "MP3" },
+const ISLAND_VIDEO_PRESETS: {
+  id: DownloadQualityPreset;
+  label: string;
+  labelVi: string;
+}[] = [
+  { id: "best", label: "Best", labelVi: "Cao nhất" },
+  { id: "1080p", label: "1080p", labelVi: "1080p" },
+  { id: "720p", label: "720p", labelVi: "720p" },
+  { id: "audio", label: "MP3", labelVi: "MP3" },
 ];
 
 function extractFolderBasename(rawDir: string): string {
@@ -46,6 +51,7 @@ export function IslandInterceptCard({
   onOpenOptions,
   onConfirm,
 }: IslandInterceptCardProps) {
+  const { tx } = useI18n();
   return (
     <div
       data-testid="island-intercept-card"
@@ -81,7 +87,7 @@ export function IslandInterceptCard({
                 {intercept.fileSizeBytes
                   ? formatBytes(intercept.fileSizeBytes)
                   : intercept.engine === "ytdlp"
-                    ? "Video stream"
+                    ? tx("Video stream", "Luồng video")
                     : "Native ×16"}
               </span>
             </div>
@@ -126,7 +132,7 @@ export function IslandInterceptCard({
                     : "border-island-chip-border bg-island-chip text-island-ink-muted hover:bg-island-chip-hover hover:text-island-ink"
                 }`}
               >
-                {preset.label}
+                {tx(preset.label, preset.labelVi)}
               </button>
             );
           })}
@@ -136,7 +142,7 @@ export function IslandInterceptCard({
           <span className="flex min-w-0 items-center gap-1.5">
             <FolderOpen className="h-3.5 w-3.5 shrink-0 text-island-sunset" />
             <span className="truncate">
-              Save to{" "}
+              {tx("Save to", "Lưu vào")}{" "}
               <strong className="font-medium text-island-ink">
                 {extractFolderBasename(intercept.saveDir)}
               </strong>
@@ -158,7 +164,7 @@ export function IslandInterceptCard({
           }}
           className="h-8 cursor-pointer rounded-xl border border-island-chip-border bg-island-chip px-3 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:bg-island-chip-hover hover:text-island-ink"
         >
-          Cancel
+          {tx("Cancel", "Hủy")}
         </button>
 
         <button
@@ -168,11 +174,14 @@ export function IslandInterceptCard({
             onOpenOptions();
           }}
           aria-label="More download options"
-          title="Rename file or change save folder in Dashboard"
+          title={tx(
+            "Rename file or change save folder in Dashboard",
+            "Đổi tên tệp hoặc chọn thư mục lưu trong Bảng điều khiển",
+          )}
           className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2.5 text-[11.5px] font-medium text-island-ink transition-colors hover:bg-island-chip-hover"
         >
           <SlidersHorizontal className="h-3.5 w-3.5 text-island-sunset" />
-          <span>Options</span>
+          <span>{tx("Options", "Tùy chọn")}</span>
         </button>
 
         <button
@@ -189,7 +198,11 @@ export function IslandInterceptCard({
           ) : (
             <DownloadSimple className="h-3.5 w-3.5" />
           )}
-          <span>{confirming ? "Starting..." : "Start Download"}</span>
+          <span>
+            {confirming
+              ? tx("Starting...", "Đang bắt đầu...")
+              : tx("Start Download", "Bắt đầu tải")}
+          </span>
         </button>
       </div>
     </div>

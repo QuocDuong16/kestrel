@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   cleanupBrokenShortcuts,
   openAppInstallFolder,
@@ -21,6 +22,7 @@ import {
 } from "../lib/tauri";
 
 export function BrokenShortcutsPanel() {
+  const { tx } = useI18n();
   const [scanResult, setScanResult] = useState<BrokenShortcutScanResult | null>(
     null,
   );
@@ -110,14 +112,25 @@ export function BrokenShortcutsPanel() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <LinkBreak className="h-3.5 w-3.5 text-peach-text" />
-            <span>Desktop, Start Menu &amp; Taskbar Shortcut Audit</span>
+            <span>
+              {tx(
+                "Desktop, Start Menu & Taskbar Shortcut Audit",
+                "Kiểm tra lối tắt trên Desktop, Start Menu & Taskbar",
+              )}
+            </span>
           </div>
           <p className="mt-0.5 text-[11.5px] text-ink-muted">
             {loading
-              ? "Scanning .lnk targets across Desktop, Start Menu, and Taskbar…"
+              ? tx(
+                  "Scanning .lnk targets across Desktop, Start Menu, and Taskbar…",
+                  "Đang quét lối tắt .lnk trên Desktop, Start Menu và Taskbar…",
+                )
               : scanResult
-                ? `Checked ${scanResult.scannedCount} shortcuts · ${items.length} broken · ${scanResult.skippedCount} network/system/virtual skipped`
-                : "Ready to scan shortcuts."}
+                ? tx(
+                    `Checked ${scanResult.scannedCount} shortcuts · ${items.length} broken · ${scanResult.skippedCount} network/system/virtual skipped`,
+                    `Đã kiểm tra ${scanResult.scannedCount} lối tắt · ${items.length} bị hỏng · bỏ qua ${scanResult.skippedCount} mục mạng/hệ thống/ảo`,
+                  )
+                : tx("Ready to scan shortcuts.", "Sẵn sàng quét lối tắt.")}
           </p>
         </div>
 
@@ -135,7 +148,9 @@ export function BrokenShortcutsPanel() {
                 }
                 className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:bg-subtle-hover"
               >
-                {selectedIds.size === items.length ? "Select none" : "Select all"}
+                {selectedIds.size === items.length
+                  ? tx("Select none", "Bỏ chọn tất cả")
+                  : tx("Select all", "Chọn tất cả")}
               </button>
               <button
                 type="button"
@@ -150,8 +165,11 @@ export function BrokenShortcutsPanel() {
                 )}
                 <span>
                   {cleaning
-                    ? "Moving to Recycle Bin…"
-                    : `Move ${selectedItems.length} to Recycle Bin`}
+                    ? tx("Moving to Recycle Bin…", "Đang chuyển vào Thùng rác…")
+                    : tx(
+                        `Move ${selectedItems.length} to Recycle Bin`,
+                        `Chuyển ${selectedItems.length} mục vào Thùng rác`,
+                      )}
                 </span>
               </button>
             </>
@@ -165,7 +183,7 @@ export function BrokenShortcutsPanel() {
             <ArrowsClockwise
               className={`h-3.5 w-3.5 text-ink-secondary ${loading ? "animate-spin" : ""}`}
             />
-            <span>Rescan</span>
+            <span>{tx("Rescan", "Quét lại")}</span>
           </button>
         </div>
       </div>
@@ -185,12 +203,10 @@ export function BrokenShortcutsPanel() {
           <span className="inline-flex items-center gap-1.5 text-ink">
             <CheckCircle className="h-3.5 w-3.5 text-status-ready" />
             <span>
-              Moved <strong>{lastReport.trashedFiles.length}</strong> broken
-              shortcut(s) to Recycle Bin
-              {lastReport.failedItems.length > 0
-                ? ` · ${lastReport.failedItems.length} failed`
-                : ""}
-              .
+              {tx(
+                `Moved ${lastReport.trashedFiles.length} broken shortcut(s) to Recycle Bin${lastReport.failedItems.length > 0 ? ` · ${lastReport.failedItems.length} failed` : ""}.`,
+                `Đã chuyển ${lastReport.trashedFiles.length} lối tắt hỏng vào Thùng rác${lastReport.failedItems.length > 0 ? ` · ${lastReport.failedItems.length} lỗi` : ""}.`,
+              )}
             </span>
           </span>
           <button
@@ -198,7 +214,7 @@ export function BrokenShortcutsPanel() {
             onClick={() => setLastReport(null)}
             className="cursor-pointer text-[11px] font-medium text-ink-muted hover:text-ink"
           >
-            Dismiss
+            {tx("Dismiss", "Đóng")}
           </button>
         </div>
       )}
@@ -207,8 +223,10 @@ export function BrokenShortcutsPanel() {
         <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-border-subtle bg-panel-alt px-3 py-2 text-[11.5px] text-ink-secondary">
           <Shield className="h-3.5 w-3.5 shrink-0 text-sky-text" />
           <span>
-            Selected items include Public Desktop or All Users Start Menu
-            shortcuts — Windows will prompt once for Administrator approval.
+            {tx(
+              "Selected items include Public Desktop or All Users Start Menu shortcuts — Windows will prompt once for Administrator approval.",
+              "Các mục đã chọn bao gồm lối tắt dùng chung trên Public Desktop hoặc All Users Start Menu — Windows sẽ hỏi quyền Quản trị một lần.",
+            )}
           </span>
         </div>
       )}
@@ -218,17 +236,24 @@ export function BrokenShortcutsPanel() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
             <CircleNotch className="h-4 w-4 animate-spin text-sky-text" />
-            <span>Inspecting Desktop, Start Menu, and Taskbar shortcuts…</span>
+            <span>
+              {tx(
+                "Inspecting Desktop, Start Menu, and Taskbar shortcuts…",
+                "Đang kiểm tra lối tắt trên Desktop, Start Menu và Taskbar…",
+              )}
+            </span>
           </div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
             <CheckCircle className="h-6 w-6 text-status-ready" />
             <div className="text-sm font-medium text-ink">
-              No broken shortcuts found
+              {tx("No broken shortcuts found", "Không tìm thấy lối tắt hỏng")}
             </div>
             <p className="max-w-md text-xs text-ink-muted">
-              Every local Desktop, Start Menu, and Taskbar shortcut points to an
-              existing file or folder.
+              {tx(
+                "Every local Desktop, Start Menu, and Taskbar shortcut points to an existing file or folder.",
+                "Mọi lối tắt trên Desktop, Start Menu và Taskbar đều trỏ tới tệp hoặc thư mục hợp lệ.",
+              )}
             </p>
           </div>
         ) : (
@@ -265,7 +290,7 @@ export function BrokenShortcutsPanel() {
                       </span>
                     </div>
                     <div className="mt-1 truncate font-mono text-[11px] text-status-error">
-                      Missing target: {item.targetPath}
+                      {tx("Missing target:", "Đích bị thiếu:")} {item.targetPath}
                     </div>
                     <div className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
                       {item.shortcutPath}
@@ -276,7 +301,7 @@ export function BrokenShortcutsPanel() {
                 <button
                   type="button"
                   onClick={() => void openAppInstallFolder(item.shortcutPath)}
-                  title="Reveal shortcut in Explorer"
+                  title={tx("Reveal shortcut in Explorer", "Mở lối tắt trong Explorer")}
                   aria-label={`Reveal ${item.name} in Explorer`}
                   className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                 >

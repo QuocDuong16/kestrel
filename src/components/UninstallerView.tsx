@@ -15,6 +15,7 @@ import {
   type MouseEvent,
 } from "react";
 
+import { useI18n } from "../lib/i18n";
 import {
   checkMsiHealth,
   checkRunningProcesses,
@@ -67,6 +68,7 @@ export function UninstallerView({
   initialUninstallTarget = null,
   onConsumedInitialTarget,
 }: UninstallerViewProps = {}) {
+  const { tx } = useI18n();
   const [subTab, setSubTab] = useState<UninstallerSubTab>("desktop");
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [storeApps, setStoreApps] = useState<InstalledApp[]>([]);
@@ -392,8 +394,8 @@ export function UninstallerView({
           scanMode: "moderate",
           restorePointCreated: false,
           restorePointNote: createRestorePoint
-            ? "Creating System Restore Point..."
-            : "System Restore Point skipped by user.",
+            ? tx("Creating System Restore Point...", "Đang tạo điểm khôi phục hệ thống...")
+            : tx("System Restore Point skipped by user.", "Người dùng đã bỏ qua điểm khôi phục hệ thống."),
           startedAtMs: Date.now(),
         };
         const updatedSessions =
@@ -406,7 +408,10 @@ export function UninstallerView({
               ? {
                   ...prev,
                   busy: true,
-                  busyLabel: `Closing ${processes.length} running process(es)...`,
+                  busyLabel: tx(
+                    `Closing ${processes.length} running process(es)...`,
+                    `Đang đóng ${processes.length} tiến trình đang chạy...`,
+                  ),
                 }
               : prev,
           );
@@ -414,15 +419,20 @@ export function UninstallerView({
         }
 
         let rpCreated = false;
-        let rpNote = "System Restore Point disabled by user.";
+        let rpNote = tx(
+          "System Restore Point disabled by user.",
+          "Người dùng đã tắt điểm khôi phục hệ thống.",
+        );
         if (createRestorePoint) {
           setStage((prev) =>
             prev.kind === "confirm-uninstall"
               ? {
                   ...prev,
                   busy: true,
-                  busyLabel:
+                  busyLabel: tx(
                     "Creating Windows System Restore Point (approve UAC if prompted)...",
+                    "Đang tạo Điểm khôi phục Windows (chấp nhận UAC nếu được hỏi)...",
+                  ),
                 }
               : prev,
           );
@@ -434,7 +444,10 @@ export function UninstallerView({
             rpNote =
               err instanceof Error
                 ? err.message
-                : "Could not create System Restore Point.";
+                : tx(
+                    "Could not create System Restore Point.",
+                    "Không thể tạo Điểm khôi phục hệ thống.",
+                  );
           }
           const savedAfterRp = await savePendingUninstallSession({
             ...initialSession,
@@ -450,7 +463,10 @@ export function UninstallerView({
               ? {
                   ...prev,
                   busy: true,
-                  busyLabel: `Force scanning ${app.displayName}'s files, Uninstall entry, and MSI registration...`,
+                  busyLabel: tx(
+                    `Force scanning ${app.displayName}'s files, Uninstall entry, and MSI registration...`,
+                    `Đang cưỡng chế quét tệp, mục Uninstall và đăng ký MSI của ${app.displayName}...`,
+                  ),
                 }
               : prev,
           );
@@ -469,7 +485,10 @@ export function UninstallerView({
             ? {
                 ...prev,
                 busy: true,
-                busyLabel: `Running ${app.displayName}'s built-in uninstaller...`,
+                busyLabel: tx(
+                  `Running ${app.displayName}'s built-in uninstaller...`,
+                  `Đang chạy trình gỡ cài đặt gốc của ${app.displayName}...`,
+                ),
               }
             : prev,
         );
@@ -515,7 +534,7 @@ export function UninstallerView({
         setStage({ kind: "list" });
       }
     },
-    [runScanIntoReview, stage],
+    [runScanIntoReview, stage, tx],
   );
 
   const handleResumeSession = useCallback(
@@ -553,12 +572,15 @@ export function UninstallerView({
       app,
       resumedAfterReboot: false,
       restorePointCreated: false,
-      restorePointNote: "Manual leftover scan (vendor uninstaller skipped).",
+      restorePointNote: tx(
+        "Manual leftover scan (vendor uninstaller skipped).",
+        "Quét tệp thừa thủ công (bỏ qua trình gỡ gốc).",
+      ),
       nativeResult: null,
       scanMode: "moderate",
       scanning: false,
     });
-  }, []);
+  }, [tx]);
 
   // Step 2 -> Step 3 (Registry) or Step 4 (Files)
   const handleRunScan = useCallback(async () => {
@@ -626,7 +648,11 @@ export function UninstallerView({
           app,
           report: mergeCleanupReports(
             restorePointCreated,
-            restorePointNote || "No leftover files or registry entries found.",
+            restorePointNote ||
+              tx(
+                "No leftover files or registry entries found.",
+                "Không tìm thấy tệp thừa hay khóa Registry nào sót lại.",
+              ),
             null,
             null,
           ),
@@ -639,7 +665,7 @@ export function UninstallerView({
         prev.kind === "uninstall-and-scan" ? { ...prev, scanning: false } : prev,
       );
     }
-  }, [loadAppsAndSessions, stage]);
+  }, [loadAppsAndSessions, stage, tx]);
 
   const toggleItemSelection = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -798,13 +824,15 @@ export function UninstallerView({
             id="uninstaller-heading"
             className="text-base font-semibold tracking-tight text-ink"
           >
-            Deep Uninstaller
+            {tx("Deep Uninstaller", "Gỡ cài đặt sâu")}
           </h2>
           <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
             <ShieldCheck className="h-3.5 w-3.5 text-status-ready" />
             <span>
-              System32 &amp; core Windows paths blocked · Reboot-safe · .reg
-              backup + Recycle Bin
+              {tx(
+                "System32 & core Windows paths blocked · Reboot-safe · .reg backup + Recycle Bin",
+                "Chặn cứng System32 & thư mục lõi Windows · An toàn khi khởi động lại · Sao lưu .reg + Thùng rác",
+              )}
             </span>
           </span>
         </div>
@@ -823,7 +851,7 @@ export function UninstallerView({
             <ArrowsClockwise
               className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
             />
-            <span>Refresh</span>
+            <span>{tx("Refresh", "Làm mới")}</span>
           </button>
         )}
       </header>
@@ -847,7 +875,7 @@ export function UninstallerView({
             }`}
           >
             <Monitor className="h-3.5 w-3.5" />
-            <span>Desktop Apps</span>
+            <span>{tx("Desktop Apps", "Ứng dụng máy tính")}</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
                 subTab === "desktop"
@@ -871,7 +899,7 @@ export function UninstallerView({
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5" />
-            <span>Store Apps</span>
+            <span>{tx("Store Apps", "Ứng dụng Store")}</span>
             {storeLoaded && (
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
@@ -897,7 +925,7 @@ export function UninstallerView({
             }`}
           >
             <LinkBreak className="h-3.5 w-3.5" />
-            <span>Broken Shortcuts</span>
+            <span>{tx("Broken Shortcuts", "Lối tắt hỏng")}</span>
           </button>
         </div>
       )}

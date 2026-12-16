@@ -14,6 +14,8 @@ import {
   X,
 } from "@phosphor-icons/react";
 
+import { useI18n } from "../../lib/i18n";
+
 interface CaptureContextMenuProps {
   x: number;
   y: number;
@@ -59,6 +61,7 @@ export function CaptureContextMenu({
   onClearSelection,
   onCancel,
 }: CaptureContextMenuProps) {
+  const { tx } = useI18n();
   const menuW = 232;
   const menuH = hasSelection ? 430 : 126;
   const margin = 8;
@@ -94,7 +97,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <Copy className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
-              <span>Copy</span>
+              <span>{tx("Copy", "Sao chép")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+C</span>
           </button>
@@ -112,7 +115,7 @@ export function CaptureContextMenu({
                 className="h-3.5 w-3.5 text-[#B4B6D0]"
                 weight="duotone"
               />
-              <span>Save</span>
+              <span>{tx("Save", "Lưu ảnh")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+S</span>
           </button>
@@ -130,7 +133,7 @@ export function CaptureContextMenu({
                 className="h-3.5 w-3.5 text-[#B4B6D0]"
                 weight="duotone"
               />
-              <span>Save As…</span>
+              <span>{tx("Save As…", "Lưu thành…")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">
               Ctrl+⇧+S
@@ -147,7 +150,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <Scan className="h-3.5 w-3.5 text-emerald-300" weight="bold" />
-              <span>Copy Text (OCR)</span>
+              <span>{tx("Copy Text (OCR)", "Quét chữ (OCR)")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">O</span>
           </button>
@@ -162,7 +165,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <QrCode className="h-3.5 w-3.5 text-sky-300" weight="bold" />
-              <span>Scan QR Code</span>
+              <span>{tx("Scan QR Code", "Quét mã QR")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">Q</span>
           </button>
@@ -177,7 +180,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <Record className="h-3.5 w-3.5 text-rose-400" weight="fill" />
-              <span>Record Region</span>
+              <span>{tx("Record Region", "Quay vùng chọn")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">G</span>
           </button>
@@ -192,7 +195,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <PushPin className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
-              <span>Pin to Screen</span>
+              <span>{tx("Pin to Screen", "Ghim lên màn hình")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+P</span>
           </button>
@@ -210,7 +213,7 @@ export function CaptureContextMenu({
                 className="h-3.5 w-3.5 text-[#F5B69E]"
                 weight="duotone"
               />
-              <span>Send to Shelf</span>
+              <span>{tx("Send to Shelf", "Gửi lên Kệ file")}</span>
             </span>
           </button>
 
@@ -226,7 +229,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <ArrowArcLeft className="h-3.5 w-3.5 text-[#B4B6D0]" />
-              <span>Undo</span>
+              <span>{tx("Undo", "Hoàn tác")}</span>
             </span>
             <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+Z</span>
           </button>
@@ -240,7 +243,7 @@ export function CaptureContextMenu({
           >
             <span className="flex items-center gap-2">
               <ArrowCounterClockwise className="h-3.5 w-3.5 text-[#B4B6D0]" />
-              <span>Reselect Area</span>
+              <span>{tx("Reselect Area", "Chọn lại vùng")}</span>
             </span>
           </button>
         </>
@@ -255,7 +258,7 @@ export function CaptureContextMenu({
       >
         <span className="flex items-center gap-2">
           <Eyedropper className="h-3.5 w-3.5 text-amber-300" weight="duotone" />
-          <span>Color Picker (Loupe)</span>
+          <span>{tx("Color Picker (Loupe)", "Hút màu (Kính lúp)")}</span>
         </span>
         <span className="font-mono text-[11px] text-[#8E91B5]">I</span>
       </button>
@@ -269,7 +272,7 @@ export function CaptureContextMenu({
       >
         <span className="flex items-center gap-2">
           <CornersOut className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
-          <span>Select Full Screen</span>
+          <span>{tx("Select Full Screen", "Chọn toàn màn hình")}</span>
         </span>
         <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+A</span>
       </button>
@@ -285,7 +288,7 @@ export function CaptureContextMenu({
       >
         <span className="flex items-center gap-2">
           <X className="h-3.5 w-3.5" weight="bold" />
-          <span>Exit Capture</span>
+          <span>{tx("Exit Capture", "Thoát chụp ảnh")}</span>
         </span>
         <span className="font-mono text-[11px] text-[#F29BA8]/75">Esc</span>
       </button>

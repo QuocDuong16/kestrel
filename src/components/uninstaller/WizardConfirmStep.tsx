@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import { AppIconBadge, WizardStepper } from "./UninstallerShared";
 import {
   SUBTLE_BTN_CLASS,
@@ -33,6 +34,7 @@ export function WizardConfirmStep({
   onContinue,
   onForceUninstall,
 }: WizardConfirmStepProps) {
+  const { tx } = useI18n();
   return (
     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
       <WizardStepper step={1} />
@@ -42,7 +44,10 @@ export function WizardConfirmStep({
           <AppIconBadge app={stage.app} size="lg" />
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-ink">
-              Uninstall {stage.app.displayName}?
+              {tx(
+                `Uninstall ${stage.app.displayName}?`,
+                `Gỡ cài đặt ${stage.app.displayName}?`,
+              )}
             </h3>
             <p className="mt-0.5 text-xs text-ink-secondary">
               {[
@@ -65,7 +70,7 @@ export function WizardConfirmStep({
                 {stage.app.installLocation && (
                   <div className="flex gap-2">
                     <dt className="w-24 shrink-0 text-ink-muted">
-                      Install path
+                      {tx("Install path", "Đường dẫn cài")}
                     </dt>
                     <dd className="min-w-0 break-all font-mono text-ink">
                       {stage.app.installLocation}
@@ -75,13 +80,13 @@ export function WizardConfirmStep({
                 {stage.app.uninstallString && (
                   <div className="flex gap-2">
                     <dt className="w-24 shrink-0 text-ink-muted">
-                      Uninstaller
+                      {tx("Uninstaller", "Trình gỡ")}
                     </dt>
                     <dd className="min-w-0 break-all font-mono text-ink-secondary">
                       <span>{stage.app.uninstallString}</span>
                       {stage.msiHealth?.rewriteIToX && (
                         <span className="ml-2 inline-flex rounded bg-sky-soft px-1.5 py-0.5 font-sans text-[11px] font-medium text-sky-text">
-                          Auto-fix: /I → /X
+                          {tx("Auto-fix: /I → /X", "Tự sửa: /I → /X")}
                         </span>
                       )}
                     </dd>
@@ -95,7 +100,12 @@ export function WizardConfirmStep({
         {stage.checkingProcesses ? (
           <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-3 py-2 text-xs text-ink-muted">
             <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
-            <span>Checking for running application processes...</span>
+            <span>
+              {tx(
+                "Checking for running application processes...",
+                "Đang kiểm tra các tiến trình ứng dụng đang chạy...",
+              )}
+            </span>
           </div>
         ) : (
           stage.processes.length > 0 && (
@@ -104,9 +114,10 @@ export function WizardConfirmStep({
                 <WarningCircle className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-ink">
-                    {stage.app.displayName} is currently running (
-                    {stage.processes.length}{" "}
-                    {stage.processes.length === 1 ? "process" : "processes"})
+                    {tx(
+                      `${stage.app.displayName} is currently running (${stage.processes.length} ${stage.processes.length === 1 ? "process" : "processes"})`,
+                      `${stage.app.displayName} hiện đang chạy (${stage.processes.length} tiến trình)`,
+                    )}
                   </div>
                   <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] text-ink-secondary">
                     {stage.processes.map((proc) => (
@@ -125,7 +136,10 @@ export function WizardConfirmStep({
                       className="h-3.5 w-3.5 accent-cta"
                     />
                     <span>
-                      Close running processes automatically before uninstalling
+                      {tx(
+                        "Close running processes automatically before uninstalling",
+                        "Tự động đóng các tiến trình đang chạy trước khi gỡ",
+                      )}
                     </span>
                   </label>
                 </div>
@@ -143,22 +157,29 @@ export function WizardConfirmStep({
               <Warning className="mt-0.5 h-4 w-4 shrink-0 text-sunset-text" />
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-ink">
-                  Broken MSI installer source auto-detected
+                  {tx(
+                    "Broken MSI installer source auto-detected",
+                    "Tự động phát hiện bộ cài MSI bị hỏng nguồn",
+                  )}
                 </div>
                 <p className="mt-1 text-ink-secondary">
                   {stage.msiHealth.reason ??
-                    "The original .msi package source is missing. Standard MsiExec may fail with error 1612."}
+                    tx(
+                      "The original .msi package source is missing. Standard MsiExec may fail with error 1612.",
+                      "Tệp nguồn .msi gốc đã bị thiếu. Trình gỡ MsiExec chuẩn có thể báo lỗi 1612.",
+                    )}
                 </p>
                 {stage.msiHealth.missingPath && (
                   <p className="mt-1 break-all font-mono text-[11px] text-ink-muted">
-                    Missing source: {stage.msiHealth.missingPath}
+                    {tx("Missing source:", "Nguồn bị thiếu:")}{" "}
+                    {stage.msiHealth.missingPath}
                   </p>
                 )}
                 <p className="mt-1.5 text-[11px] text-ink-secondary">
-                  Use <strong>Force Uninstall &amp; Scan</strong> below to skip
-                  the broken Windows MSI dialog and safely review its files,
-                  Uninstall entry, and MSI registration with .reg backup +
-                  Recycle Bin.
+                  {tx(
+                    "Use Force Uninstall & Scan below to skip the broken Windows MSI dialog and safely review its files, Uninstall entry, and MSI registration with .reg backup + Recycle Bin.",
+                    "Dùng nút Cưỡng chế gỡ & Quét bên dưới để bỏ qua hộp thoại lỗi Windows MSI và duyệt an toàn các tệp, mục Uninstall, đăng ký MSI với sao lưu .reg + Thùng rác.",
+                  )}
                 </p>
               </div>
             </div>
@@ -176,12 +197,16 @@ export function WizardConfirmStep({
             />
             <span>
               <span className="block font-medium text-ink">
-                Create a Windows System Restore Point before uninstalling
+                {tx(
+                  "Create a Windows System Restore Point before uninstalling",
+                  "Tạo Điểm khôi phục hệ thống Windows trước khi gỡ",
+                )}
               </span>
               <span className="mt-0.5 block text-[11px] text-ink-muted">
-                Prompts Windows Administrator (UAC) automatically. Kestrel also
-                saves this session to disk so you can resume leftover scanning
-                even if the uninstaller triggers a reboot.
+                {tx(
+                  "Prompts Windows Administrator (UAC) automatically. Kestrel also saves this session to disk so you can resume leftover scanning even if the uninstaller triggers a reboot.",
+                  "Tự động hỏi quyền Quản trị (UAC). Kestrel cũng lưu phiên này ra đĩa để bạn tiếp tục quét tệp thừa ngay cả khi trình gỡ yêu cầu khởi động lại máy.",
+                )}
               </span>
             </span>
           </label>
@@ -202,7 +227,7 @@ export function WizardConfirmStep({
           onClick={onCancel}
           className={SUBTLE_BTN_CLASS}
         >
-          Cancel
+          {tx("Cancel", "Hủy")}
         </button>
         {stage.msiHealth?.missingSourceDetected && (
           <button
@@ -217,7 +242,7 @@ export function WizardConfirmStep({
             ) : (
               <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span>Force Uninstall &amp; Scan</span>
+            <span>{tx("Force Uninstall & Scan", "Cưỡng chế gỡ & Quét")}</span>
           </button>
         )}
         <button
@@ -231,7 +256,11 @@ export function WizardConfirmStep({
           ) : stage.createRestorePoint ? (
             <Shield className="h-3.5 w-3.5" aria-hidden="true" />
           ) : null}
-          <span>{stage.busy ? "Working..." : "Continue"}</span>
+          <span>
+            {stage.busy
+              ? tx("Working...", "Đang xử lý...")
+              : tx("Continue", "Tiếp tục")}
+          </span>
         </button>
       </div>
     </div>

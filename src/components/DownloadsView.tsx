@@ -38,6 +38,7 @@ import {
   formatEta,
   formatSpeed,
 } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   addBatchDownloads,
   cancelPostDownloadAction,
@@ -131,6 +132,7 @@ export function DownloadsView({
   onClearCompleted,
   onItemAction,
 }: DownloadsViewProps) {
+  const { tx } = useI18n();
   const [filter, setFilter] = useState<DownloadFilter>("all");
   const [urlDraft, setUrlDraft] = useState("");
   const [batchOpen, setBatchOpen] = useState(false);
@@ -206,9 +208,14 @@ export function DownloadsView({
       setBatchDraft("");
       setBatchOpen(false);
       setBatchStatus(
-        `Queued ${res.added} download${res.added === 1 ? "" : "s"}${
-          res.skipped > 0 ? ` (${res.skipped} skipped)` : ""
-        }.`,
+        tx(
+          `Queued ${res.added} download${res.added === 1 ? "" : "s"}${
+            res.skipped > 0 ? ` (${res.skipped} skipped)` : ""
+          }.`,
+          `Đã thêm ${res.added} tệp vào hàng đợi${
+            res.skipped > 0 ? ` (bỏ qua ${res.skipped})` : ""
+          }.`,
+        ),
       );
       window.setTimeout(() => setBatchStatus(null), 4000);
     } finally {
@@ -306,7 +313,7 @@ export function DownloadsView({
             id="downloads-heading"
             className="text-base font-semibold tracking-tight text-ink"
           >
-            Downloads
+            {tx("Downloads", "Tải xuống")}
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -316,7 +323,7 @@ export function DownloadsView({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs text-ink-secondary"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
-                <span>FFmpeg ready (1080p/4K)</span>
+                <span>{tx("FFmpeg ready (1080p/4K)", "FFmpeg sẵn sàng (1080p/4K)")}</span>
               </span>
             ) : (
               <button
@@ -326,7 +333,10 @@ export function DownloadsView({
                   ffmpeg?.state === "downloading" ||
                   ffmpeg?.state === "extracting"
                 }
-                title="Download FFmpeg into %LocalAppData%\kestrel\bin for 1080p/4K yt-dlp merging"
+                title={tx(
+                  "Download FFmpeg into %LocalAppData%\\kestrel\\bin for 1080p/4K yt-dlp merging",
+                  "Tải FFmpeg vào %LocalAppData%\\kestrel\\bin để ghép video 1080p/4K & quay màn hình",
+                )}
                 className={SUBTLE_BTN_CLASS}
               >
                 {ffmpeg?.state === "downloading" ||
@@ -335,16 +345,24 @@ export function DownloadsView({
                     <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                     <span className="tabular-nums">
                       {ffmpeg.state === "extracting"
-                        ? "Extracting FFmpeg..."
+                        ? tx("Extracting FFmpeg...", "Đang giải nén FFmpeg...")
                         : ffmpeg.progress !== null
-                          ? `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`
-                          : "Downloading FFmpeg..."}
+                          ? tx(
+                              `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`,
+                              `Đang tải FFmpeg (${Math.round(ffmpeg.progress)}%)`,
+                            )
+                          : tx("Downloading FFmpeg...", "Đang tải FFmpeg...")}
                     </span>
                   </>
                 ) : (
                   <>
                     <FilmStrip className="h-3.5 w-3.5 text-sunset-text" />
-                    <span>Download FFmpeg (for 1080p/4K)</span>
+                    <span>
+                      {tx(
+                        "Download FFmpeg (for 1080p/4K)",
+                        "Cài FFmpeg (cho 1080p/4K)",
+                      )}
+                    </span>
                   </>
                 )}
               </button>
@@ -355,13 +373,16 @@ export function DownloadsView({
               onClick={() => void onPickDownloadFolder()}
               title={
                 bridge?.defaultDownloadDir
-                  ? `Save folder: ${bridge.defaultDownloadDir}`
-                  : "Change default download folder"
+                  ? tx(
+                      `Save folder: ${bridge.defaultDownloadDir}`,
+                      `Thư mục lưu: ${bridge.defaultDownloadDir}`,
+                    )
+                  : tx("Change default download folder", "Đổi thư mục tải xuống mặc định")
               }
               className={SUBTLE_BTN_CLASS}
             >
               <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-              <span>Change Folder</span>
+              <span>{tx("Change Folder", "Đổi thư mục")}</span>
             </button>
 
             <button
@@ -369,7 +390,7 @@ export function DownloadsView({
               onClick={() => void onOpenDownloadFolder()}
               className={SUBTLE_BTN_CLASS}
             >
-              <span>Open Folder</span>
+              <span>{tx("Open Folder", "Mở thư mục")}</span>
             </button>
           </div>
         </div>
@@ -379,7 +400,10 @@ export function DownloadsView({
             type="url"
             value={urlDraft}
             onChange={(event) => setUrlDraft(event.target.value)}
-            placeholder="Paste direct file URL or YouTube / TikTok link..."
+            placeholder={tx(
+              "Paste direct file URL or YouTube / TikTok link...",
+              "Dán đường dẫn tệp trực tiếp hoặc link YouTube / TikTok...",
+            )}
             aria-label="Download URL"
             required
             className="min-w-[240px] flex-1 border-b border-border-strong bg-transparent pb-1.5 text-[13.5px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
@@ -388,7 +412,7 @@ export function DownloadsView({
             type="text"
             value={filenameDraft}
             onChange={(event) => setFilenameDraft(event.target.value)}
-            placeholder="Filename (optional)"
+            placeholder={tx("Filename (optional)", "Tên tệp (tùy chọn)")}
             aria-label="Optional filename"
             className="w-48 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
           />
@@ -396,18 +420,25 @@ export function DownloadsView({
             type="button"
             data-testid="downloads-batch-toggle"
             onClick={() => setBatchOpen((prev) => !prev)}
-            title="Import multiple URLs at once (one link per line)"
+            title={tx(
+              "Import multiple URLs at once (one link per line)",
+              "Nhập nhiều đường dẫn cùng lúc (mỗi dòng 1 link)",
+            )}
             className={SUBTLE_BTN_CLASS}
           >
             <ListPlus className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Batch</span>
+            <span>{tx("Batch", "Tải hàng loạt")}</span>
           </button>
           <button
             type="submit"
             disabled={submitting || !urlDraft.trim()}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <span>{submitting ? "Adding..." : "Download"}</span>
+            <span>
+              {submitting
+                ? tx("Adding...", "Đang thêm...")
+                : tx("Download", "Tải xuống")}
+            </span>
           </button>
         </div>
 
@@ -419,7 +450,10 @@ export function DownloadsView({
           >
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-ink">
-                Batch Import URLs (1 link per line · max 50)
+                {tx(
+                  "Batch Import URLs (1 link per line · max 50)",
+                  "Nhập danh sách link tải (mỗi dòng 1 link · tối đa 50)",
+                )}
               </span>
               <button
                 type="button"
@@ -440,8 +474,10 @@ export function DownloadsView({
             />
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-ink-muted tabular-nums">
-                {parsedBatchUrls.length} valid HTTP/HTTPS link
-                {parsedBatchUrls.length === 1 ? "" : "s"} detected
+                {tx(
+                  `${parsedBatchUrls.length} valid HTTP/HTTPS link${parsedBatchUrls.length === 1 ? "" : "s"} detected`,
+                  `Phát hiện ${parsedBatchUrls.length} link HTTP/HTTPS hợp lệ`,
+                )}
               </span>
               <button
                 type="button"
@@ -456,8 +492,10 @@ export function DownloadsView({
                   <ListPlus className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  Queue {parsedBatchUrls.length || ""} Link
-                  {parsedBatchUrls.length === 1 ? "" : "s"}
+                  {tx(
+                    `Queue ${parsedBatchUrls.length || ""} Link${parsedBatchUrls.length === 1 ? "" : "s"}`,
+                    `Thêm ${parsedBatchUrls.length || ""} link vào hàng đợi`,
+                  )}
                 </span>
               </button>
             </div>
@@ -471,7 +509,7 @@ export function DownloadsView({
         >
           <label className="inline-flex items-center gap-1.5">
             <Gauge className="h-3.5 w-3.5 text-sky-text" />
-            <span>Speed Limit</span>
+            <span>{tx("Speed Limit", "Giới hạn tốc độ")}</span>
             <select
               aria-label="Global download speed limit"
               data-testid="downloads-speed-limit-select"
@@ -483,7 +521,7 @@ export function DownloadsView({
               }}
               className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
             >
-              <option value={0}>Unlimited</option>
+              <option value={0}>{tx("Unlimited", "Không giới hạn")}</option>
               <option value={2 * 1024 * 1024}>2 MB/s</option>
               <option value={5 * 1024 * 1024}>5 MB/s</option>
               <option value={10 * 1024 * 1024}>10 MB/s</option>
@@ -494,7 +532,7 @@ export function DownloadsView({
 
           <label className="inline-flex items-center gap-1.5">
             <StackSimple className="h-3.5 w-3.5 text-sky-text" />
-            <span>Queue</span>
+            <span>{tx("Queue", "Hàng đợi")}</span>
             <select
               aria-label="Max concurrent downloads"
               data-testid="downloads-max-concurrent-select"
@@ -506,16 +544,16 @@ export function DownloadsView({
               }}
               className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
             >
-              <option value={1}>1 at a time</option>
-              <option value={2}>2 parallel</option>
-              <option value={3}>3 parallel</option>
-              <option value={5}>5 parallel</option>
+              <option value={1}>{tx("1 at a time", "1 tệp mỗi lần")}</option>
+              <option value={2}>{tx("2 parallel", "2 tệp song song")}</option>
+              <option value={3}>{tx("3 parallel", "3 tệp song song")}</option>
+              <option value={5}>{tx("5 parallel", "5 tệp song song")}</option>
             </select>
           </label>
 
           <label className="inline-flex items-center gap-1.5">
             <Power className="h-3.5 w-3.5 text-sunset-text" />
-            <span>When done</span>
+            <span>{tx("When done", "Khi tải xong")}</span>
             <select
               aria-label="Action when download queue finishes"
               data-testid="downloads-post-action-select"
@@ -527,9 +565,9 @@ export function DownloadsView({
               }}
               className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
             >
-              <option value="none">Do nothing</option>
-              <option value="sleep">Sleep PC</option>
-              <option value="shutdown">Shut down PC</option>
+              <option value="none">{tx("Do nothing", "Không làm gì")}</option>
+              <option value="sleep">{tx("Sleep PC", "Ngủ máy (Sleep)")}</option>
+              <option value="shutdown">{tx("Shut down PC", "Tắt máy (Shutdown)")}</option>
             </select>
           </label>
 
@@ -551,11 +589,11 @@ export function DownloadsView({
           <div className="flex items-center gap-2 font-medium">
             <Power className="h-4 w-4 text-sunset-text" weight="bold" />
             <span className="tabular-nums">
-              Queue finished —{" "}
+              {tx("Queue finished —", "Hàng đợi đã xong —")}{" "}
               {countdown.action === "shutdown"
-                ? "Shutting down PC"
-                : "Putting PC to sleep"}{" "}
-              in <strong>{countdown.remainingSecs}s</strong>
+                ? tx("Shutting down PC", "Tắt máy tính")
+                : tx("Putting PC to sleep", "Đưa máy vào chế độ ngủ")}{" "}
+              {tx("in", "sau")} <strong>{countdown.remainingSecs}s</strong>
             </span>
           </div>
           <button
@@ -568,7 +606,7 @@ export function DownloadsView({
             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover"
           >
             <X className="h-3.5 w-3.5" />
-            <span>Cancel</span>
+            <span>{tx("Cancel", "Hủy")}</span>
           </button>
         </div>
       )}
@@ -593,13 +631,17 @@ export function DownloadsView({
                 key={tabKey}
                 type="button"
                 onClick={() => setFilter(tabKey)}
-                className={`-mb-px cursor-pointer border-b-2 py-2.5 font-medium capitalize transition-colors ${
+                className={`-mb-px cursor-pointer border-b-2 py-2.5 font-medium transition-colors ${
                   filter === tabKey
                     ? "border-sky-accent text-ink"
                     : "border-transparent text-ink-muted hover:text-ink"
                 }`}
               >
-                {tabKey}
+                {tabKey === "all"
+                  ? tx("All", "Tất cả")
+                  : tabKey === "active"
+                    ? tx("Active", "Đang tải")
+                    : tx("Completed", "Hoàn tất")}
               </button>
             ))}
           </div>
@@ -615,7 +657,7 @@ export function DownloadsView({
                   {downloads.items
                     .filter((i) => i.status === "active")
                     .reduce((acc, i) => acc + Math.max(1, i.connections), 0)}{" "}
-                  streams · {formatSpeed(downloads.totalSpeedBytesPerSec)}
+                  {tx("streams", "luồng")} · {formatSpeed(downloads.totalSpeedBytesPerSec)}
                 </span>
               </span>
             )}
@@ -633,12 +675,15 @@ export function DownloadsView({
                 onClick={() => void onClearCompleted()}
                 className="cursor-pointer text-ink-secondary transition-colors hover:text-ink"
               >
-                Clear Completed
+                {tx("Clear Completed", "Xóa mục đã xong")}
               </button>
             )}
             <span className="text-ink-muted tabular-nums">
               {filteredItems.length}{" "}
-              {filteredItems.length === 1 ? "transfer" : "transfers"}
+              {tx(
+                filteredItems.length === 1 ? "transfer" : "transfers",
+                "tệp",
+              )}
             </span>
           </div>
         </div>
@@ -647,11 +692,13 @@ export function DownloadsView({
         {filteredItems.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
             <p className="text-[13.5px] font-medium text-ink">
-              No transfers in queue
+              {tx("No transfers in queue", "Chưa có tệp nào trong hàng đợi")}
             </p>
             <p className="mt-1 max-w-md text-xs text-ink-muted">
-              Paste a URL in the command bar above, drop a link onto the Dynamic
-              Island, or connect the Chrome Extension below.
+              {tx(
+                "Paste a URL in the command bar above, drop a link onto the Dynamic Island, or connect the Chrome Extension below.",
+                "Dán link vào thanh trên, thả link trực tiếp vào Dynamic Island hoặc kết nối Tiện ích mở rộng Chrome bên dưới.",
+              )}
             </p>
           </div>
         ) : (
@@ -737,7 +784,7 @@ export function DownloadsView({
                               onClick={() => setInspectedErrorItem(item)}
                               className="shrink-0 cursor-pointer text-[11px] font-medium text-status-error underline-offset-2 transition-colors hover:underline"
                             >
-                              Error
+                              {tx("Error", "Lỗi")}
                             </button>
                           ) : (
                             <span
@@ -749,7 +796,13 @@ export function DownloadsView({
                                     : "text-sky-text"
                               }`}
                             >
-                              {item.status}
+                              {item.status === "complete"
+                                ? tx("Complete", "Hoàn tất")
+                                : item.status === "paused"
+                                  ? tx("Paused", "Tạm dừng")
+                                  : item.status === "queued"
+                                    ? tx("Queued", "Đang chờ")
+                                    : tx("Active", "Đang tải")}
                             </span>
                           )}
                         </div>
@@ -875,7 +928,7 @@ export function DownloadsView({
                               {isMerging ? (
                                 <span className="inline-flex items-center gap-1 font-medium text-sunset-text">
                                   <CircleNotch className="h-3 w-3 animate-spin" />
-                                  <span>Merging with FFmpeg...</span>
+                                  <span>{tx("Merging with FFmpeg...", "Đang ghép bằng FFmpeg...")}</span>
                                 </span>
                               ) : (
                                 <>
@@ -910,7 +963,7 @@ export function DownloadsView({
                                 className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-sky-text transition-colors hover:bg-sky-soft"
                               >
                                 <ArrowsClockwise className="h-3 w-3 shrink-0" />
-                                <span>Refresh URL</span>
+                                <span>{tx("Refresh URL", "Làm mới link")}</span>
                               </button>
                               <button
                                 type="button"
@@ -919,7 +972,7 @@ export function DownloadsView({
                                 className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-status-error transition-colors hover:bg-status-error-soft"
                               >
                                 <WarningCircle className="h-3 w-3 shrink-0" />
-                                <span>View error details</span>
+                                <span>{tx("View error details", "Xem chi tiết lỗi")}</span>
                               </button>
                             </div>
                           )}
@@ -945,7 +998,7 @@ export function DownloadsView({
             {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
           </span>
           <span className="truncate px-2.5 py-1.5 text-[11.5px] text-ink">
-            Chrome Extension Bridge
+            {tx("Chrome Extension Bridge", "Cầu nối Tiện ích Chrome")}
           </span>
         </div>
 
@@ -953,11 +1006,14 @@ export function DownloadsView({
           <button
             type="button"
             onClick={() => void onDownloadExtension()}
-            title="Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions"
+            title={tx(
+              "Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions",
+              "Tải tiện ích Kestrel cho Chrome (.zip) và nạp vào chrome://extensions",
+            )}
             className={COMPACT_BTN_CLASS}
           >
             <DownloadSimple className="h-3 w-3 text-sky-text" />
-            <span>Get Extension (.zip)</span>
+            <span>{tx("Get Extension (.zip)", "Tải Extension (.zip)")}</span>
           </button>
 
           <button
@@ -969,12 +1025,12 @@ export function DownloadsView({
             {copiedMode === "token" ? (
               <>
                 <Check className="h-3 w-3 text-status-ready" />
-                <span>Token Copied</span>
+                <span>{tx("Token Copied", "Đã chép Token")}</span>
               </>
             ) : (
               <>
                 <Copy className="h-3 w-3 text-ink-secondary" />
-                <span>Copy Token</span>
+                <span>{tx("Copy Token", "Chép Token")}</span>
               </>
             )}
           </button>
@@ -988,10 +1044,10 @@ export function DownloadsView({
             {copiedMode === "pairing" ? (
               <>
                 <Check className="h-3 w-3 text-status-ready" />
-                <span>Copied</span>
+                <span>{tx("Copied", "Đã chép")}</span>
               </>
             ) : (
-              <span>Copy Connect JSON</span>
+              <span>{tx("Copy Connect JSON", "Chép JSON kết nối")}</span>
             )}
           </button>
 
@@ -999,13 +1055,16 @@ export function DownloadsView({
             type="button"
             onClick={() => void onRegenerateToken()}
             disabled={!bridge || regeneratingToken}
-            title="Generate a new secret token and revoke the previous one"
+            title={tx(
+              "Generate a new secret token and revoke the previous one",
+              "Tạo mã bảo mật mới và hủy mã cũ",
+            )}
             className={COMPACT_BTN_CLASS}
           >
             <ArrowsClockwise
               className={`h-3 w-3 text-ink-secondary ${regeneratingToken ? "animate-spin" : ""}`}
             />
-            <span>Regenerate</span>
+            <span>{tx("Regenerate", "Tạo mã mới")}</span>
           </button>
         </div>
       </footer>
@@ -1036,7 +1095,7 @@ export function DownloadsView({
                 className={MENU_ITEM_CLASS}
               >
                 <ArrowSquareOut className="h-3.5 w-3.5 text-sky-text" />
-                <span>Open File</span>
+                <span>{tx("Open File", "Mở tệp")}</span>
               </button>
             )}
 
@@ -1055,8 +1114,8 @@ export function DownloadsView({
               <Pulse className="h-3.5 w-3.5 text-sky-text" />
               <span>
                 {expandedDetailsId === contextMenu.item.id
-                  ? "Hide Transfer Details"
-                  : "Transfer Details (Segments)"}
+                  ? tx("Hide Transfer Details", "Ẩn chi tiết tải")
+                  : tx("Transfer Details (Segments)", "Chi tiết luồng & mã kiểm tra")}
               </span>
             </button>
 
@@ -1071,7 +1130,7 @@ export function DownloadsView({
               className={MENU_ITEM_CLASS}
             >
               <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-              <span>Open Containing Folder</span>
+              <span>{tx("Open Containing Folder", "Mở thư mục chứa tệp")}</span>
             </button>
 
             {(contextMenu.item.status === "active" ||
@@ -1094,12 +1153,12 @@ export function DownloadsView({
                   {contextMenu.item.status === "paused" ? (
                     <>
                       <Play className="h-3.5 w-3.5 text-sky-text" />
-                      <span>Resume Download</span>
+                      <span>{tx("Resume Download", "Tiếp tục tải")}</span>
                     </>
                   ) : (
                     <>
                       <Pause className="h-3.5 w-3.5 text-sunset-text" />
-                      <span>Pause Download</span>
+                      <span>{tx("Pause Download", "Tạm dừng tải")}</span>
                     </>
                   )}
                 </button>
@@ -1117,7 +1176,7 @@ export function DownloadsView({
                 className={MENU_ITEM_CLASS}
               >
                 <ArrowsClockwise className="h-3.5 w-3.5 text-sky-text" />
-                <span>Refresh Expired URL...</span>
+                <span>{tx("Refresh Expired URL...", "Cập nhật link mới...")}</span>
               </button>
             )}
 
@@ -1134,8 +1193,8 @@ export function DownloadsView({
               <ArrowCounterClockwise className="h-3.5 w-3.5 text-ink-secondary" />
               <span>
                 {contextMenu.item.status === "error"
-                  ? "Retry Download"
-                  : "Redownload"}
+                  ? tx("Retry Download", "Thử tải lại")
+                  : tx("Redownload", "Tải lại tệp")}
               </span>
             </button>
 
@@ -1151,7 +1210,7 @@ export function DownloadsView({
                 className={MENU_ITEM_CLASS}
               >
                 <WarningCircle className="h-3.5 w-3.5 text-status-error" />
-                <span>View Error Details</span>
+                <span>{tx("View Error Details", "Xem chi tiết lỗi")}</span>
               </button>
             )}
           </div>
@@ -1163,12 +1222,12 @@ export function DownloadsView({
               onClick={() => {
                 const target = contextMenu.item;
                 closeContextMenu();
-                void handleCopyText(target.url, "Copied URL");
+                void handleCopyText(target.url, tx("Copied URL", "Đã chép link"));
               }}
               className={MENU_ITEM_CLASS}
             >
               <Link className="h-3.5 w-3.5 text-ink-secondary" />
-              <span>Copy Download URL</span>
+              <span>{tx("Copy Download URL", "Sao chép link tải")}</span>
             </button>
 
             <button
@@ -1177,12 +1236,12 @@ export function DownloadsView({
               onClick={() => {
                 const target = contextMenu.item;
                 closeContextMenu();
-                void handleCopyText(target.filePath, "Copied file path");
+                void handleCopyText(target.filePath, tx("Copied file path", "Đã chép đường dẫn"));
               }}
               className={MENU_ITEM_CLASS}
             >
               <Copy className="h-3.5 w-3.5 text-ink-secondary" />
-              <span>Copy File Path</span>
+              <span>{tx("Copy File Path", "Sao chép đường dẫn tệp")}</span>
             </button>
           </div>
 
@@ -1201,8 +1260,8 @@ export function DownloadsView({
               <span>
                 {contextMenu.item.status === "complete" ||
                 contextMenu.item.status === "error"
-                  ? "Remove from List"
-                  : "Cancel Download"}
+                  ? tx("Remove from List", "Xóa khỏi danh sách")
+                  : tx("Cancel Download", "Hủy tải xuống")}
               </span>
             </button>
 
@@ -1218,7 +1277,7 @@ export function DownloadsView({
                 className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-status-error transition-colors hover:bg-status-error-soft"
               >
                 <Trash className="h-3.5 w-3.5" />
-                <span>Delete File (Recycle Bin)</span>
+                <span>{tx("Delete File (Recycle Bin)", "Xóa tệp (vào Thùng rác)")}</span>
               </button>
             )}
           </div>

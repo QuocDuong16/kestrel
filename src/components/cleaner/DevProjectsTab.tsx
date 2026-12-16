@@ -10,6 +10,7 @@ import {
 import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type { DeepCleanReport, DevProjectArtifact } from "../../lib/tauri";
 
 interface DevProjectsTabProps {
@@ -30,10 +31,10 @@ interface DevProjectsTabProps {
 }
 
 const AGE_OPTIONS = [
-  { days: 0, label: "Any age" },
-  { days: 7, label: "7+ days" },
-  { days: 14, label: "14+ days" },
-  { days: 30, label: "30+ days" },
+  { days: 0, label: "Any age", labelVi: "Mọi thời điểm" },
+  { days: 7, label: "7+ days", labelVi: "Trên 7 ngày" },
+  { days: 14, label: "14+ days", labelVi: "Trên 14 ngày" },
+  { days: 30, label: "30+ days", labelVi: "Trên 30 ngày" },
 ];
 
 function kindLabel(kind: string): string {
@@ -67,6 +68,7 @@ export function DevProjectsTab({
   onRevealPath,
   onTrashSelected,
 }: DevProjectsTabProps) {
+  const { tx } = useI18n();
   const selectedBytes = useMemo(
     () =>
       artifacts
@@ -82,17 +84,26 @@ export function DevProjectsTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[13px] font-semibold text-ink">
-              Stale Project Build Artifacts
+              {tx("Stale Project Build Artifacts", "Thư mục build dự án cũ")}
             </h3>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Only scans verified{" "}
-              <code className="font-mono">target/</code> (beside{" "}
-              <code className="font-mono">Cargo.toml</code>) and{" "}
+              {tx(
+                "Only scans verified",
+                "Chỉ quét thư mục hợp lệ",
+              )}{" "}
+              <code className="font-mono">target/</code> (
+              {tx("beside", "cạnh")}{" "}
+              <code className="font-mono">Cargo.toml</code>){" "}
+              {tx("and", "và")}{" "}
               <code className="font-mono">node_modules/</code>,{" "}
               <code className="font-mono">.next/</code>,{" "}
-              <code className="font-mono">dist/</code> (beside{" "}
-              <code className="font-mono">package.json</code>). Always moves to
-              Recycle Bin.
+              <code className="font-mono">dist/</code> (
+              {tx("beside", "cạnh")}{" "}
+              <code className="font-mono">package.json</code>).{" "}
+              {tx(
+                "Always moves to Recycle Bin.",
+                "Luôn chuyển vào Thùng rác an toàn.",
+              )}
             </p>
           </div>
           <button
@@ -102,7 +113,7 @@ export function DevProjectsTab({
             className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
           >
             <FolderPlus className="h-3.5 w-3.5 text-sky-text" />
-            <span>Add Workspace Folder</span>
+            <span>{tx("Add Workspace Folder", "Thêm thư mục dự án")}</span>
           </button>
         </div>
 
@@ -132,7 +143,7 @@ export function DevProjectsTab({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[11px] font-medium text-ink-muted">
-              Untouched for:
+              {tx("Untouched for:", "Không sửa trong:")}
             </span>
             {AGE_OPTIONS.map((opt) => (
               <button
@@ -145,7 +156,7 @@ export function DevProjectsTab({
                     : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
                 }`}
               >
-                {opt.label}
+                {tx(opt.label, opt.labelVi)}
               </button>
             ))}
           </div>
@@ -160,7 +171,11 @@ export function DevProjectsTab({
               <ArrowsClockwise
                 className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
               />
-              <span>{scanning ? "Scanning..." : "Scan Workspaces"}</span>
+              <span>
+                {scanning
+                  ? tx("Scanning...", "Đang quét...")
+                  : tx("Scan Workspaces", "Quét thư mục")}
+              </span>
             </button>
             <button
               type="button"
@@ -175,7 +190,10 @@ export function DevProjectsTab({
                 <Trash className="h-3.5 w-3.5" />
               )}
               <span>
-                Move to Recycle Bin ({formatBytes(selectedBytes)})
+                {tx(
+                  `Move to Recycle Bin (${formatBytes(selectedBytes)})`,
+                  `Chuyển vào Thùng rác (${formatBytes(selectedBytes)})`,
+                )}
               </span>
             </button>
           </div>
@@ -187,8 +205,10 @@ export function DevProjectsTab({
           <div className="flex items-center gap-2 font-semibold text-status-ready">
             <CheckCircle className="h-4 w-4 shrink-0" />
             <span>
-              Moved {report.clearedTargets.length} project folder(s) (
-              {formatBytes(report.freedBytes)}) to the Recycle Bin.
+              {tx(
+                `Moved ${report.clearedTargets.length} project folder(s) (${formatBytes(report.freedBytes)}) to the Recycle Bin.`,
+                `Đã chuyển ${report.clearedTargets.length} thư mục dự án (${formatBytes(report.freedBytes)}) vào Thùng rác.`,
+              )}
             </span>
           </div>
         </div>
@@ -199,23 +219,36 @@ export function DevProjectsTab({
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-panel py-12 text-center text-xs text-ink-muted">
           <FolderPlus className="h-5 w-5 opacity-70" />
           <p className="max-w-sm">
-            Pick one or more developer workspace folders (e.g.{" "}
-            <code className="font-mono">C:\Projects</code> or{" "}
-            <code className="font-mono">D:\Workspace</code>) to discover heavy
-            unused <code className="font-mono">target/</code> and{" "}
-            <code className="font-mono">node_modules/</code> directories.
+            {tx(
+              "Pick one or more developer workspace folders (e.g.",
+              "Chọn một hoặc nhiều thư mục chứa dự án lập trình (ví dụ:",
+            )}{" "}
+            <code className="font-mono">C:\Projects</code>{" "}
+            {tx("or", "hoặc")}{" "}
+            <code className="font-mono">D:\Workspace</code>){" "}
+            {tx("to discover heavy unused", "để tìm các thư mục nặng ít dùng như")}{" "}
+            <code className="font-mono">target/</code> {tx("and", "và")}{" "}
+            <code className="font-mono">node_modules/</code>{" "}
+            {tx("directories.", ".")}
           </p>
         </div>
       ) : scanning ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
           <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
-          <span>Scanning workspace manifests and measuring folders...</span>
+          <span>
+            {tx(
+              "Scanning workspace manifests and measuring folders...",
+              "Đang quét dự án và đo dung lượng thư mục...",
+            )}
+          </span>
         </div>
       ) : artifacts.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
           <span>
-            No matching project artifact folders found for the current age
-            filter.
+            {tx(
+              "No matching project artifact folders found for the current age filter.",
+              "Không tìm thấy thư mục build nào khớp bộ lọc thời gian hiện tại.",
+            )}
           </span>
         </div>
       ) : (
@@ -246,8 +279,8 @@ export function DevProjectsTab({
                         </span>
                         <span className="text-[11px] tabular-nums text-ink-muted">
                           {art.ageDays === 0
-                            ? "Modified today"
-                            : `${art.ageDays}d old`}
+                            ? tx("Modified today", "Sửa hôm nay")
+                            : tx(`${art.ageDays}d old`, `${art.ageDays} ngày trước`)}
                         </span>
                       </div>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
@@ -263,7 +296,7 @@ export function DevProjectsTab({
                     <button
                       type="button"
                       onClick={() => onRevealPath(art.path)}
-                      title="Reveal in File Explorer"
+                      title={tx("Reveal in File Explorer", "Mở trong File Explorer")}
                       className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />

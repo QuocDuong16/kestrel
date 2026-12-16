@@ -8,6 +8,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 
+import { useI18n } from "../../lib/i18n";
 import {
   openAppInstallFolder,
   type InstalledApp,
@@ -57,11 +58,12 @@ export function AppIconBadge({
 }
 
 export function WizardStepper({ step }: { step: 1 | 2 | 3 | 4 }) {
+  const { tx } = useI18n();
   const steps = [
-    { num: 1, label: "Confirm" },
-    { num: 2, label: "Uninstall & Scan" },
+    { num: 1, label: tx("Confirm", "Xác nhận") },
+    { num: 2, label: tx("Uninstall & Scan", "Gỡ & Quét") },
     { num: 3, label: "Registry" },
-    { num: 4, label: "Files & Folders" },
+    { num: 4, label: tx("Files & Folders", "Tệp & Thư mục") },
   ] as const;
 
   return (
@@ -117,6 +119,7 @@ export function ResumePendingBanner({
   onResume: (session: PendingUninstallSession) => void;
   onDismiss: (sessionId: string) => void;
 }) {
+  const { tx } = useI18n();
   if (sessions.length === 0) return null;
 
   return (
@@ -135,12 +138,17 @@ export function ResumePendingBanner({
               <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
                 <ClockCounterClockwise className="h-3.5 w-3.5 shrink-0 text-sky-text" />
                 <span className="truncate">
-                  Resume Leftover Scan — {session.app.displayName}
+                  {tx(
+                    `Resume Leftover Scan — ${session.app.displayName}`,
+                    `Tiếp tục quét tệp thừa — ${session.app.displayName}`,
+                  )}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-ink-secondary">
-                Previous uninstall was interrupted (such as a system reboot).
-                Resume scanning remaining files and Registry keys.
+                {tx(
+                  "Previous uninstall was interrupted (such as a system reboot). Resume scanning remaining files and Registry keys.",
+                  "Lần gỡ trước bị gián đoạn (như khi khởi động lại máy). Tiếp tục quét tệp và khóa Registry còn sót lại.",
+                )}
               </p>
             </div>
           </div>
@@ -151,13 +159,13 @@ export function ResumePendingBanner({
               onClick={() => onResume(session)}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover"
             >
-              <span>Resume Scan</span>
+              <span>{tx("Resume Scan", "Tiếp tục quét")}</span>
             </button>
             <button
               type="button"
               onClick={() => onDismiss(session.id)}
               aria-label={`Dismiss pending scan for ${session.app.displayName}`}
-              title="Dismiss"
+              title={tx("Dismiss", "Bỏ qua")}
               className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
             >
               <X className="h-3.5 w-3.5" />
@@ -180,6 +188,7 @@ export function AppContextMenu({
   onStartWizard: (app: InstalledApp) => void;
   onForceScanOnly: (app: InstalledApp) => void;
 }) {
+  const { tx } = useI18n();
   return (
     <div
       role="menu"
@@ -204,7 +213,7 @@ export function AppContextMenu({
           className={MENU_ITEM_CLASS}
         >
           <Trash className="h-3.5 w-3.5 text-sky-text" />
-          <span>Uninstall (4-Step Wizard)</span>
+          <span>{tx("Uninstall (4-Step Wizard)", "Gỡ cài đặt (4 bước)")}</span>
         </button>
 
         {menu.app.installLocation && (
@@ -219,7 +228,7 @@ export function AppContextMenu({
             className={MENU_ITEM_CLASS}
           >
             <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Open Install Folder</span>
+            <span>{tx("Open Install Folder", "Mở thư mục cài đặt")}</span>
           </button>
         )}
 
@@ -235,7 +244,7 @@ export function AppContextMenu({
             className={MENU_ITEM_CLASS}
           >
             <Copy className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Copy Uninstall Command</span>
+            <span>{tx("Copy Uninstall Command", "Sao chép lệnh gỡ cài đặt")}</span>
           </button>
         )}
       </div>
@@ -252,7 +261,7 @@ export function AppContextMenu({
           className={MENU_ITEM_CLASS}
         >
           <MagnifyingGlass className="h-3.5 w-3.5 text-sunset-text" />
-          <span>Force Scan Leftovers</span>
+          <span>{tx("Force Scan Leftovers", "Cưỡng chế quét tệp thừa")}</span>
         </button>
       </div>
     </div>

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { useI18n } from "../../lib/i18n";
+
 export interface SampledPixelPatch {
   x: number;
   y: number;
@@ -27,6 +29,7 @@ export function EyedropperLoupe({
   viewportWidth,
   viewportHeight,
 }: EyedropperLoupeProps) {
+  const { tx } = useI18n();
   const loupeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -111,7 +114,7 @@ export function EyedropperLoupe({
         </div>
       </div>
       <div className="w-full text-center text-[10px] font-medium text-[#8E91B5]">
-        Click HEX · ⇧Click RGB
+        {tx("Click HEX · ⇧Click RGB", "Bấm chép HEX · ⇧Bấm chép RGB")}
       </div>
     </div>
   );

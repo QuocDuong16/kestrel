@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
+import { useI18n } from "../lib/i18n";
 import type { LeftoverItem } from "../lib/tauri";
 
 interface RegistryTreeNode {
@@ -81,6 +82,7 @@ function TreeNodeRow({
   selectedIds: Set<string>;
   onToggleId: (id: string) => void;
 }) {
+  const { tx } = useI18n();
   const childList = [...node.children.values()].sort((a, b) =>
     a.label.localeCompare(b.label),
   );
@@ -134,7 +136,9 @@ function TreeNodeRow({
                   : "bg-sunset-soft text-sunset-text"
               }`}
             >
-              {node.keyItem.confidence}
+              {node.keyItem.confidence === "high"
+                ? tx("high", "cao")
+                : tx(node.keyItem.confidence, "trung bình")}
             </span>
             <span className="hidden truncate text-[11px] text-ink-muted md:inline">
               {node.keyItem.reason}
@@ -181,7 +185,9 @@ function TreeNodeRow({
                         : "bg-sunset-soft text-sunset-text"
                     }`}
                   >
-                    {valItem.confidence}
+                    {valItem.confidence === "high"
+                      ? tx("high", "cao")
+                      : tx(valItem.confidence, "trung bình")}
                   </span>
                 </label>
               </li>

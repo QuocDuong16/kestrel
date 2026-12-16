@@ -12,6 +12,7 @@ import {
 import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import type {
   CleanupCategory,
   CleanupTargetEntry,
@@ -40,32 +41,44 @@ interface DeepCleanupTabProps {
 const CATEGORY_META: {
   key: CleanupCategory;
   label: string;
+  labelVi: string;
   hint: string;
+  hintVi: string;
 }[] = [
   {
     key: "safeTemp",
     label: "Safe Temp",
+    labelVi: "Tệp tạm an toàn",
     hint: "Skips files modified within the last 15 minutes and locked files.",
+    hintVi: "Bỏ qua tệp mới sửa trong 15 phút gần nhất và các tệp đang được dùng.",
   },
   {
     key: "appCache",
     label: "App & Browser Caches",
+    labelVi: "Bộ nhớ đệm Ứng dụng & Trình duyệt",
     hint: "Web & GPU cache folders only — never touches Cookies, Logins, or History.",
+    hintVi: "Chỉ dọn cache Web & GPU — tuyệt đối không đụng vào Cookie, Đăng nhập hay Lịch sử.",
   },
   {
     key: "windowsSystem",
     label: "Windows System Junk (Admin)",
+    labelVi: "Rác hệ thống Windows (Admin)",
     hint: "Static allowlist — prompts native Windows UAC once when selected.",
+    hintVi: "Danh sách an toàn cố định — chỉ hỏi quyền UAC Windows một lần khi chọn.",
   },
   {
     key: "devCache",
     label: "Global Dev Caches",
+    labelVi: "Bộ nhớ đệm Lập trình",
     hint: "Optional package manager caches (pnpm, npm, pip, Cargo, NuGet, Gradle).",
+    hintVi: "Tùy chọn dọn cache trình quản lý gói (pnpm, npm, pip, Cargo, NuGet, Gradle).",
   },
   {
     key: "recycleBin",
     label: "Recycle Bin",
+    labelVi: "Thùng rác",
     hint: "Permanently empties items currently inside the Windows Recycle Bin.",
+    hintVi: "Dọn sạch vĩnh viễn các tệp đang nằm trong Thùng rác Windows.",
   },
 ];
 
@@ -85,6 +98,7 @@ export function DeepCleanupTab({
   onCloseAndClean,
   onDismissReport,
 }: DeepCleanupTabProps) {
+  const { tx } = useI18n();
   const grouped = useMemo(() => {
     const targets = scanResult?.targets ?? [];
     return CATEGORY_META.map((meta) => {
@@ -120,10 +134,13 @@ export function DeepCleanupTab({
       {/* Compact single-row action toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
-          <span>Cleanup Targets</span>
+          <span>{tx("Cleanup Targets", "Hạng mục dọn dẹp")}</span>
           {scanResult && (
             <span className="rounded-md bg-panel px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
-              {formatBytes(scanResult.totalReclaimableBytes)} found
+              {tx(
+                `${formatBytes(scanResult.totalReclaimableBytes)} found`,
+                `Tìm thấy ${formatBytes(scanResult.totalReclaimableBytes)}`,
+              )}
             </span>
           )}
           {scanResult?.elevatedScan ? (
@@ -132,7 +149,7 @@ export function DeepCleanupTab({
               className="inline-flex items-center gap-1 rounded-md bg-status-ready-soft px-2 py-0.5 text-[11px] font-medium text-status-ready"
             >
               <ShieldCheck className="h-3 w-3" weight="fill" />
-              <span>Admin Verified</span>
+              <span>{tx("Admin Verified", "Đã quét quyền Admin")}</span>
             </span>
           ) : (
             protectedTargetsCount > 0 &&
@@ -142,12 +159,18 @@ export function DeepCleanupTab({
                 data-testid="admin-scan-callout"
                 onClick={onRescan}
                 disabled={scanning || cleaning}
-                title="Scan protected Windows System Junk folders with Administrator permission (UAC)"
+                title={tx(
+                  "Scan protected Windows System Junk folders with Administrator permission (UAC)",
+                  "Quét thư mục rác hệ thống Windows được bảo vệ với quyền Quản trị (UAC)",
+                )}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-accent/45 bg-sky-soft px-2 py-0.5 text-[11px] font-medium text-sky-text transition-colors hover:border-sky-accent disabled:opacity-50"
               >
                 <ShieldCheck className="h-3 w-3" weight="duotone" />
                 <span>
-                  {protectedTargetsCount} protected · Scan as Admin
+                  {tx(
+                    `${protectedTargetsCount} protected · Scan as Admin`,
+                    `${protectedTargetsCount} mục được bảo vệ · Quét quyền Admin`,
+                  )}
                 </span>
               </button>
             )
@@ -162,7 +185,7 @@ export function DeepCleanupTab({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             <Sparkle className="h-3.5 w-3.5 text-sky-text" />
-            <span>Select Safe</span>
+            <span>{tx("Select Safe", "Chọn an toàn")}</span>
           </button>
           <button
             type="button"
@@ -170,20 +193,25 @@ export function DeepCleanupTab({
             disabled={scanning || cleaning || selectedIds.size === 0}
             className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
-            Clear
+            {tx("Clear", "Bỏ chọn")}
           </button>
           <button
             type="button"
             data-testid="deep-clean-rescan-btn"
             onClick={onRescan}
             disabled={scanning || cleaning}
-            title="Rescan safe caches & Windows System Junk (Admin)"
+            title={tx(
+              "Rescan safe caches & Windows System Junk (Admin)",
+              "Quét lại cache an toàn & rác hệ thống Windows (Admin)",
+            )}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
           >
             <ArrowsClockwise
               className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
             />
-            <span>{scanning ? "Scanning..." : "Rescan"}</span>
+            <span>
+              {scanning ? tx("Scanning...", "Đang quét...") : tx("Rescan", "Quét lại")}
+            </span>
           </button>
           <button
             type="button"
@@ -199,8 +227,11 @@ export function DeepCleanupTab({
             )}
             <span>
               {cleaning
-                ? "Cleaning..."
-                : `Clean Selected (${formatBytes(selectedBytes)})`}
+                ? tx("Cleaning...", "Đang dọn...")
+                : tx(
+                    `Clean Selected (${formatBytes(selectedBytes)})`,
+                    `Dọn mục đã chọn (${formatBytes(selectedBytes)})`,
+                  )}
             </span>
           </button>
         </div>
@@ -218,15 +249,27 @@ export function DeepCleanupTab({
               <span>
                 {progress
                   ? progress.phase === "elevating"
-                    ? `Elevating: ${progress.targetTitle}`
-                    : `Cleaning ${progress.targetTitle} (${progress.currentIndex}/${progress.totalTargets})...`
-                  : `Preparing cleanup (${selectedIds.size} targets)...`}
+                    ? tx(
+                        `Elevating: ${progress.targetTitle}`,
+                        `Đang xin quyền Admin: ${progress.targetTitle}`,
+                      )
+                    : tx(
+                        `Cleaning ${progress.targetTitle} (${progress.currentIndex}/${progress.totalTargets})...`,
+                        `Đang dọn ${progress.targetTitle} (${progress.currentIndex}/${progress.totalTargets})...`,
+                      )
+                  : tx(
+                      `Preparing cleanup (${selectedIds.size} targets)...`,
+                      `Đang chuẩn bị dọn (${selectedIds.size} mục)...`,
+                    )}
               </span>
             </span>
             <span className="font-mono text-[11px] font-medium tabular-nums text-sky-text">
               {progress
-                ? `${formatBytes(progress.freedBytesSoFar)} freed · ${progress.deletedFilesSoFar.toLocaleString()} files`
-                : "Starting..."}
+                ? tx(
+                    `${formatBytes(progress.freedBytesSoFar)} freed · ${progress.deletedFilesSoFar.toLocaleString()} files`,
+                    `Đã giải phóng ${formatBytes(progress.freedBytesSoFar)} · ${progress.deletedFilesSoFar.toLocaleString()} tệp`,
+                  )
+                : tx("Starting...", "Đang bắt đầu...")}
             </span>
           </div>
           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-track">
@@ -267,12 +310,17 @@ export function DeepCleanupTab({
                 weight="fill"
               />
               <span className="font-semibold text-status-ready">
-                Reclaimed {formatBytes(report.freedBytes)} ({report.deletedFiles}{" "}
-                files deleted across {report.clearedTargets.length} targets)
+                {tx(
+                  `Reclaimed ${formatBytes(report.freedBytes)} (${report.deletedFiles} files deleted across ${report.clearedTargets.length} targets)`,
+                  `Đã giải phóng ${formatBytes(report.freedBytes)} (xóa ${report.deletedFiles} tệp từ ${report.clearedTargets.length} mục)`,
+                )}
               </span>
               {report.skippedFiles > 0 && (
                 <span className="text-[11px] text-ink-secondary">
-                  · {report.skippedFiles} active/recent skipped
+                  {tx(
+                    `· ${report.skippedFiles} active/recent skipped`,
+                    `· bỏ qua ${report.skippedFiles} tệp đang dùng/mới tạo`,
+                  )}
                 </span>
               )}
             </span>
@@ -303,12 +351,22 @@ export function DeepCleanupTab({
       {scanning && !scanResult ? (
         <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
           <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
-          <span>Measuring temporary files, app caches, and dev stores...</span>
+          <span>
+            {tx(
+              "Measuring temporary files, app caches, and dev stores...",
+              "Đang đo dung lượng tệp tạm, bộ nhớ đệm ứng dụng và kho lưu lập trình...",
+            )}
+          </span>
         </div>
       ) : grouped.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
           <MagnifyingGlass className="h-5 w-5 opacity-70" />
-          <span>No reclaimable cache targets detected.</span>
+          <span>
+            {tx(
+              "No reclaimable cache targets detected.",
+              "Không phát hiện bộ nhớ đệm rác nào cần dọn.",
+            )}
+          </span>
         </div>
       ) : (
         <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
@@ -317,9 +375,11 @@ export function DeepCleanupTab({
               <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2">
                 <div>
                   <h3 className="text-xs font-semibold text-ink">
-                    {group.label}
+                    {tx(group.label, group.labelVi)}
                   </h3>
-                  <p className="text-[11px] text-ink-muted">{group.hint}</p>
+                  <p className="text-[11px] text-ink-muted">
+                    {tx(group.hint, group.hintVi)}
+                  </p>
                 </div>
                 <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-ink-secondary">
                   {formatBytes(group.totalBytes)}
@@ -359,7 +419,7 @@ export function DeepCleanupTab({
                             </span>
                             {item.isRunning && (
                               <span className="rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text">
-                                In Use
+                                {tx("In Use", "Đang chạy")}
                                 {item.runningProcessName
                                   ? ` · ${item.runningProcessName}`
                                   : ""}
@@ -373,18 +433,18 @@ export function DeepCleanupTab({
                             {isCleaningNow && (
                               <span className="inline-flex items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[11px] font-semibold text-sky-text">
                                 <CircleNotch className="h-3 w-3 animate-spin" />
-                                <span>Cleaning...</span>
+                                <span>{tx("Cleaning...", "Đang dọn...")}</span>
                               </span>
                             )}
                             {isCleanedNow && (
                               <span className="inline-flex items-center gap-1 rounded bg-status-ready-soft px-1.5 py-0.5 text-[11px] font-semibold text-status-ready">
                                 <CheckCircle className="h-3 w-3" />
-                                <span>Cleaned</span>
+                                <span>{tx("Cleaned", "Đã dọn")}</span>
                               </span>
                             )}
                             {isQueuedNow && (
                               <span className="rounded bg-recessed px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
-                                Queued
+                                {tx("Queued", "Đang chờ")}
                               </span>
                             )}
                           </div>
@@ -403,7 +463,10 @@ export function DeepCleanupTab({
                             type="button"
                             data-testid={`close-and-clean-${item.id}`}
                             disabled={busy || scanning}
-                            title={`Close ${item.runningProcessName ?? item.title} and clear its cache`}
+                            title={tx(
+                              `Close ${item.runningProcessName ?? item.title} and clear its cache`,
+                              `Đóng ${item.runningProcessName ?? item.title} và xóa bộ nhớ đệm`,
+                            )}
                             onClick={() => onCloseAndClean(item.id)}
                             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent/60 bg-sunset-soft px-2.5 text-[11px] font-semibold text-sunset-text transition-colors hover:border-sunset-accent hover:bg-sunset-accent/20 disabled:opacity-50"
                           >
@@ -413,7 +476,9 @@ export function DeepCleanupTab({
                               <Power className="h-3 w-3" />
                             )}
                             <span>
-                              {isClosingThis ? "Closing..." : "Close & Clean"}
+                              {isClosingThis
+                                ? tx("Closing...", "Đang đóng...")
+                                : tx("Close & Clean", "Đóng & Dọn")}
                             </span>
                           </button>
                         )}
@@ -423,7 +488,7 @@ export function DeepCleanupTab({
                           item.accessDenied &&
                           item.sizeBytes === 0 ? (
                             <span className="text-[11px] font-medium text-ink-muted">
-                              Admin required
+                              {tx("Admin required", "Cần quyền Admin")}
                             </span>
                           ) : (
                             <>
@@ -431,7 +496,10 @@ export function DeepCleanupTab({
                                 {formatBytes(item.sizeBytes)}
                               </div>
                               <div className="text-[11px] text-ink-muted">
-                                {item.fileCount.toLocaleString()} items
+                                {tx(
+                                  `${item.fileCount.toLocaleString()} items`,
+                                  `${item.fileCount.toLocaleString()} mục`,
+                                )}
                               </div>
                             </>
                           )}

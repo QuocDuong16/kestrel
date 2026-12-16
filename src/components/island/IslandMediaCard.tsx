@@ -16,6 +16,7 @@ import {
   SquaresFour,
 } from "@phosphor-icons/react";
 
+import { useI18n } from "../../lib/i18n";
 import type {
   DashboardTab,
   MediaSessionInfo,
@@ -75,6 +76,7 @@ export function IslandMediaCard({
   onDownloadMedia,
   onOpenDashboard,
 }: IslandMediaCardProps) {
+  const { tx } = useI18n();
   return (
     <>
       {media.thumbnailDataUrl && (
@@ -121,7 +123,7 @@ export function IslandMediaCard({
 
           <div className="min-w-0 leading-tight">
             <div className="truncate text-[13px] font-semibold text-island-ink">
-              {media.title || "Now Playing"}
+              {media.title || tx("Now Playing", "Đang phát")}
             </div>
             <div className="mt-0.5 truncate text-[11.5px] text-island-ink-muted">
               {media.artist
@@ -213,7 +215,9 @@ export function IslandMediaCard({
               }`}
             />
             <span className="font-medium text-island-ink-secondary">
-              {media.playbackState === "playing" ? "Playing" : "Paused"}
+              {media.playbackState === "playing"
+                ? tx("Playing", "Đang phát")
+                : tx("Paused", "Tạm dừng")}
             </span>
           </span>
 
@@ -304,11 +308,11 @@ export function IslandMediaCard({
               onDownloadMedia();
             }}
             aria-label="Download current media"
-            title="Download this playing video/audio"
+            title={tx("Download this playing video/audio", "Tải video/nhạc đang phát này")}
             className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-island-cta px-2.5 text-[11.5px] font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover"
           >
             <DownloadSimple className="h-3.5 w-3.5" />
-            <span>Save</span>
+            <span>{tx("Save", "Lưu")}</span>
           </button>
           <button
             type="button"
@@ -382,7 +386,7 @@ export function IslandMediaCard({
           />
 
           <span className="w-8 shrink-0 text-right font-mono text-[10.5px] font-medium tabular-nums text-island-ink-secondary">
-            {audio.muted ? "Mute" : `${audio.percent}%`}
+            {audio.muted ? tx("Mute", "Tắt") : `${audio.percent}%`}
           </span>
         </div>
       )}
