@@ -1,10 +1,14 @@
 import { motion } from "framer-motion";
 import {
+  Bluetooth,
   CheckCircle,
   Coffee,
   DotsSix,
+  Keyboard,
   Link,
   Paperclip,
+  SpeakerHigh,
+  SpeakerSlash,
   Timer,
   VinylRecord,
   WarningCircle,
@@ -16,6 +20,7 @@ import type {
   IslandMode,
   MediaSessionInfo,
   ShelfItem,
+  SystemHudEvent,
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
 import { KestrelMark } from "../KestrelMark";
@@ -28,6 +33,7 @@ interface IslandSideNotchProps {
   timeShort: string;
   hasLiveDownload: boolean;
   primaryItem: DownloadItem | null;
+  hudEvent?: SystemHudEvent | null;
   toast: IslandToast | null;
   hasMedia: boolean;
   media: MediaSessionInfo;
@@ -49,6 +55,7 @@ export function IslandSideNotch({
   timeShort,
   hasLiveDownload,
   primaryItem,
+  hudEvent = null,
   toast,
   hasMedia,
   media,
@@ -84,6 +91,52 @@ export function IslandSideNotch({
       >
         <Link className="h-4 w-4 shrink-0" weight="bold" />
         <span className="text-[11px] font-semibold">Drop</span>
+      </motion.div>
+    );
+  }
+
+  if (hudEvent) {
+    return (
+      <motion.div
+        key="notch-hud"
+        data-testid="island-side-notch"
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full cursor-pointer flex-col items-center justify-between py-3"
+      >
+        {hudEvent.kind === "volume" ? (
+          <>
+            {hudEvent.muted || hudEvent.percent === 0 ? (
+              <SpeakerSlash className="h-4.5 w-4.5 text-island-sunset" weight="fill" />
+            ) : (
+              <SpeakerHigh className="h-4.5 w-4.5 text-island-sky" weight="fill" />
+            )}
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-island-ink">
+              {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+            </span>
+          </>
+        ) : hudEvent.kind === "bluetooth" ? (
+          <>
+            <Bluetooth className="h-4.5 w-4.5 text-island-sky" weight="bold" />
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-island-ready">
+              {hudEvent.batteryPercent !== null
+                ? `${hudEvent.batteryPercent}%`
+                : hudEvent.connected
+                  ? "BT"
+                  : "Off"}
+            </span>
+          </>
+        ) : (
+          <>
+            <Keyboard className="h-4.5 w-4.5 text-island-sky" weight="duotone" />
+            <span className="font-mono text-[10.5px] font-semibold text-island-ink">
+              {hudEvent.key === "num" ? "NUM" : "CAPS"}
+            </span>
+          </>
+        )}
+        {dragGrip}
       </motion.div>
     );
   }

@@ -11,6 +11,8 @@ import {
   copyCaptureToClipboard,
   getActiveCaptureFrame,
   getCaptureFrameBytes,
+  ocrCaptureRegion,
+  pinCaptureToScreen,
   revealCaptureOverlay,
   saveCapturePng,
   saveCapturePngAs,
@@ -161,7 +163,7 @@ export function ScreenshotOverlay() {
   );
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | null>(null);
   const [busyAction, setBusyAction] = useState<
-    "copy" | "save" | "save-as" | "shelf" | null
+    "copy" | "save" | "save-as" | "shelf" | "ocr" | "pin" | null
   >(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [imageReady, setImageReady] = useState(false);
@@ -591,6 +593,51 @@ export function ScreenshotOverlay() {
     }
   }, [buildExport, flushPendingTextForExport]);
 
+  const handleOcr = useCallback(async () => {
+    const extra = flushPendingTextForExport();
+    const exported = buildExport(extra);
+    if (!exported) return;
+    setBusyAction("ocr");
+    setErrorBanner(null);
+    try {
+      await ocrCaptureRegion(
+        exported.width,
+        exported.height,
+        exported.rgbaBase64,
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+      setBusyAction(null);
+    }
+  }, [buildExport, flushPendingTextForExport]);
+
+  const handlePin = useCallback(async () => {
+    const extra = flushPendingTextForExport();
+    const sel = liveSelectionRef.current ?? selection;
+    const exported = buildExport(extra);
+    if (!exported || !sel) return;
+    setBusyAction("pin");
+    setErrorBanner(null);
+    try {
+      const nativeW = frameMeta?.width ?? viewport.w;
+      const nativeH = frameMeta?.height ?? viewport.h;
+      const scaleX = viewport.w > 0 ? nativeW / viewport.w : 1;
+      const scaleY = viewport.h > 0 ? nativeH / viewport.h : 1;
+      const relX = Math.round(sel.x * scaleX);
+      const relY = Math.round(sel.y * scaleY);
+      await pinCaptureToScreen(
+        relX,
+        relY,
+        exported.width,
+        exported.height,
+        exported.rgbaBase64,
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+      setBusyAction(null);
+    }
+  }, [buildExport, flushPendingTextForExport, frameMeta, selection, viewport]);
+
   const handleCancel = useCallback(() => {
     void cancelScreenCapture();
   }, []);
@@ -701,6 +748,11 @@ export function ScreenshotOverlay() {
         void handleSave();
         return;
       }
+      if (mod && lower === "p" && selection) {
+        event.preventDefault();
+        void handlePin();
+        return;
+      }
       if (mod && lower === "z" && !event.shiftKey) {
         event.preventDefault();
         handleUndo();
@@ -718,6 +770,11 @@ export function ScreenshotOverlay() {
       }
 
       if (!mod && selection) {
+        if (lower === "o") {
+          event.preventDefault();
+          void handleOcr();
+          return;
+        }
         const toolMap: Record<string, CaptureTool> = {
           v: "select",
           p: "pen",
@@ -741,6 +798,8 @@ export function ScreenshotOverlay() {
     contextMenu,
     handleCancel,
     handleCopy,
+    handleOcr,
+    handlePin,
     handleRedo,
     handleSave,
     handleSaveAs,
@@ -1119,6 +1178,12 @@ export function ScreenshotOverlay() {
           onSendToShelf={() => {
             void handleSendToShelf();
           }}
+          onOcr={() => {
+            void handleOcr();
+          }}
+          onPin={() => {
+            void handlePin();
+          }}
           onCancel={handleCancel}
         />
       )}
@@ -1148,6 +1213,14 @@ export function ScreenshotOverlay() {
           onSendToShelf={() => {
             setContextMenu(null);
             void handleSendToShelf();
+          }}
+          onOcr={() => {
+            setContextMenu(null);
+            void handleOcr();
+          }}
+          onPin={() => {
+            setContextMenu(null);
+            void handlePin();
           }}
           onUndo={() => {
             setContextMenu(null);

@@ -534,6 +534,142 @@ pub fn send_capture_to_shelf(
     })
 }
 
+/// Extracts text offline from the selected RGBA screenshot region via Windows OCR (`Windows.Media.Ocr`),
+/// copies the recognized text directly to the clipboard, and dismisses the capture overlay.
+pub async fn ocr_capture_region(
+    app: &AppHandle,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+) -> Result<CaptureActionResult, String> {
+    let rgba = decode_base64(&rgba_base64)?;
+    if rgba.is_empty() || rgba.len() > MAX_CAPTURE_RGBA_BYTES {
+        return Err("captured RGBA payload is empty or exceeds safety limit".to_string());
+    }
+
+    let extracted = tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            win::extract_text_from_rgba(width, height, &rgba)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            mock::extract_text_from_rgba(width, height, &rgba)
+        }
+    })
+    .await
+    .map_err(|err| format!("OCR worker panicked: {err}"))??;
+
+    let trimmed = extracted.trim().to_string();
+    if trimmed.is_empty() {
+        close_screenshot_window_and_restore(app);
+        let msg = "No readable text detected in selection".to_string();
+        emit_island_capture_notice(
+            app,
+            CaptureNoticePayload {
+                action: "ocr-empty".to_string(),
+                title: msg.clone(),
+                width,
+                height,
+                file_path: None,
+                open_shelf: false,
+            },
+        );
+        return Ok(CaptureActionResult {
+            action: "ocr".to_string(),
+            width,
+            height,
+            file_path: None,
+            message: msg,
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    win::write_text_to_clipboard(&trimmed)?;
+    #[cfg(not(target_os = "windows"))]
+    mock::write_text_to_clipboard(&trimmed)?;
+
+    close_screenshot_window_and_restore(app);
+
+    let char_count = trimmed.chars().count();
+    let line_count = trimmed.lines().count();
+    let title = format!(
+        "Copied OCR text ({char_count} chars · {line_count} {})",
+        if line_count == 1 { "line" } else { "lines" }
+    );
+    emit_island_capture_notice(
+        app,
+        CaptureNoticePayload {
+            action: "ocr".to_string(),
+            title: title.clone(),
+            width,
+            height,
+            file_path: None,
+            open_shelf: false,
+        },
+    );
+
+    Ok(CaptureActionResult {
+        action: "ocr".to_string(),
+        width,
+        height,
+        file_path: None,
+        message: title,
+    })
+}
+
+/// Pins the selected RGBA screenshot as a zero-WebView always-on-top native floating window
+/// right at the selected screen coordinates (scroll to zoom, Ctrl+scroll opacity, Esc/double-click to close).
+pub fn pin_capture_to_screen(
+    app: &AppHandle,
+    rel_x: i32,
+    rel_y: i32,
+    width: u32,
+    height: u32,
+    rgba_base64: &str,
+) -> Result<CaptureActionResult, String> {
+    let rgba = decode_base64(rgba_base64)?;
+    if rgba.is_empty() || rgba.len() > MAX_CAPTURE_RGBA_BYTES {
+        return Err("captured RGBA payload is empty or exceeds safety limit".to_string());
+    }
+
+    let (vx, vy) = app
+        .state::<CaptureSessionState>()
+        .current_meta()
+        .map(|m| (m.virtual_x, m.virtual_y))
+        .unwrap_or((0, 0));
+    let screen_x = vx.saturating_add(rel_x);
+    let screen_y = vy.saturating_add(rel_y);
+
+    close_screenshot_window_and_restore(app);
+
+    #[cfg(target_os = "windows")]
+    win::pin_rgba_to_screen(screen_x, screen_y, width, height, rgba)?;
+    #[cfg(not(target_os = "windows"))]
+    mock::pin_rgba_to_screen(screen_x, screen_y, width, height, rgba)?;
+
+    let title = format!("Pinned ({width}×{height}) · Scroll zoom · Esc close");
+    emit_island_capture_notice(
+        app,
+        CaptureNoticePayload {
+            action: "pin".to_string(),
+            title: title.clone(),
+            width,
+            height,
+            file_path: None,
+            open_shelf: false,
+        },
+    );
+
+    Ok(CaptureActionResult {
+        action: "pin".to_string(),
+        width,
+        height,
+        file_path: None,
+        message: title,
+    })
+}
+
 /// Reveals a saved screenshot file in Explorer / File Manager.
 pub fn open_capture_file_location(path: &str) -> Result<(), String> {
     platform::open_in_file_manager(Path::new(path))

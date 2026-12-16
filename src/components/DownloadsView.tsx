@@ -8,14 +8,19 @@ import {
   ArrowSquareOut,
   FilmStrip,
   FolderOpen,
+  Gauge,
   Link,
+  ListPlus,
   CircleNotch,
   DotsThreeVertical,
   Pause,
   Play,
+  Power,
   ArrowsClockwise,
   ArrowCounterClockwise,
+  StackSimple,
   Trash,
+  X,
 } from "@phosphor-icons/react";
 import {
   useCallback,
@@ -33,11 +38,21 @@ import {
   formatEta,
   formatSpeed,
 } from "../lib/format";
-import type {
-  BridgeInfo,
-  DownloadItem,
-  DownloadsSnapshot,
-  FfmpegStatus,
+import {
+  addBatchDownloads,
+  cancelPostDownloadAction,
+  getAppSettings,
+  getPostDownloadAction,
+  onPostActionCountdown,
+  setDownloadSpeedLimit,
+  setMaxConcurrentDownloads,
+  setPostDownloadAction,
+  type BridgeInfo,
+  type DownloadItem,
+  type DownloadsSnapshot,
+  type FfmpegStatus,
+  type PostActionCountdownEvent,
+  type PostDownloadAction,
 } from "../lib/tauri";
 import { ChunkProgressBar } from "./ChunkProgressBar";
 import { DownloadErrorModal } from "./DownloadErrorModal";
@@ -118,6 +133,16 @@ export function DownloadsView({
 }: DownloadsViewProps) {
   const [filter, setFilter] = useState<DownloadFilter>("all");
   const [urlDraft, setUrlDraft] = useState("");
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchDraft, setBatchDraft] = useState("");
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+  const [batchStatus, setBatchStatus] = useState<string | null>(null);
+  const [speedLimitBps, setSpeedLimitBps] = useState<number>(0);
+  const [maxConcurrent, setMaxConcurrent] = useState<number>(3);
+  const [postAction, setPostAction] = useState<PostDownloadAction>("none");
+  const [countdown, setCountdown] = useState<PostActionCountdownEvent | null>(
+    null,
+  );
   const [filenameDraft, setFilenameDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [inspectedErrorItem, setInspectedErrorItem] =
@@ -130,6 +155,66 @@ export function DownloadsView({
   );
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getAppSettings()
+      .then((s) => {
+        if (!active) return;
+        setSpeedLimitBps(s.downloadSpeedLimitBps ?? 0);
+        setMaxConcurrent(s.maxConcurrentDownloads ?? 3);
+      })
+      .catch(() => {});
+    void getPostDownloadAction()
+      .then((act) => {
+        if (active) setPostAction(act);
+      })
+      .catch(() => {});
+
+    let unlisten: (() => void) | null = null;
+    void onPostActionCountdown((ev) => {
+      if (!active) return;
+      setCountdown(ev.active ? ev : null);
+      if (ev.active) {
+        setPostAction("none");
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  const parsedBatchUrls = useMemo(
+    () =>
+      batchDraft
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => /^https?:\/\//i.test(line)),
+    [batchDraft],
+  );
+
+  const handleBatchSubmit = async () => {
+    if (parsedBatchUrls.length === 0) return;
+    setBatchSubmitting(true);
+    setBatchStatus(null);
+    try {
+      const res = await addBatchDownloads(parsedBatchUrls);
+      setBatchDraft("");
+      setBatchOpen(false);
+      setBatchStatus(
+        `Queued ${res.added} download${res.added === 1 ? "" : "s"}${
+          res.skipped > 0 ? ` (${res.skipped} skipped)` : ""
+        }.`,
+      );
+      window.setTimeout(() => setBatchStatus(null), 4000);
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
 
   const filteredItems = useMemo(() => {
     if (filter === "active") {
@@ -308,6 +393,16 @@ export function DownloadsView({
             className="w-48 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
           />
           <button
+            type="button"
+            data-testid="downloads-batch-toggle"
+            onClick={() => setBatchOpen((prev) => !prev)}
+            title="Import multiple URLs at once (one link per line)"
+            className={SUBTLE_BTN_CLASS}
+          >
+            <ListPlus className="h-3.5 w-3.5 text-ink-secondary" />
+            <span>Batch</span>
+          </button>
+          <button
             type="submit"
             disabled={submitting || !urlDraft.trim()}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-45"
@@ -315,7 +410,168 @@ export function DownloadsView({
             <span>{submitting ? "Adding..." : "Download"}</span>
           </button>
         </div>
+
+        {/* Batch URL Importer Drawer */}
+        {batchOpen && (
+          <div
+            data-testid="downloads-batch-drawer"
+            className="mt-1 space-y-2 rounded-xl border border-border-subtle bg-panel p-3"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-ink">
+                Batch Import URLs (1 link per line · max 50)
+              </span>
+              <button
+                type="button"
+                onClick={() => setBatchOpen(false)}
+                aria-label="Close batch importer"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-subtle-hover hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <textarea
+              data-testid="downloads-batch-textarea"
+              rows={4}
+              value={batchDraft}
+              onChange={(e) => setBatchDraft(e.target.value)}
+              placeholder={"https://example.com/file-1.zip\nhttps://example.com/file-2.iso"}
+              className="w-full resize-y rounded-lg border border-border-subtle bg-recessed px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
+            />
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted tabular-nums">
+                {parsedBatchUrls.length} valid HTTP/HTTPS link
+                {parsedBatchUrls.length === 1 ? "" : "s"} detected
+              </span>
+              <button
+                type="button"
+                data-testid="downloads-batch-submit"
+                disabled={batchSubmitting || parsedBatchUrls.length === 0}
+                onClick={() => void handleBatchSubmit()}
+                className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {batchSubmitting ? (
+                  <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ListPlus className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  Queue {parsedBatchUrls.length || ""} Link
+                  {parsedBatchUrls.length === 1 ? "" : "s"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compact IDM Pro Queue Controls: Speed Limiter · Parallel Queue · Post-Download Action */}
+        <div
+          data-testid="downloads-queue-controls"
+          className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-[11.5px] text-ink-secondary"
+        >
+          <label className="inline-flex items-center gap-1.5">
+            <Gauge className="h-3.5 w-3.5 text-sky-text" />
+            <span>Speed Limit</span>
+            <select
+              aria-label="Global download speed limit"
+              data-testid="downloads-speed-limit-select"
+              value={speedLimitBps}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setSpeedLimitBps(next);
+                void setDownloadSpeedLimit(next).catch(() => {});
+              }}
+              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+            >
+              <option value={0}>Unlimited</option>
+              <option value={2 * 1024 * 1024}>2 MB/s</option>
+              <option value={5 * 1024 * 1024}>5 MB/s</option>
+              <option value={10 * 1024 * 1024}>10 MB/s</option>
+              <option value={25 * 1024 * 1024}>25 MB/s</option>
+              <option value={50 * 1024 * 1024}>50 MB/s</option>
+            </select>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5">
+            <StackSimple className="h-3.5 w-3.5 text-sky-text" />
+            <span>Queue</span>
+            <select
+              aria-label="Max concurrent downloads"
+              data-testid="downloads-max-concurrent-select"
+              value={maxConcurrent}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setMaxConcurrent(next);
+                void setMaxConcurrentDownloads(next).catch(() => {});
+              }}
+              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+            >
+              <option value={1}>1 at a time</option>
+              <option value={2}>2 parallel</option>
+              <option value={3}>3 parallel</option>
+              <option value={5}>5 parallel</option>
+            </select>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5">
+            <Power className="h-3.5 w-3.5 text-sunset-text" />
+            <span>When done</span>
+            <select
+              aria-label="Action when download queue finishes"
+              data-testid="downloads-post-action-select"
+              value={postAction}
+              onChange={(e) => {
+                const next = e.target.value as PostDownloadAction;
+                setPostAction(next);
+                void setPostDownloadAction(next).catch(() => {});
+              }}
+              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+            >
+              <option value="none">Do nothing</option>
+              <option value="sleep">Sleep PC</option>
+              <option value="shutdown">Shut down PC</option>
+            </select>
+          </label>
+
+          {batchStatus && (
+            <span className="inline-flex items-center gap-1 font-medium text-status-ready">
+              <Check className="h-3 w-3" />
+              <span>{batchStatus}</span>
+            </span>
+          )}
+        </div>
       </form>
+
+      {countdown?.active && (
+        <div
+          role="alert"
+          data-testid="downloads-post-action-countdown"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sunset-accent/60 bg-sunset-soft px-4 py-2.5 text-xs text-ink"
+        >
+          <div className="flex items-center gap-2 font-medium">
+            <Power className="h-4 w-4 text-sunset-text" weight="bold" />
+            <span className="tabular-nums">
+              Queue finished —{" "}
+              {countdown.action === "shutdown"
+                ? "Shutting down PC"
+                : "Putting PC to sleep"}{" "}
+              in <strong>{countdown.remainingSecs}s</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="downloads-cancel-post-action"
+            onClick={() => {
+              setCountdown(null);
+              void cancelPostDownloadAction();
+            }}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>Cancel</span>
+          </button>
+        </div>
+      )}
 
       {(actionError || downloads.aria2Error) && (
         <div

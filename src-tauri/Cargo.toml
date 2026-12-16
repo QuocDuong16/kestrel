@@ -17,9 +17,11 @@ tauri-build = { workspace = true }
 [dependencies]
 axum = { workspace = true }
 dirs = { workspace = true }
+hex = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-autostart = { workspace = true }
 tauri-plugin-dialog = { workspace = true }

@@ -963,6 +963,67 @@ pub fn set_auto_categorize_downloads(
 }
 
 #[tauri::command]
+pub fn set_download_speed_limit(
+    settings: State<'_, SettingsStore>,
+    manager: State<'_, DownloadManager>,
+    limit_bps: u64,
+) -> Result<AppSettings, String> {
+    let applied = manager.set_speed_limit_bps(limit_bps);
+    settings.update(|s| {
+        s.download_speed_limit_bps = applied;
+    })
+}
+
+#[tauri::command]
+pub fn set_max_concurrent_downloads(
+    settings: State<'_, SettingsStore>,
+    manager: State<'_, DownloadManager>,
+    max_concurrent: u32,
+) -> Result<AppSettings, String> {
+    let applied = manager.set_max_concurrent(max_concurrent);
+    settings.update(|s| {
+        s.max_concurrent_downloads = applied;
+    })
+}
+
+#[tauri::command]
+pub async fn add_batch_downloads(
+    manager: State<'_, DownloadManager>,
+    urls: Vec<String>,
+    save_dir: Option<String>,
+) -> Result<crate::download::BatchDownloadResult, String> {
+    Ok(manager.add_batch_downloads(urls, save_dir).await)
+}
+
+#[tauri::command]
+pub fn get_post_download_action(
+    manager: State<'_, DownloadManager>,
+) -> crate::download::PostDownloadAction {
+    manager.post_download_action()
+}
+
+#[tauri::command]
+pub fn set_post_download_action(
+    manager: State<'_, DownloadManager>,
+    action: String,
+) -> crate::download::PostDownloadAction {
+    manager.set_post_download_action(crate::download::PostDownloadAction::parse(&action))
+}
+
+#[tauri::command]
+pub fn cancel_post_download_action(manager: State<'_, DownloadManager>) {
+    manager.cancel_post_download_action();
+}
+
+#[tauri::command]
+pub async fn compute_download_checksum(
+    manager: State<'_, DownloadManager>,
+    id: String,
+) -> Result<crate::download::DownloadChecksum, String> {
+    manager.compute_download_checksum(&id).await
+}
+
+#[tauri::command]
 pub fn get_last_health_report(
     health_state: State<'_, HealthCheckState>,
 ) -> Option<HealthCheckReport> {
@@ -1159,8 +1220,49 @@ pub async fn send_capture_to_shelf(
 }
 
 #[tauri::command]
+pub async fn ocr_capture_region(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+) -> Result<CaptureActionResult, String> {
+    capture::ocr_capture_region(&app, width, height, rgba_base64).await
+}
+
+#[tauri::command]
+pub async fn pin_capture_to_screen(
+    app: AppHandle,
+    rel_x: i32,
+    rel_y: i32,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+) -> Result<CaptureActionResult, String> {
+    tokio::task::spawn_blocking(move || {
+        capture::pin_capture_to_screen(&app, rel_x, rel_y, width, height, &rgba_base64)
+    })
+    .await
+    .map_err(|err| format!("pin capture task failed: {err}"))?
+}
+
+#[tauri::command]
 pub fn open_capture_file_location(path: String) -> Result<(), String> {
     capture::open_capture_file_location(&path)
+}
+
+#[tauri::command]
+pub fn get_system_audio_snapshot() -> crate::hud::AudioSnapshot {
+    crate::hud::get_audio_snapshot()
+}
+
+#[tauri::command]
+pub fn set_system_volume(percent: u8) -> Result<crate::hud::AudioSnapshot, String> {
+    crate::hud::set_system_volume(percent)
+}
+
+#[tauri::command]
+pub fn toggle_system_mute() -> Result<crate::hud::AudioSnapshot, String> {
+    crate::hud::toggle_system_mute()
 }
 
 #[tauri::command]

@@ -4,6 +4,7 @@ mod commands;
 mod dashboard;
 mod download;
 mod health;
+mod hud;
 mod island;
 mod island_drop;
 mod media;
@@ -78,7 +79,11 @@ pub fn run() {
         initial_settings.download_connections,
         initial_settings.auto_categorize_downloads,
     ) {
-        Ok(manager) => manager,
+        Ok(manager) => {
+            manager.set_speed_limit_bps(initial_settings.download_speed_limit_bps);
+            manager.set_max_concurrent(initial_settings.max_concurrent_downloads);
+            manager
+        }
         Err(err) => {
             error!(error = %err, "failed to initialize Kestrel download manager");
             return;
@@ -226,6 +231,13 @@ pub fn run() {
             commands::set_smart_boost_settings,
             commands::set_download_connections,
             commands::set_auto_categorize_downloads,
+            commands::set_download_speed_limit,
+            commands::set_max_concurrent_downloads,
+            commands::add_batch_downloads,
+            commands::get_post_download_action,
+            commands::set_post_download_action,
+            commands::cancel_post_download_action,
+            commands::compute_download_checksum,
             commands::get_last_health_report,
             commands::run_health_check,
             commands::cancel_health_check,
@@ -243,9 +255,14 @@ pub fn run() {
             commands::save_capture_png,
             commands::save_capture_png_as,
             commands::send_capture_to_shelf,
+            commands::ocr_capture_region,
+            commands::pin_capture_to_screen,
             commands::open_capture_file_location,
             commands::set_capture_shortcut,
             commands::pick_capture_save_folder,
+            commands::get_system_audio_snapshot,
+            commands::set_system_volume,
+            commands::toggle_system_mute,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -262,6 +279,7 @@ pub fn run() {
             island::spawn_fullscreen_watcher(handle.clone());
             island::spawn_cursor_interaction_watcher(handle.clone());
             media::spawn_media_watcher(handle.clone());
+            hud::spawn_hud_watcher(handle.clone());
             cleaner::smart_boost::spawn_smart_boost_watcher(handle.clone());
 
             if let Err(err) = handle.global_shortcut().register(shortcut_combo.as_str()) {

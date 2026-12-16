@@ -12,6 +12,8 @@ pub const DEFAULT_ISLAND_THEME: &str = "follow";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
 pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
 pub const DEFAULT_AUTO_CATEGORIZE_DOWNLOADS: bool = true;
+pub const DEFAULT_MAX_CONCURRENT_DOWNLOADS: u32 = 3;
+pub const DEFAULT_DOWNLOAD_SPEED_LIMIT_BPS: u64 = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -155,6 +157,10 @@ pub struct AppSettings {
     pub download_connections: u32,
     #[serde(default = "default_auto_categorize_downloads")]
     pub auto_categorize_downloads: bool,
+    #[serde(default = "default_max_concurrent_downloads")]
+    pub max_concurrent_downloads: u32,
+    #[serde(default)]
+    pub download_speed_limit_bps: u64,
 }
 
 fn default_shortcut() -> String {
@@ -185,6 +191,10 @@ fn default_auto_categorize_downloads() -> bool {
     DEFAULT_AUTO_CATEGORIZE_DOWNLOADS
 }
 
+fn default_max_concurrent_downloads() -> u32 {
+    DEFAULT_MAX_CONCURRENT_DOWNLOADS
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -202,6 +212,8 @@ impl Default for AppSettings {
             smart_boost_threshold_percent: DEFAULT_SMART_BOOST_THRESHOLD,
             download_connections: DEFAULT_DOWNLOAD_CONNECTIONS,
             auto_categorize_downloads: DEFAULT_AUTO_CATEGORIZE_DOWNLOADS,
+            max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
+            download_speed_limit_bps: DEFAULT_DOWNLOAD_SPEED_LIMIT_BPS,
         }
     }
 }
@@ -236,6 +248,10 @@ pub fn save_settings_to_path(path: &Path, settings: &AppSettings) -> Result<(), 
         .map_err(|err| format!("failed to serialize settings: {err}"))?;
     let tmp_path = path.with_extension("json.tmp");
     fs::write(&tmp_path, payload).map_err(|err| format!("failed to write settings file: {err}"))?;
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
     fs::rename(&tmp_path, path).map_err(|err| format!("failed to replace settings file: {err}"))?;
     Ok(())
 }

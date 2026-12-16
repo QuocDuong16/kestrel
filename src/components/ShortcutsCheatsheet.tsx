@@ -79,6 +79,14 @@ function buildShortcutGroups(
           description: "Save As… (choose custom filename & folder)",
         },
         {
+          keys: ["O"],
+          description: "Extract & copy text offline via Windows OCR",
+        },
+        {
+          keys: ["Ctrl", "P"],
+          description: "Pin screenshot floating on screen (Scroll zoom · Esc close)",
+        },
+        {
           keys: ["Ctrl", "Z"],
           description: "Undo annotation (Ctrl + Y to Redo)",
         },

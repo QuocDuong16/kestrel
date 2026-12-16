@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,6 +36,92 @@ const MAX_SEGMENT_RETRIES: u32 = 5;
 const STREAM_CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const STATE_SAVE_INTERVAL: Duration = Duration::from_secs(1);
+const DEFAULT_MAX_CONCURRENT: u32 = 3;
+
+/// Global async Token-Bucket bandwidth limiter shared across all Kestrel Native workers.
+/// Zero lock overhead on the fast path when `limit_bps == 0` (Unlimited).
+struct TokenBucketState {
+    available: f64,
+    last_refill: Instant,
+}
+
+pub struct BandwidthLimiter {
+    limit_bps: AtomicU64,
+    bucket: Mutex<TokenBucketState>,
+}
+
+impl BandwidthLimiter {
+    pub fn new(limit_bps: u64) -> Self {
+        Self {
+            limit_bps: AtomicU64::new(limit_bps),
+            bucket: Mutex::new(TokenBucketState {
+                available: 0.0,
+                last_refill: Instant::now(),
+            }),
+        }
+    }
+
+    pub fn set_limit_bps(&self, limit_bps: u64) {
+        self.limit_bps.store(limit_bps, Ordering::Relaxed);
+        if let Ok(mut st) = self.bucket.lock() {
+            st.available = 0.0;
+            st.last_refill = Instant::now();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn limit_bps(&self) -> u64 {
+        self.limit_bps.load(Ordering::Relaxed)
+    }
+
+    /// Consumes `bytes` from the shared token bucket, sleeping cooperatively if throttled.
+    /// Interrupts immediately when `stop_notify` fires (Pause / Cancel / Fatal error).
+    pub async fn acquire(&self, bytes: usize, stop_notify: &Notify) {
+        let limit = self.limit_bps.load(Ordering::Relaxed);
+        if limit == 0 || bytes == 0 {
+            return;
+        }
+        let wait_duration = {
+            let Ok(mut st) = self.bucket.lock() else {
+                return;
+            };
+            let now = Instant::now();
+            let elapsed = now.saturating_duration_since(st.last_refill).as_secs_f64();
+            st.last_refill = now;
+            let rate = limit as f64;
+            let burst = (rate * 0.25).max(65_536.0);
+            st.available = (st.available + elapsed * rate).min(burst);
+            st.available -= bytes as f64;
+            if st.available >= 0.0 {
+                Duration::ZERO
+            } else {
+                let deficit_secs = (-st.available) / rate;
+                Duration::from_secs_f64(deficit_secs.min(2.0))
+            }
+        };
+
+        if !wait_duration.is_zero() {
+            tokio::select! {
+                _ = tokio::time::sleep(wait_duration) => {}
+                _ = stop_notify.notified() => {}
+            }
+        }
+    }
+}
+
+struct QueueSlotGuard {
+    active_slots: Arc<Mutex<usize>>,
+    slot_notify: Arc<Notify>,
+}
+
+impl Drop for QueueSlotGuard {
+    fn drop(&mut self) {
+        if let Ok(mut count) = self.active_slots.lock() {
+            *count = count.saturating_sub(1);
+        }
+        self.slot_notify.notify_waiters();
+    }
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -307,6 +393,10 @@ pub struct NativeDownloadEngine {
     tasks: Arc<RwLock<HashMap<String, Arc<NativeTask>>>>,
     wake_notify: Arc<Notify>,
     min_split_bytes: u64,
+    limiter: Arc<BandwidthLimiter>,
+    max_concurrent: Arc<AtomicU32>,
+    active_slots: Arc<Mutex<usize>>,
+    slot_notify: Arc<Notify>,
 }
 
 impl NativeDownloadEngine {
@@ -328,7 +418,31 @@ impl NativeDownloadEngine {
             tasks: Arc::new(RwLock::new(HashMap::new())),
             wake_notify: Arc::new(Notify::new()),
             min_split_bytes,
+            limiter: Arc::new(BandwidthLimiter::new(0)),
+            max_concurrent: Arc::new(AtomicU32::new(DEFAULT_MAX_CONCURRENT)),
+            active_slots: Arc::new(Mutex::new(0)),
+            slot_notify: Arc::new(Notify::new()),
         })
+    }
+
+    pub fn set_speed_limit_bps(&self, limit_bps: u64) {
+        self.limiter.set_limit_bps(limit_bps);
+    }
+
+    #[cfg(test)]
+    pub fn speed_limit_bps(&self) -> u64 {
+        self.limiter.limit_bps()
+    }
+
+    pub fn set_max_concurrent(&self, limit: u32) {
+        let clamped = limit.clamp(1, 8);
+        self.max_concurrent.store(clamped, Ordering::Relaxed);
+        self.slot_notify.notify_waiters();
+    }
+
+    #[cfg(test)]
+    pub fn max_concurrent(&self) -> u32 {
+        self.max_concurrent.load(Ordering::Relaxed)
     }
 
     pub fn set_wake_notify(&self) -> Arc<Notify> {
@@ -650,19 +764,78 @@ impl NativeDownloadEngine {
         let client = self.client.clone();
         let wake_notify = Arc::clone(&self.wake_notify);
         let min_split_bytes = self.min_split_bytes;
+        let limiter = Arc::clone(&self.limiter);
+        let max_concurrent = Arc::clone(&self.max_concurrent);
+        let active_slots = Arc::clone(&self.active_slots);
+        let slot_notify = Arc::clone(&self.slot_notify);
 
         tokio::spawn(async move {
             if task.is_running.swap(true, Ordering::AcqRel) {
                 return;
             }
+
+            // Wait cooperatively for a concurrency slot (respecting Pause/Cancel immediately).
+            let slot_guard = loop {
+                match task.control() {
+                    ControlSignal::Pause => {
+                        task.is_running.store(false, Ordering::Release);
+                        if let Ok(mut guard) = task.inner.write() {
+                            guard.status = DownloadStatus::Paused;
+                            guard.phase = "paused".to_string();
+                            guard.phase_label = "Paused".to_string();
+                        }
+                        wake_notify.notify_one();
+                        return;
+                    }
+                    ControlSignal::Cancel => {
+                        task.is_running.store(false, Ordering::Release);
+                        wake_notify.notify_one();
+                        return;
+                    }
+                    ControlSignal::Running => {}
+                }
+
+                let limit = max_concurrent.load(Ordering::Relaxed).max(1) as usize;
+                let acquired = if let Ok(mut count) = active_slots.lock() {
+                    if *count < limit {
+                        *count += 1;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    true
+                };
+                if acquired {
+                    break QueueSlotGuard {
+                        active_slots: Arc::clone(&active_slots),
+                        slot_notify: Arc::clone(&slot_notify),
+                    };
+                }
+
+                if let Ok(mut guard) = task.inner.write() {
+                    guard.status = DownloadStatus::Queued;
+                    guard.phase = "queued".to_string();
+                    guard.phase_label = "Waiting in queue...".to_string();
+                }
+                wake_notify.notify_one();
+
+                tokio::select! {
+                    _ = slot_notify.notified() => {}
+                    _ = task.stop_notify.notified() => {}
+                }
+            };
+
             let result = run_native_task(
                 &client,
                 &task,
                 allow_server_filename,
                 min_split_bytes,
+                &limiter,
                 &wake_notify,
             )
             .await;
+            drop(slot_guard);
             task.is_running.store(false, Ordering::Release);
 
             match result {
@@ -728,6 +901,7 @@ async fn run_native_task(
     task: &Arc<NativeTask>,
     allow_server_filename: bool,
     min_split_bytes: u64,
+    limiter: &Arc<BandwidthLimiter>,
     wake_notify: &Arc<Notify>,
 ) -> Result<TaskOutcome, String> {
     let (url, cookies, user_agent, referer, save_dir, initial_final_path, max_connections) = {
@@ -851,6 +1025,7 @@ async fn run_native_task(
                 1
             },
             min_split_bytes,
+            limiter,
             wake_notify,
         )
         .await
@@ -863,6 +1038,7 @@ async fn run_native_task(
             &part_path,
             &final_path,
             &state_path,
+            limiter,
             wake_notify,
         )
         .await
@@ -925,6 +1101,7 @@ async fn run_ranged_download(
     prior_completed: Vec<ByteRange>,
     worker_count: u32,
     min_split_bytes: u64,
+    limiter: &Arc<BandwidthLimiter>,
     wake_notify: &Arc<Notify>,
 ) -> Result<TaskOutcome, String> {
     let file = PositionalFile::open_or_create(part_path, Some(total_bytes))?;
@@ -972,12 +1149,13 @@ async fn run_ranged_download(
         let host_c = probe.host.clone();
         let headers_c = base_headers.clone();
         let fatal_c = Arc::clone(&fatal_error);
+        let limiter_c = Arc::clone(limiter);
         let wake_c = Arc::clone(wake_notify);
 
         handles.push(tokio::spawn(async move {
             run_segment_worker(
                 worker_id, &client_c, &task_c, &coord_c, &file_c, &url_c, &host_c, &headers_c,
-                &fatal_c, &wake_c,
+                &fatal_c, &limiter_c, &wake_c,
             )
             .await;
         }));
@@ -1029,6 +1207,7 @@ async fn run_segment_worker(
     host: &str,
     base_headers: &HeaderMap,
     fatal_error: &Arc<Mutex<Option<String>>>,
+    limiter: &Arc<BandwidthLimiter>,
     wake_notify: &Arc<Notify>,
 ) {
     loop {
@@ -1231,6 +1410,7 @@ async fn run_segment_worker(
                             break;
                         }
                         let take_len = chunk.len().min(allowed);
+                        limiter.acquire(take_len, &task.stop_notify).await;
                         local_buf.extend_from_slice(&chunk[..take_len]);
                         speed_window_bytes = speed_window_bytes.saturating_add(take_len as u64);
 
@@ -1370,6 +1550,7 @@ async fn run_single_stream_download(
     part_path: &Path,
     final_path: &Path,
     state_path: &Path,
+    limiter: &Arc<BandwidthLimiter>,
     wake_notify: &Arc<Notify>,
 ) -> Result<TaskOutcome, String> {
     let file = PositionalFile::open_or_create(part_path, probe.total_bytes)?;
@@ -1427,6 +1608,7 @@ async fn run_single_stream_download(
 
         match next_chunk {
             Ok(Ok(Some(chunk))) => {
+                limiter.acquire(chunk.len(), &task.stop_notify).await;
                 local_buf.extend_from_slice(&chunk);
                 speed_window_bytes = speed_window_bytes.saturating_add(chunk.len() as u64);
 

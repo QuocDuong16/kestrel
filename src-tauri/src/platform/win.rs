@@ -19,6 +19,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
@@ -519,4 +520,28 @@ pub fn trim_kestrel_process_tree() -> usize {
 
     debug!(trimmed, "trimmed Kestrel + WebView2 process working sets");
     trimmed
+}
+
+/// Executes a post-download power action (`sleep` or `shutdown`) on Windows after the
+/// cancellable 15-second countdown completes.
+pub fn execute_power_action(action: &str) -> Result<(), String> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    match action {
+        "sleep" => {
+            // SAFETY: Standard Win32 sleep call (`bhibernate = 0`, `bforce = 0`, `bwakeupeventsdisabled = 0`).
+            let ok = unsafe { SetSuspendState(0, 0, 0) };
+            if ok != 0 {
+                Ok(())
+            } else {
+                Err("Windows SetSuspendState(Sleep) returned false".to_string())
+            }
+        }
+        "shutdown" => Command::new("shutdown")
+            .args(["/s", "/t", "0"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Failed initiating Windows shutdown: {err}")),
+        _ => Ok(()),
+    }
 }

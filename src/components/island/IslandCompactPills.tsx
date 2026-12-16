@@ -1,14 +1,23 @@
 import { motion } from "framer-motion";
 import {
   ArrowSquareOut,
-  Coffee,
-  Timer,
-  WarningCircle,
+  BatteryHigh,
+  BatteryLow,
+  BatteryMedium,
+  Bluetooth,
   CheckCircle,
-  VinylRecord,
+  Coffee,
   FolderOpen,
+  Keyboard,
   Link,
   Paperclip,
+  Power,
+  SpeakerHigh,
+  SpeakerLow,
+  SpeakerSlash,
+  Timer,
+  VinylRecord,
+  WarningCircle,
 } from "@phosphor-icons/react";
 
 import type { FocusTimerState } from "../../hooks/useFocusTimer";
@@ -18,7 +27,9 @@ import type {
   DownloadsSnapshot,
   IslandMode,
   MediaSessionInfo,
+  PostActionCountdownEvent,
   ShelfItem,
+  SystemHudEvent,
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
 import { KestrelMark } from "../KestrelMark";
@@ -40,6 +51,8 @@ interface IslandCompactPillsProps {
   hasLiveDownload: boolean;
   primaryItem: DownloadItem | null;
   downloads: DownloadsSnapshot;
+  hudEvent?: SystemHudEvent | null;
+  postActionCountdown?: PostActionCountdownEvent | null;
   toast: IslandToast | null;
   hasMedia: boolean;
   media: MediaSessionInfo;
@@ -48,6 +61,9 @@ interface IslandCompactPillsProps {
   focusTimer: FocusTimerState;
   onToastOpenFile?: (itemId: string) => void;
   onToastOpenFolder?: (itemId: string) => void;
+  onHudAdjustVolume?: (delta: number) => void;
+  onHudToggleMute?: () => void;
+  onCancelPostAction?: () => void;
 }
 
 export function IslandCompactPills({
@@ -57,6 +73,8 @@ export function IslandCompactPills({
   hasLiveDownload,
   primaryItem,
   downloads,
+  hudEvent = null,
+  postActionCountdown = null,
   toast,
   hasMedia,
   media,
@@ -65,6 +83,9 @@ export function IslandCompactPills({
   focusTimer,
   onToastOpenFile,
   onToastOpenFolder,
+  onHudAdjustVolume,
+  onHudToggleMute,
+  onCancelPostAction,
 }: IslandCompactPillsProps) {
   if (dragActive) {
     return (
@@ -78,6 +99,185 @@ export function IslandCompactPills({
       >
         <Link className="h-3.5 w-3.5 shrink-0" />
         <span>Drop link to download</span>
+      </motion.div>
+    );
+  }
+
+  if (postActionCountdown?.active) {
+    return (
+      <motion.div
+        key="pill-post-action-countdown"
+        data-testid="island-post-action-countdown"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.94 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full items-center justify-between gap-2 px-3"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <Power className="h-4 w-4 shrink-0 text-island-sunset" weight="bold" />
+          <span className="truncate text-[12px] font-semibold tabular-nums text-island-ink">
+            {postActionCountdown.action === "shutdown" ? "Shutdown" : "Sleep"} in{" "}
+            {postActionCountdown.remainingSecs}s
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onCancelPostAction?.();
+          }}
+          className="shrink-0 cursor-pointer rounded-full bg-island-sunset-soft px-2.5 py-0.5 text-[11px] font-semibold text-island-sunset transition-colors hover:bg-island-sunset hover:text-[#11182B]"
+        >
+          Cancel
+        </button>
+      </motion.div>
+    );
+  }
+
+  if (hudEvent) {
+    if (hudEvent.kind === "volume") {
+      const effectivePct = hudEvent.muted ? 0 : hudEvent.percent;
+      const SpeakerIcon =
+        hudEvent.muted || hudEvent.percent === 0
+          ? SpeakerSlash
+          : hudEvent.percent < 50
+            ? SpeakerLow
+            : SpeakerHigh;
+      return (
+        <motion.div
+          key="pill-hud-volume"
+          data-testid="island-hud-volume"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
+          onWheel={(event) => {
+            if (!onHudAdjustVolume) return;
+            event.stopPropagation();
+            onHudAdjustVolume(event.deltaY < 0 ? 4 : -4);
+          }}
+          className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-3"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onHudToggleMute?.();
+              }}
+              aria-label={hudEvent.muted ? "Unmute audio" : "Mute audio"}
+              className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-island-sky transition-colors hover:bg-island-chip-hover"
+            >
+              <SpeakerIcon
+                className={`h-4 w-4 ${
+                  hudEvent.muted ? "text-island-sunset" : "text-island-sky"
+                }`}
+                weight="fill"
+              />
+            </button>
+            <span className="truncate text-[11.5px] font-medium text-island-ink">
+              {hudEvent.deviceName}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-island-track">
+              <div
+                className={`h-full rounded-full transition-[width] duration-150 ${
+                  hudEvent.muted ? "bg-island-sunset" : "bg-island-sky"
+                }`}
+                style={{ width: `${effectivePct}%` }}
+              />
+            </div>
+            <span className="w-8 text-right font-mono text-[11.5px] font-semibold tabular-nums text-island-ink">
+              {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+            </span>
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (hudEvent.kind === "bluetooth") {
+      const bat = hudEvent.batteryPercent;
+      const BatteryIcon =
+        bat !== null && bat <= 20
+          ? BatteryLow
+          : bat !== null && bat <= 60
+            ? BatteryMedium
+            : BatteryHigh;
+      return (
+        <motion.div
+          key="pill-hud-bluetooth"
+          data-testid="island-hud-bluetooth"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
+          className="flex h-full w-full cursor-pointer items-center justify-between gap-2.5 px-3"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Bluetooth
+              className={`h-4 w-4 shrink-0 ${
+                hudEvent.connected ? "text-island-sky" : "text-island-ink-muted"
+              }`}
+              weight="bold"
+            />
+            <span className="truncate text-[12px] font-medium text-island-ink">
+              {hudEvent.deviceName}
+            </span>
+          </div>
+
+          {hudEvent.connected && bat !== null ? (
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                bat <= 20
+                  ? "bg-island-sunset-soft text-island-sunset"
+                  : "bg-island-ready-soft text-island-ready"
+              }`}
+            >
+              <BatteryIcon className="h-3.5 w-3.5" weight="fill" />
+              <span>{bat}%</span>
+            </span>
+          ) : (
+            <span className="shrink-0 text-[11px] font-medium text-island-ink-muted">
+              {hudEvent.connected ? "Connected" : "Disconnected"}
+            </span>
+          )}
+        </motion.div>
+      );
+    }
+
+    return (
+      <motion.div
+        key="pill-hud-lockkey"
+        data-testid="island-hud-lockkey"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.94 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3.5"
+      >
+        <div className="flex items-center gap-2">
+          <Keyboard
+            className={`h-4 w-4 shrink-0 ${
+              hudEvent.enabled ? "text-island-sky" : "text-island-ink-muted"
+            }`}
+            weight="duotone"
+          />
+          <span className="text-[12px] font-medium text-island-ink">
+            {hudEvent.key === "num" ? "Num Lock" : "Caps Lock"}
+          </span>
+        </div>
+        <span
+          className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+            hudEvent.enabled
+              ? "bg-island-sky-soft text-island-sky"
+              : "bg-island-chip text-island-ink-muted"
+          }`}
+        >
+          {hudEvent.enabled ? "ON" : "OFF"}
+        </span>
       </motion.div>
     );
   }

@@ -103,3 +103,46 @@ pub fn reveal_capture_overlay_window(
     let _ = window.show();
     let _ = window.set_focus();
 }
+
+pub fn write_text_to_clipboard(text: &str) -> Result<(), String> {
+    debug!(
+        chars = text.chars().count(),
+        "capture/mock: simulated clipboard text write on non-Windows host"
+    );
+    Ok(())
+}
+
+pub fn extract_text_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<String, String> {
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| "OCR image dimensions overflow".to_string())?;
+    if width == 0 || height == 0 || rgba.len() != expected {
+        return Err("Invalid RGBA dimensions for OCR".to_string());
+    }
+    Ok(format!("Kestrel OCR preview ({width}×{height})"))
+}
+
+pub fn pin_rgba_to_screen(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+) -> Result<(), String> {
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| "Pinned image dimensions overflow".to_string())?;
+    if width == 0 || height == 0 || rgba.len() != expected {
+        return Err("Invalid RGBA buffer for pinned screenshot".to_string());
+    }
+    debug!(
+        x,
+        y,
+        width,
+        height,
+        "capture/mock: simulated native pinned screenshot window on non-Windows host"
+    );
+    Ok(())
+}

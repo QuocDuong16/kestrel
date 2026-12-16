@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, broadcast};
 use tracing::{info, warn};
@@ -16,6 +17,7 @@ use crate::settings::{
 use crate::state::AppState;
 use crate::{island, platform};
 
+use super::checksum::{DownloadChecksum, compute_file_checksums};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
 use super::native::{NativeAddParams, NativeDownloadEngine};
@@ -35,10 +37,54 @@ use super::ytdlp::{
 
 pub const DOWNLOADS_PROGRESS_EVENT: &str = "downloads:progress";
 pub const DOWNLOAD_URL_REFRESHED_EVENT: &str = "downloads:url-refreshed";
+pub const POST_ACTION_COUNTDOWN_EVENT: &str = "downloads:post-action-countdown";
 pub const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(350);
 pub const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub const DEFAULT_BRIDGE_PORT: u16 = 47921;
 const URL_REFRESH_ARM_TTL_MS: u64 = 5 * 60 * 1000;
+const POST_ACTION_COUNTDOWN_SECS: u32 = 15;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PostDownloadAction {
+    #[default]
+    None,
+    Sleep,
+    Shutdown,
+}
+
+impl PostDownloadAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Sleep => "sleep",
+            Self::Shutdown => "shutdown",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "sleep" => Self::Sleep,
+            "shutdown" => Self::Shutdown,
+            _ => Self::None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostActionCountdownEvent {
+    pub action: PostDownloadAction,
+    pub remaining_secs: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDownloadResult {
+    pub added: usize,
+    pub skipped: usize,
+}
 
 #[derive(Clone)]
 struct TrackedMediaTab {
@@ -60,6 +106,10 @@ struct ManagerInner {
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
     media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
     pending_url_refresh: RwLock<Option<PendingUrlRefresh>>,
+    post_action: RwLock<PostDownloadAction>,
+    post_action_cancel: Arc<AtomicBool>,
+    prev_active_count: AtomicUsize,
+    prev_completed_count: AtomicUsize,
     snapshot: RwLock<DownloadsSnapshot>,
     broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
     wake_poll: Notify,
@@ -160,6 +210,12 @@ impl DownloadManager {
         };
         let (broadcast_tx, _) = broadcast::channel(32);
 
+        let initial_completed_count = initial_snapshot
+            .items
+            .iter()
+            .filter(|item| item.status == DownloadStatus::Complete)
+            .count();
+
         Ok(Self {
             inner: Arc::new(ManagerInner {
                 native,
@@ -175,6 +231,10 @@ impl DownloadManager {
                 ytdlp_tasks: Mutex::new(HashMap::new()),
                 media_tabs: RwLock::new(HashMap::new()),
                 pending_url_refresh: RwLock::new(None),
+                post_action: RwLock::new(PostDownloadAction::None),
+                post_action_cancel: Arc::new(AtomicBool::new(false)),
+                prev_active_count: AtomicUsize::new(0),
+                prev_completed_count: AtomicUsize::new(initial_completed_count),
                 snapshot: RwLock::new(initial_snapshot),
                 broadcast_tx,
                 wake_poll: Notify::new(),
@@ -241,6 +301,109 @@ impl DownloadManager {
         );
         self.inner.wake_poll.notify_one();
         Ok(normalized)
+    }
+
+    pub fn set_speed_limit_bps(&self, limit_bps: u64) -> u64 {
+        self.inner.native.set_speed_limit_bps(limit_bps);
+        info!(limit_bps, "updated global Kestrel Native speed limit");
+        limit_bps
+    }
+
+    pub fn set_max_concurrent(&self, max_concurrent: u32) -> u32 {
+        let clamped = max_concurrent.clamp(1, 8);
+        self.inner.native.set_max_concurrent(clamped);
+        info!(
+            max_concurrent = clamped,
+            "updated max concurrent downloads queue limit"
+        );
+        self.inner.wake_poll.notify_one();
+        clamped
+    }
+
+    pub fn post_download_action(&self) -> PostDownloadAction {
+        self.inner
+            .post_action
+            .read()
+            .map(|v| *v)
+            .unwrap_or(PostDownloadAction::None)
+    }
+
+    pub fn set_post_download_action(&self, action: PostDownloadAction) -> PostDownloadAction {
+        if let Ok(mut guard) = self.inner.post_action.write() {
+            *guard = action;
+        }
+        info!(?action, "updated post-download queue completion action");
+        action
+    }
+
+    pub fn cancel_post_download_action(&self) {
+        self.inner.post_action_cancel.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.inner.post_action.write() {
+            *guard = PostDownloadAction::None;
+        }
+        if let Ok(guard) = self.inner.app_handle.read()
+            && let Some(app) = guard.as_ref()
+        {
+            let _ = app.emit(
+                POST_ACTION_COUNTDOWN_EVENT,
+                PostActionCountdownEvent {
+                    action: PostDownloadAction::None,
+                    remaining_secs: 0,
+                    active: false,
+                },
+            );
+        }
+        info!("cancelled post-download power action countdown");
+    }
+
+    pub async fn add_batch_downloads(
+        &self,
+        urls: Vec<String>,
+        save_dir: Option<String>,
+    ) -> BatchDownloadResult {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+
+        for raw in urls.into_iter().take(50) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || !seen.insert(trimmed.to_string()) {
+                continue;
+            }
+            let req = AddDownloadRequest {
+                url: trimmed.to_string(),
+                filename: None,
+                save_dir: save_dir.clone(),
+                cookies: None,
+                user_agent: None,
+                referer: None,
+                force_engine: None,
+                quality_preset: None,
+            };
+            if self.add_download(req).await.is_ok() {
+                added += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+
+        BatchDownloadResult { added, skipped }
+    }
+
+    pub async fn compute_download_checksum(&self, id: &str) -> Result<DownloadChecksum, String> {
+        let item = self
+            .snapshot()
+            .items
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| "Download item not found.".to_string())?;
+        if item.status != DownloadStatus::Complete {
+            return Err("Checksums can only be computed for completed downloads.".to_string());
+        }
+        let path = PathBuf::from(&item.file_path);
+        tokio::task::spawn_blocking(move || compute_file_checksums(&path))
+            .await
+            .map_err(|err| format!("Checksum worker panicked: {err}"))?
     }
 
     pub fn set_bridge_port(&self, port: u16) {
@@ -393,6 +556,68 @@ impl DownloadManager {
             let _ = self.inner.broadcast_tx.send(snapshot.clone());
             let _ = app.emit(DOWNLOADS_PROGRESS_EVENT, &snapshot);
         }
+
+        // Trigger one-shot cancellable post-download power countdown ONLY when active queue drains
+        // to 0 AND at least one transfer genuinely completed on this transition (never on Pause/Cancel).
+        let completed_count = snapshot
+            .items
+            .iter()
+            .filter(|item| item.status == DownloadStatus::Complete)
+            .count();
+        let prev_active = self
+            .inner
+            .prev_active_count
+            .swap(snapshot.active_count, Ordering::AcqRel);
+        let prev_completed = self
+            .inner
+            .prev_completed_count
+            .swap(completed_count, Ordering::AcqRel);
+        if prev_active > 0 && snapshot.active_count == 0 && completed_count > prev_completed {
+            let armed = self.post_download_action();
+            if armed != PostDownloadAction::None {
+                self.set_post_download_action(PostDownloadAction::None);
+                self.spawn_post_action_countdown(app.clone(), armed);
+            }
+        }
+    }
+
+    fn spawn_post_action_countdown(&self, app: AppHandle, action: PostDownloadAction) {
+        let cancel_flag = Arc::clone(&self.inner.post_action_cancel);
+        cancel_flag.store(false, Ordering::SeqCst);
+
+        tauri::async_runtime::spawn(async move {
+            for remaining in (1..=POST_ACTION_COUNTDOWN_SECS).rev() {
+                if cancel_flag.load(Ordering::SeqCst) {
+                    return;
+                }
+                let _ = app.emit(
+                    POST_ACTION_COUNTDOWN_EVENT,
+                    PostActionCountdownEvent {
+                        action,
+                        remaining_secs: remaining,
+                        active: true,
+                    },
+                );
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+
+            if cancel_flag.load(Ordering::SeqCst) {
+                return;
+            }
+
+            let _ = app.emit(
+                POST_ACTION_COUNTDOWN_EVENT,
+                PostActionCountdownEvent {
+                    action,
+                    remaining_secs: 0,
+                    active: false,
+                },
+            );
+            info!(?action, "executing post-download power action");
+            if let Err(err) = platform::execute_power_action(action.as_str()) {
+                warn!(?action, error = %err, "post-download power action failed");
+            }
+        });
     }
 
     pub async fn add_download(&self, req: AddDownloadRequest) -> Result<DownloadItem, String> {

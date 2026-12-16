@@ -63,6 +63,28 @@ export interface AppSettings {
   smartBoostThresholdPercent: number;
   downloadConnections?: number;
   autoCategorizeDownloads?: boolean;
+  maxConcurrentDownloads?: number;
+  downloadSpeedLimitBps?: number;
+}
+
+export type PostDownloadAction = "none" | "sleep" | "shutdown";
+
+export interface PostActionCountdownEvent {
+  action: PostDownloadAction;
+  remainingSecs: number;
+  active: boolean;
+}
+
+export interface BatchDownloadResult {
+  added: number;
+  skipped: number;
+}
+
+export interface DownloadChecksum {
+  sha256: string;
+  md5: string;
+  fileSizeBytes: number;
+  durationMs: number;
 }
 
 export interface CaptureFrameMeta {
@@ -819,11 +841,217 @@ export async function sendCaptureToShelf(
   });
 }
 
+export async function ocrCaptureRegion(
+  width: number,
+  height: number,
+  rgbaBase64: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "ocr",
+      width,
+      height,
+      filePath: null,
+      message: `Copied OCR text (24 chars · 1 line)`,
+    };
+  }
+  return invoke<CaptureActionResult>("ocr_capture_region", {
+    width,
+    height,
+    rgbaBase64,
+  });
+}
+
+export async function pinCaptureToScreen(
+  relX: number,
+  relY: number,
+  width: number,
+  height: number,
+  rgbaBase64: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "pin",
+      width,
+      height,
+      filePath: null,
+      message: `Pinned (${width}×${height})`,
+    };
+  }
+  return invoke<CaptureActionResult>("pin_capture_to_screen", {
+    relX,
+    relY,
+    width,
+    height,
+    rgbaBase64,
+  });
+}
+
+export interface SystemAudioSnapshot {
+  percent: number;
+  muted: boolean;
+  deviceName: string;
+}
+
+export type SystemHudEvent =
+  | {
+      kind: "volume";
+      percent: number;
+      muted: boolean;
+      deviceName: string;
+    }
+  | {
+      kind: "bluetooth";
+      deviceName: string;
+      batteryPercent: number | null;
+      connected: boolean;
+    }
+  | {
+      kind: "lockKey";
+      key: "caps" | "num" | string;
+      enabled: boolean;
+    };
+
+export async function getSystemAudioSnapshot(): Promise<SystemAudioSnapshot> {
+  if (!isTauriRuntime()) {
+    return { percent: 64, muted: false, deviceName: "Studio Speakers" };
+  }
+  return invoke<SystemAudioSnapshot>("get_system_audio_snapshot");
+}
+
+export async function setSystemVolume(
+  percent: number,
+): Promise<SystemAudioSnapshot> {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  if (!isTauriRuntime()) {
+    return { percent: clamped, muted: false, deviceName: "Studio Speakers" };
+  }
+  return invoke<SystemAudioSnapshot>("set_system_volume", { percent: clamped });
+}
+
+export async function toggleSystemMute(): Promise<SystemAudioSnapshot> {
+  if (!isTauriRuntime()) {
+    return { percent: 64, muted: true, deviceName: "Studio Speakers" };
+  }
+  return invoke<SystemAudioSnapshot>("toggle_system_mute");
+}
+
+export async function onIslandHudEvent(
+  handler: (event: SystemHudEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<SystemHudEvent>("island:hud-event", (event) => {
+    handler(event.payload);
+  });
+}
+
 export async function openCaptureFileLocation(path: string): Promise<void> {
   if (!isTauriRuntime()) {
     return;
   }
   await invoke("open_capture_file_location", { path });
+}
+
+export async function setDownloadSpeedLimit(
+  limitBps: number,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadSpeedLimitBps: limitBps,
+    };
+  }
+  return invoke<AppSettings>("set_download_speed_limit", { limitBps });
+}
+
+export async function setMaxConcurrentDownloads(
+  maxConcurrent: number,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      theme: "light",
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      maxConcurrentDownloads: maxConcurrent,
+    };
+  }
+  return invoke<AppSettings>("set_max_concurrent_downloads", { maxConcurrent });
+}
+
+export async function addBatchDownloads(
+  urls: string[],
+  saveDir?: string,
+): Promise<BatchDownloadResult> {
+  if (!isTauriRuntime()) {
+    const valid = urls.filter((u) => /^https?:\/\//i.test(u.trim())).length;
+    return { added: valid, skipped: urls.length - valid };
+  }
+  return invoke<BatchDownloadResult>("add_batch_downloads", {
+    urls,
+    saveDir: saveDir ?? null,
+  });
+}
+
+export async function getPostDownloadAction(): Promise<PostDownloadAction> {
+  if (!isTauriRuntime()) {
+    return "none";
+  }
+  return invoke<PostDownloadAction>("get_post_download_action");
+}
+
+export async function setPostDownloadAction(
+  action: PostDownloadAction,
+): Promise<PostDownloadAction> {
+  if (!isTauriRuntime()) {
+    return action;
+  }
+  return invoke<PostDownloadAction>("set_post_download_action", { action });
+}
+
+export async function cancelPostDownloadAction(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("cancel_post_download_action");
+}
+
+export async function onPostActionCountdown(
+  handler: (event: PostActionCountdownEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<PostActionCountdownEvent>(
+    "downloads:post-action-countdown",
+    (event) => {
+      handler(event.payload);
+    },
+  );
+}
+
+export async function computeDownloadChecksum(
+  id: string,
+): Promise<DownloadChecksum> {
+  if (!isTauriRuntime()) {
+    return {
+      sha256:
+        "3c5a6c7b4a5e4e59e8d294895bb9083786712352c496619f29e041f014658367",
+      md5: "753075a5195e8240559136776478594f",
+      fileSizeBytes: 1024,
+      durationMs: 12,
+    };
+  }
+  return invoke<DownloadChecksum>("compute_download_checksum", { id });
 }
 
 export async function setCaptureShortcut(

@@ -2029,13 +2029,15 @@ dependencies = [
 
 [[package]]
 name = "kestrel"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "axum",
  "dirs 7.0.0",
+ "hex",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

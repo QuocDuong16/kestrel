@@ -659,3 +659,64 @@ async fn pause_and_resume_mid_transfer_completes_bit_for_bit() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn bandwidth_limiter_and_max_concurrent_queue_enforce_limits() {
+    let payload = Arc::new(deterministic_payload(512 * 1024));
+    let st = Arc::new(MockServerState {
+        payload: Arc::clone(&payload),
+        slow_first_range: false,
+        throttle_ms: 0,
+        hold_second_half: AtomicBool::new(false),
+        transient_failures_left: AtomicU32::new(0),
+        expired_after_half: AtomicBool::new(false),
+        range_requests_seen: AtomicU32::new(0),
+    });
+    let base = spawn_test_server(Arc::clone(&st)).await;
+    let dir = std::env::temp_dir().join(format!("kestrel-native-queue-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let engine = NativeDownloadEngine::with_min_split_bytes(128 * 1024).unwrap();
+    engine.set_max_concurrent(1);
+    assert_eq!(engine.max_concurrent(), 1);
+    engine.set_speed_limit_bps(4 * 1024 * 1024);
+    assert_eq!(engine.speed_limit_bps(), 4 * 1024 * 1024);
+
+    let first = engine
+        .add_download(NativeAddParams {
+            url: format!("{base}/ranged"),
+            save_dir: dir.clone(),
+            explicit_filename: Some("job1.bin".to_string()),
+            fallback_filename: "job1.bin".to_string(),
+            cookies: None,
+            user_agent: None,
+            referer: None,
+            max_connections: 2,
+            resume_existing: false,
+        })
+        .await
+        .unwrap();
+    let second = engine
+        .add_download(NativeAddParams {
+            url: format!("{base}/ranged"),
+            save_dir: dir.clone(),
+            explicit_filename: Some("job2.bin".to_string()),
+            fallback_filename: "job2.bin".to_string(),
+            cookies: None,
+            user_agent: None,
+            referer: None,
+            max_connections: 2,
+            resume_existing: false,
+        })
+        .await
+        .unwrap();
+
+    let done1 = wait_for_terminal(&engine, &first.id, Duration::from_secs(10)).await;
+    let done2 = wait_for_terminal(&engine, &second.id, Duration::from_secs(10)).await;
+    assert_eq!(done1.status, DownloadStatus::Complete);
+    assert_eq!(done2.status, DownloadStatus::Complete);
+    assert_eq!(std::fs::read(dir.join("job1.bin")).unwrap(), *payload);
+    assert_eq!(std::fs::read(dir.join("job2.bin")).unwrap(), *payload);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

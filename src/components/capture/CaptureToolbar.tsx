@@ -11,6 +11,8 @@ import {
   Highlighter,
   Paperclip,
   PencilSimple,
+  PushPin,
+  Scan,
   Square,
   TextT,
   X,
@@ -33,7 +35,7 @@ interface CaptureToolbarProps {
   activeStrokeWidth: number;
   canUndo: boolean;
   canRedo: boolean;
-  busyAction: "copy" | "save" | "save-as" | "shelf" | null;
+  busyAction: "copy" | "save" | "save-as" | "shelf" | "ocr" | "pin" | null;
   onSelectTool: (tool: CaptureTool) => void;
   onSelectColor: (hex: string) => void;
   onSelectStroke: (width: number, fontSize: number) => void;
@@ -43,6 +45,8 @@ interface CaptureToolbarProps {
   onSave: () => void;
   onSaveAs: () => void;
   onSendToShelf: () => void;
+  onOcr: () => void;
+  onPin: () => void;
   onCancel: () => void;
 }
 
@@ -80,12 +84,14 @@ export function CaptureToolbar({
   onSave,
   onSaveAs,
   onSendToShelf,
+  onOcr,
+  onPin,
   onCancel,
 }: CaptureToolbarProps) {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
 
   const margin = 10;
-  const actionBarW = 336;
+  const actionBarW = 472;
   const actionBarH = 42;
   const toolBarW = 44;
   const toolBarH = 356;
@@ -305,6 +311,38 @@ export function CaptureToolbar({
           ) : (
             <FolderSimplePlus className="h-3.5 w-3.5" />
           )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-ocr-btn"
+          disabled={busyAction !== null}
+          onClick={onOcr}
+          title="Copy Text via Windows Offline OCR (O)"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-2.5 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400/70 hover:bg-emerald-400/25 disabled:opacity-55"
+        >
+          {busyAction === "ocr" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Scan className="h-3.5 w-3.5" weight="bold" />
+          )}
+          <span>OCR</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="capture-pin-btn"
+          disabled={busyAction !== null}
+          onClick={onPin}
+          title="Pin Screenshot on top of Desktop (Ctrl+P)"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/16 disabled:opacity-55"
+        >
+          {busyAction === "pin" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <PushPin className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
+          )}
+          <span>Pin</span>
         </button>
 
         <button

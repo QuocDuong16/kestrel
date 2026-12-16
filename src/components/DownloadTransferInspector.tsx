@@ -1,17 +1,23 @@
 import {
   Pulse,
+  Check,
   CheckCircle,
+  Copy,
   Cpu,
+  ShieldCheck,
   Stack,
   CircleNotch,
   Broadcast,
   Lightning,
+  WarningCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
 import { formatBytes, formatSpeed } from "../lib/format";
 import {
+  computeDownloadChecksum,
   getDownloadDetails,
+  type DownloadChecksum,
   type DownloadItem,
   type DownloadTransferDetails,
 } from "../lib/tauri";
@@ -52,6 +58,43 @@ export function DownloadTransferInspector({
   item,
 }: DownloadTransferInspectorProps) {
   const [details, setDetails] = useState<DownloadTransferDetails | null>(null);
+  const [checksum, setChecksum] = useState<DownloadChecksum | null>(null);
+  const [hashing, setHashing] = useState(false);
+  const [hashError, setHashError] = useState<string | null>(null);
+  const [expectedHash, setExpectedHash] = useState("");
+  const [copiedHash, setCopiedHash] = useState<"sha256" | "md5" | null>(null);
+
+  const handleComputeChecksum = async () => {
+    setHashing(true);
+    setHashError(null);
+    try {
+      const res = await computeDownloadChecksum(item.id);
+      setChecksum(res);
+    } catch (err) {
+      setHashError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHashing(false);
+    }
+  };
+
+  const handleCopyHash = async (kind: "sha256" | "md5", val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedHash(kind);
+      window.setTimeout(() => setCopiedHash(null), 1500);
+    } catch {
+      // Clipboard write unavailable in headless preview.
+    }
+  };
+
+  const normalizedExpected = expectedHash.trim().toLowerCase();
+  const hashMatchState =
+    checksum && normalizedExpected.length >= 16
+      ? normalizedExpected === checksum.sha256 ||
+        normalizedExpected === checksum.md5
+        ? "match"
+        : "mismatch"
+      : null;
 
   const isLive =
     item.status === "active" ||
@@ -320,6 +363,114 @@ export function DownloadTransferInspector({
             size="inspector"
             tone="dashboard"
           />
+        </div>
+      )}
+
+      {/* File Integrity Checksum Verifier (SHA-256 & MD5) for Completed Downloads */}
+      {item.status === "complete" && (
+        <div
+          data-testid="inspector-checksum-section"
+          className="mt-3 border-t border-border-subtle pt-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink">
+              <ShieldCheck className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
+              <span>File Integrity (SHA-256 / MD5)</span>
+            </span>
+            {!checksum && (
+              <button
+                type="button"
+                data-testid="inspector-compute-checksum"
+                disabled={hashing}
+                onClick={() => void handleComputeChecksum()}
+                className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-sky-accent hover:bg-subtle-hover disabled:opacity-55"
+              >
+                {hashing ? (
+                  <>
+                    <CircleNotch className="h-3 w-3 animate-spin text-sky-text" />
+                    <span>Computing hash...</span>
+                  </>
+                ) : (
+                  <span>Verify Checksum</span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {hashError && (
+            <p className="mt-1.5 text-[11px] text-status-error">{hashError}</p>
+          )}
+
+          {checksum && (
+            <div className="mt-2 space-y-2 rounded-lg bg-recessed px-3 py-2 font-mono text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="shrink-0 text-ink-muted">SHA-256</span>
+                <span className="min-w-0 flex-1 truncate text-ink select-all">
+                  {checksum.sha256}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyHash("sha256", checksum.sha256)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-sky-text hover:underline"
+                >
+                  {copiedHash === "sha256" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{copiedHash === "sha256" ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="shrink-0 text-ink-muted">MD5</span>
+                <span className="min-w-0 flex-1 truncate text-ink select-all">
+                  {checksum.md5}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyHash("md5", checksum.md5)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-sky-text hover:underline"
+                >
+                  {copiedHash === "md5" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{copiedHash === "md5" ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 font-sans">
+                <input
+                  type="text"
+                  data-testid="inspector-checksum-compare"
+                  value={expectedHash}
+                  onChange={(e) => setExpectedHash(e.target.value)}
+                  placeholder="Paste expected SHA-256 or MD5 to compare..."
+                  className="min-w-[200px] flex-1 rounded-md border border-border-subtle bg-panel px-2 py-1 font-mono text-[11px] text-ink placeholder:font-sans placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
+                />
+                {hashMatchState === "match" && (
+                  <span
+                    data-testid="inspector-checksum-match"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-ready"
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+                    <span>Match verified</span>
+                  </span>
+                )}
+                {hashMatchState === "mismatch" && (
+                  <span
+                    data-testid="inspector-checksum-mismatch"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-status-error"
+                  >
+                    <WarningCircle className="h-3.5 w-3.5" weight="fill" />
+                    <span>Mismatch</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

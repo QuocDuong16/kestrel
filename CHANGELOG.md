@@ -4,6 +4,22 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-16
+
+### Added
+- **Kestrel Capture Pro — Offline Windows OCR & Native Win32 Pin-to-Screen**:
+  - **Offline OCR Text Extraction (`O`)** (`src-tauri/src/capture/win.rs`, `mod.rs`): integrates Windows 10/11 built-in `Windows.Media.Ocr.OcrEngine` (100% offline, 0 MB bundled models, supports installed Windows language packs including Vietnamese & English) directly into Kestrel Capture's action bar and right-click menu to copy recognized text straight to clipboard.
+  - **Zero-WebView Pin-to-Screen (`Ctrl+P`)** (`src-tauri/src/capture/win.rs`): pins any annotated capture region as a native always-on-top Win32 floating window (~1 MB RAM, zero WebView2 overhead) with drag-to-move, crisp `HALFTONE` mouse-wheel zoom (`25%–300%`), `Ctrl + Wheel` opacity adjustment (`30%–100%`), `Ctrl+C` re-copy, and `Double-click / Right-click / Esc` dismiss.
+- **Dynamic Island System HUD (Volume · Bluetooth Battery · Caps/NumLock)**:
+  - Added a single lightweight OS watcher thread (`src-tauri/src/hud/`: `mod.rs`, `win.rs`, `mock.rs`) monitoring Win32 CoreAudio master volume/mute/output-device switches (`IAudioEndpointVolume`), Bluetooth device connections & battery percentages via SetupAPI `DEVPKEY_Bluetooth_Battery`, and `CapsLock` / `NumLock` toggle transitions.
+  - Added smooth auto-dismissing System HUD pills in both horizontal Dynamic Island (`IslandCompactPills.tsx`, with interactive scroll-to-adjust volume and click-to-mute) and vertical Left/Right Side Notch (`IslandSideNotch.tsx`).
+- **Kestrel Downloader "IDM Pro" Upgrades**:
+  - **Global Token-Bucket Speed Limiter** (`src-tauri/src/download/native/mod.rs`, `settings.rs`): live bandwidth cap (`Unlimited`, `2 / 5 / 10 / 25 / 50 MB/s`) persisted in settings with a zero-lock fast path at `Unlimited`.
+  - **Max Concurrent Downloads Queue Limit** (`1 / 2 / 3 / 5` parallel transfers): automatically queues overflow jobs (`Waiting in queue...`) and promotes them as active slots finish.
+  - **Batch URL Importer** (`DownloadsView.tsx`, `manager.rs`): paste up to 50 HTTP/HTTPS URLs (1 per line) with automatic deduplication and valid-link counting.
+  - **Post-Download Auto-Action (Sleep / Shutdown PC)** (`manager.rs`, `platform/win.rs`, `DownloadsView.tsx`, `Island.tsx`): one-shot queue completion action with a safe, prominent **15-second cancellable countdown** surfaced on both Dashboard and Dynamic Island (triggers strictly when a transfer completes, never on Pause/Cancel).
+  - **SHA-256 & MD5 File Integrity Verifier** (`src-tauri/src/download/checksum.rs`, `DownloadTransferInspector.tsx`): single-pass 1 MiB streaming hasher for multi-gigabyte files with copyable hashes and instant expected-hash comparison (`Match verified` / `Mismatch`).
+
 ## [0.7.2] - 2026-12-15
 
 ### Improved

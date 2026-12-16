@@ -6,6 +6,8 @@ import {
   FloppyDisk,
   FolderSimplePlus,
   Paperclip,
+  PushPin,
+  Scan,
   X,
 } from "@phosphor-icons/react";
 
@@ -21,6 +23,8 @@ interface CaptureContextMenuProps {
   onSave: () => void;
   onSaveAs: () => void;
   onSendToShelf: () => void;
+  onOcr: () => void;
+  onPin: () => void;
   onUndo: () => void;
   onSelectFullScreen: () => void;
   onClearSelection: () => void;
@@ -39,13 +43,15 @@ export function CaptureContextMenu({
   onSave,
   onSaveAs,
   onSendToShelf,
+  onOcr,
+  onPin,
   onUndo,
   onSelectFullScreen,
   onClearSelection,
   onCancel,
 }: CaptureContextMenuProps) {
-  const menuW = 216;
-  const menuH = hasSelection ? 292 : 94;
+  const menuW = 224;
+  const menuH = hasSelection ? 352 : 94;
   const margin = 8;
   const left = Math.max(margin, Math.min(x, viewportWidth - menuW - margin));
   const top = Math.max(margin, Math.min(y, viewportHeight - menuH - margin));
@@ -120,6 +126,36 @@ export function CaptureContextMenu({
             <span className="font-mono text-[11px] text-[#8E91B5]">
               Ctrl+⇧+S
             </span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-ocr"
+            onClick={onOcr}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <Scan className="h-3.5 w-3.5 text-emerald-300" weight="bold" />
+              <span>Copy Text (OCR)</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">O</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-pin"
+            onClick={onPin}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <PushPin className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
+              <span>Pin to Screen</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">Ctrl+P</span>
           </button>
 
           <button

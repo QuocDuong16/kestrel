@@ -98,6 +98,15 @@ pub fn trim_kestrel_process_tree() -> usize {
     0
 }
 
+/// Non-Windows safe stub for post-download power actions (`sleep` / `shutdown`).
+pub fn execute_power_action(action: &str) -> Result<(), String> {
+    debug!(
+        action,
+        "platform/mock: simulated post-download power action on non-Windows host"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 pub fn set_mock_fullscreen(active: bool) {
     MOCK_FULLSCREEN.store(active, Ordering::Relaxed);

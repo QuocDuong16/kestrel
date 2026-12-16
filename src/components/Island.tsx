@@ -25,6 +25,7 @@ import {
   addShelfImage,
   addShelfPaths,
   addShelfText,
+  cancelPostDownloadAction,
   clearShelf,
   confirmInterceptDownload,
   controlMediaNext,
@@ -46,11 +47,13 @@ import {
   onDownloadsProgress,
   onIslandCaptureNotice,
   onIslandDragPreview,
+  onIslandHudEvent,
   onIslandInterceptQueue,
   onIslandPositionChanged,
   onIslandToggleExpand,
   onIslandUnifiedDrop,
   onMediaStatus,
+  onPostActionCountdown,
   onShelfConvertProgress,
   onSmartBoostTriggered,
   onWindowDragDrop,
@@ -68,10 +71,12 @@ import {
   runPcBoost,
   setIslandMode,
   setIslandToastActive,
+  setSystemVolume,
   stageDownloadIntercept,
   startIslandDrag,
   startScreenCapture,
   startShelfDrag,
+  toggleSystemMute,
   type ConvertAction,
   type ConvertProgressEvent,
   type DashboardTab,
@@ -83,8 +88,10 @@ import {
   type IslandPosition,
   type MediaSessionInfo,
   type PendingIntercept,
+  type PostActionCountdownEvent,
   type ShelfItem,
   type SystemGlance,
+  type SystemHudEvent,
   type SystemStatus,
 } from "../lib/tauri";
 import {
@@ -200,6 +207,9 @@ export function Island() {
   const [confirmingIntercept, setConfirmingIntercept] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const [toast, setToast] = useState<IslandToast | null>(null);
+  const [hudEvent, setHudEvent] = useState<SystemHudEvent | null>(null);
+  const [postActionCountdown, setPostActionCountdown] =
+    useState<PostActionCountdownEvent | null>(null);
   const [islandPosition, setIslandPositionState] = useState<IslandPosition>(
     DEFAULT_ISLAND_POSITION,
   );
@@ -209,6 +219,7 @@ export function Island() {
 
   const closeTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const hudTimerRef = useRef<number | null>(null);
   const prevExpandedRef = useRef(false);
   const prevExpandedForTallRef = useRef(false);
   const prevTallDrawerRef = useRef(false);
@@ -250,6 +261,8 @@ export function Island() {
     let unlistenPos: (() => void) | null = null;
     let unlistenDragPreview: (() => void) | null = null;
     let unlistenCaptureNotice: (() => void) | null = null;
+    let unlistenHudEvent: (() => void) | null = null;
+    let unlistenPostAction: (() => void) | null = null;
 
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
@@ -297,12 +310,45 @@ export function Island() {
       unlistenCaptureNotice = fn;
     });
 
+    void onIslandHudEvent((ev) => {
+      if (!active) return;
+      setHudEvent(ev);
+      void setIslandToastActive(true);
+      if (hudTimerRef.current !== null) {
+        window.clearTimeout(hudTimerRef.current);
+      }
+      const duration = ev.kind === "bluetooth" ? 3800 : 2200;
+      hudTimerRef.current = window.setTimeout(() => {
+        setHudEvent(null);
+        if (toastTimerRef.current === null) {
+          void setIslandToastActive(false);
+        }
+        hudTimerRef.current = null;
+      }, duration);
+    }).then((fn) => {
+      unlistenHudEvent = fn;
+    });
+
+    void onPostActionCountdown((ev) => {
+      if (!active) return;
+      setPostActionCountdown(ev.active ? ev : null);
+      void setIslandToastActive(ev.active);
+    }).then((fn) => {
+      unlistenPostAction = fn;
+    });
+
     return () => {
       active = false;
       unlistenTheme?.();
       unlistenPos?.();
       unlistenDragPreview?.();
       unlistenCaptureNotice?.();
+      unlistenHudEvent?.();
+      unlistenPostAction?.();
+      if (hudTimerRef.current !== null) {
+        window.clearTimeout(hudTimerRef.current);
+        hudTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -350,6 +396,8 @@ export function Island() {
     dragActive ||
     fileDragActive ||
     hasLiveDownload ||
+    postActionCountdown !== null ||
+    hudEvent !== null ||
     toast !== null ||
     hasActiveFocus ||
     hasMedia ||
@@ -1635,6 +1683,7 @@ export function Island() {
                 timeShort={clock.timeShort}
                 hasLiveDownload={hasLiveDownload}
                 primaryItem={primaryItem}
+                hudEvent={hudEvent}
                 toast={toast}
                 hasMedia={hasMedia}
                 media={media}
@@ -1653,6 +1702,8 @@ export function Island() {
                 hasLiveDownload={hasLiveDownload}
                 primaryItem={primaryItem}
                 downloads={downloads}
+                hudEvent={hudEvent}
+                postActionCountdown={postActionCountdown}
                 toast={toast}
                 hasMedia={hasMedia}
                 media={media}
@@ -1664,6 +1715,37 @@ export function Island() {
                 }}
                 onToastOpenFolder={(id) => {
                   void handleOpenCompletedFolder(id);
+                }}
+                onCancelPostAction={() => {
+                  setPostActionCountdown(null);
+                  void setIslandToastActive(false);
+                  void cancelPostDownloadAction();
+                }}
+                onHudAdjustVolume={(delta) => {
+                  if (hudEvent?.kind !== "volume") return;
+                  const next = Math.max(0, Math.min(100, hudEvent.percent + delta));
+                  void setSystemVolume(next)
+                    .then((snap) =>
+                      setHudEvent({
+                        kind: "volume",
+                        percent: snap.percent,
+                        muted: snap.muted,
+                        deviceName: snap.deviceName,
+                      }),
+                    )
+                    .catch(() => {});
+                }}
+                onHudToggleMute={() => {
+                  void toggleSystemMute()
+                    .then((snap) =>
+                      setHudEvent({
+                        kind: "volume",
+                        percent: snap.percent,
+                        muted: snap.muted,
+                        deviceName: snap.deviceName,
+                      }),
+                    )
+                    .catch(() => {});
                 }}
               />
             )
