@@ -1,4 +1,5 @@
 pub mod bmp;
+pub mod ocr;
 pub mod types;
 
 #[cfg(not(target_os = "windows"))]
@@ -547,14 +548,19 @@ pub async fn ocr_capture_region(
         return Err("captured RGBA payload is empty or exceeds safety limit".to_string());
     }
 
+    let use_tesseract_vi = ocr::is_vietnamese_pack_ready();
     let extracted = tokio::task::spawn_blocking(move || {
-        #[cfg(target_os = "windows")]
-        {
-            win::extract_text_from_rgba(width, height, &rgba)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            mock::extract_text_from_rgba(width, height, &rgba)
+        if use_tesseract_vi {
+            ocr::run_tesseract_ocr(width, height, &rgba)
+        } else {
+            #[cfg(target_os = "windows")]
+            {
+                win::extract_text_from_rgba(width, height, &rgba)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                mock::extract_text_from_rgba(width, height, &rgba)
+            }
         }
     })
     .await
@@ -593,8 +599,9 @@ pub async fn ocr_capture_region(
 
     let char_count = trimmed.chars().count();
     let line_count = trimmed.lines().count();
+    let engine_tag = if use_tesseract_vi { "VI+EN" } else { "EN" };
     let title = format!(
-        "Copied OCR text ({char_count} chars · {line_count} {})",
+        "Copied OCR ({engine_tag} · {char_count} chars · {line_count} {})",
         if line_count == 1 { "line" } else { "lines" }
     );
     emit_island_capture_notice(

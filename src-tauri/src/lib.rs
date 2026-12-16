@@ -256,6 +256,8 @@ pub fn run() {
             commands::save_capture_png_as,
             commands::send_capture_to_shelf,
             commands::ocr_capture_region,
+            commands::get_ocr_pack_status,
+            commands::install_vietnamese_ocr_pack,
             commands::pin_capture_to_screen,
             commands::open_capture_file_location,
             commands::set_capture_shortcut,

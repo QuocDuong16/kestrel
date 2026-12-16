@@ -38,6 +38,10 @@ pub fn read_lock_keys() -> LockKeysSnapshot {
     }
 }
 
+pub fn poll_lock_key_press_edges() -> (bool, bool) {
+    (false, false)
+}
+
 pub fn read_bluetooth_batteries() -> Vec<BluetoothDeviceBattery> {
     Vec::new()
 }

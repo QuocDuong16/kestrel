@@ -1230,6 +1230,18 @@ pub async fn ocr_capture_region(
 }
 
 #[tauri::command]
+pub fn get_ocr_pack_status() -> capture::ocr::OcrPackStatus {
+    capture::ocr::current_ocr_pack_status()
+}
+
+#[tauri::command]
+pub async fn install_vietnamese_ocr_pack(
+    app: AppHandle,
+) -> Result<capture::ocr::OcrPackStatus, String> {
+    capture::ocr::install_vietnamese_ocr_pack(app).await
+}
+
+#[tauri::command]
 pub async fn pin_capture_to_screen(
     app: AppHandle,
     rel_x: i32,

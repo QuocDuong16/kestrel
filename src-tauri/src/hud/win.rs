@@ -17,7 +17,9 @@ use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL, VK_NUMLOCK};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetKeyState, VK_CAPITAL, VK_NUMLOCK,
+};
 use windows::core::{GUID, PCWSTR};
 
 use super::{AudioSnapshot, BluetoothDeviceBattery, LockKeysSnapshot};
@@ -141,6 +143,7 @@ pub fn toggle_system_mute() -> Result<AudioSnapshot, String> {
 
 pub fn read_lock_keys() -> LockKeysSnapshot {
     // SAFETY: Read-only Win32 keyboard toggle state query (`bit 0` = toggled on).
+    // Must be called on the main GUI thread so Win32's thread input state stays synced.
     unsafe {
         let caps_lock = (GetKeyState(i32::from(VK_CAPITAL.0)) & 1) != 0;
         let num_lock = (GetKeyState(i32::from(VK_NUMLOCK.0)) & 1) != 0;
@@ -148,6 +151,17 @@ pub fn read_lock_keys() -> LockKeysSnapshot {
             caps_lock,
             num_lock,
         }
+    }
+}
+
+/// Checks global asynchronous press edges (`GetAsyncKeyState`) from any background thread
+/// without needing a message queue. Returns `(caps_pressed, num_pressed)`.
+pub fn poll_lock_key_press_edges() -> (bool, bool) {
+    // SAFETY: `GetAsyncKeyState` is thread-safe and reads global physical key state.
+    unsafe {
+        let caps = (GetAsyncKeyState(i32::from(VK_CAPITAL.0)) & 1) != 0;
+        let num = (GetAsyncKeyState(i32::from(VK_NUMLOCK.0)) & 1) != 0;
+        (caps, num)
     }
 }
 

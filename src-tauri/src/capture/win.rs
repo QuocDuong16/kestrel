@@ -331,19 +331,12 @@ pub fn write_text_to_clipboard(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs offline Windows 10/11 OCR (`Windows.Media.Ocr.OcrEngine`) directly on a cropped RGBA8
-/// bitmap — zero external models, zero network calls, supports installed Windows language packs
-/// (English, Vietnamese, etc.).
+/// Runs offline Windows 10/11 OCR (`Windows.Media.Ocr.OcrEngine`) on a preprocessed RGBA8
+/// bitmap (auto dark-mode inversion, contrast stretch, 2× small-text upscale, and border padding).
 pub fn extract_text_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<String, String> {
-    let expected = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|px| px.checked_mul(4))
-        .ok_or_else(|| "OCR image dimensions overflow".to_string())?;
-    if width == 0 || height == 0 || rgba.len() != expected {
-        return Err("Invalid RGBA dimensions for OCR".to_string());
-    }
+    let (out_w, out_h, bgra) = super::ocr::preprocess_rgba_for_ocr(width, height, rgba)?;
     if let Ok(max_dim) = OcrEngine::MaxImageDimension()
-        && (width > max_dim || height > max_dim)
+        && (out_w > max_dim || out_h > max_dim)
     {
         return Err(format!(
             "Selection ({width}×{height}) exceeds Windows OCR limit ({max_dim}px). Select a smaller text region."
@@ -355,27 +348,13 @@ pub fn extract_text_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<St
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
-    // Convert RGBA8 -> BGRA8 for `BitmapPixelFormat::Bgra8`.
-    let mut bgra = vec![0u8; expected];
-    for (src, dst) in rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(bgra.as_chunks_mut::<4>().0.iter_mut())
-    {
-        dst[0] = src[2];
-        dst[1] = src[1];
-        dst[2] = src[0];
-        dst[3] = src[3];
-    }
-
     let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)
         .map_err(|err| format!("Failed creating WinRT OCR buffer: {err}"))?;
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
         &buffer,
         BitmapPixelFormat::Bgra8,
-        width as i32,
-        height as i32,
+        out_w as i32,
+        out_h as i32,
     )
     .map_err(|err| format!("Failed creating WinRT SoftwareBitmap: {err}"))?;
 

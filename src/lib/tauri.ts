@@ -841,6 +841,54 @@ export async function sendCaptureToShelf(
   });
 }
 
+export interface OcrPackStatus {
+  state: "ready" | "missing" | "installing" | "error" | string;
+  vietnameseReady: boolean;
+  activeEngine: "tesseract-vi" | "windows-ocr" | string;
+  progress: number | null;
+  message: string | null;
+  tesseractPath: string | null;
+}
+
+export async function getOcrPackStatus(): Promise<OcrPackStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "missing",
+      vietnameseReady: false,
+      activeEngine: "windows-ocr",
+      progress: null,
+      message: "Using Windows OCR (English). Install Vietnamese pack (~36 MB) for accurate diacritics.",
+      tesseractPath: null,
+    };
+  }
+  return invoke<OcrPackStatus>("get_ocr_pack_status");
+}
+
+export async function installVietnameseOcrPack(): Promise<OcrPackStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "ready",
+      vietnameseReady: true,
+      activeEngine: "tesseract-vi",
+      progress: 100,
+      message: "Tesseract 5 LSTM (Tiếng Việt + English) ready",
+      tesseractPath: "/usr/bin/tesseract",
+    };
+  }
+  return invoke<OcrPackStatus>("install_vietnamese_ocr_pack");
+}
+
+export async function onOcrPackStatus(
+  handler: (status: OcrPackStatus) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<OcrPackStatus>("capture:ocr-status", (event) => {
+    handler(event.payload);
+  });
+}
+
 export async function ocrCaptureRegion(
   width: number,
   height: number,

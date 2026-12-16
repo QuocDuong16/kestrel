@@ -39,6 +39,7 @@ import {
   getIslandPosition,
   getMediaStatus,
   getPendingIntercepts,
+  getSystemAudioSnapshot,
   getSystemGlance,
   getSystemStatus,
   installFfmpeg,
@@ -90,6 +91,7 @@ import {
   type PendingIntercept,
   type PostActionCountdownEvent,
   type ShelfItem,
+  type SystemAudioSnapshot,
   type SystemGlance,
   type SystemHudEvent,
   type SystemStatus,
@@ -208,6 +210,8 @@ export function Island() {
   const [boosting, setBoosting] = useState(false);
   const [toast, setToast] = useState<IslandToast | null>(null);
   const [hudEvent, setHudEvent] = useState<SystemHudEvent | null>(null);
+  const [audioSnapshot, setAudioSnapshot] =
+    useState<SystemAudioSnapshot | null>(null);
   const [postActionCountdown, setPostActionCountdown] =
     useState<PostActionCountdownEvent | null>(null);
   const [islandPosition, setIslandPositionState] = useState<IslandPosition>(
@@ -253,6 +257,14 @@ export function Island() {
       .then((pos) => {
         if (active) {
           setIslandPositionState(pos);
+        }
+      })
+      .catch(() => {});
+
+    void getSystemAudioSnapshot()
+      .then((snap) => {
+        if (active) {
+          setAudioSnapshot(snap);
         }
       })
       .catch(() => {});
@@ -313,6 +325,13 @@ export function Island() {
     void onIslandHudEvent((ev) => {
       if (!active) return;
       setHudEvent(ev);
+      if (ev.kind === "volume") {
+        setAudioSnapshot({
+          percent: ev.percent,
+          muted: ev.muted,
+          deviceName: ev.deviceName,
+        });
+      }
       void setIslandToastActive(true);
       if (hudTimerRef.current !== null) {
         window.clearTimeout(hudTimerRef.current);
@@ -1756,8 +1775,65 @@ export function Island() {
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               exit={{ opacity: 0, y: -3, filter: "blur(2px)" }}
               transition={{ duration: 0.18, ease: "easeOut" }}
-              className="flex h-full w-full flex-col px-3.5 pt-1.5 pb-3"
+              className="relative flex h-full w-full flex-col px-3.5 pt-1.5 pb-3"
             >
+              {/* Floating System HUD feedback pill when Volume / Bluetooth / CapsLock fires while expanded */}
+              {hudEvent && (
+                <div
+                  data-testid="island-expanded-hud-banner"
+                  className="pointer-events-none absolute inset-x-3.5 top-1.5 z-30 flex h-7 items-center justify-between gap-2 rounded-full border border-island-sky/40 bg-island-bg/96 px-3 text-[11.5px] font-medium text-island-ink shadow-lg backdrop-blur-xl"
+                >
+                  {hudEvent.kind === "volume" ? (
+                    <>
+                      <span className="truncate text-island-ink-secondary">
+                        {hudEvent.deviceName}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-island-track">
+                          <div
+                            className={`h-full rounded-full ${
+                              hudEvent.muted ? "bg-island-sunset" : "bg-island-sky"
+                            }`}
+                            style={{
+                              width: `${hudEvent.muted ? 0 : hudEvent.percent}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="w-8 text-right font-mono font-semibold tabular-nums text-island-sky">
+                          {hudEvent.muted ? "Mute" : `${hudEvent.percent}%`}
+                        </span>
+                      </div>
+                    </>
+                  ) : hudEvent.kind === "bluetooth" ? (
+                    <>
+                      <span className="truncate">{hudEvent.deviceName}</span>
+                      <span className="shrink-0 font-mono font-semibold tabular-nums text-island-ready">
+                        {hudEvent.connected
+                          ? hudEvent.batteryPercent !== null
+                            ? `${hudEvent.batteryPercent}%`
+                            : "Connected"
+                          : "Disconnected"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {hudEvent.key === "num" ? "Num Lock" : "Caps Lock"}
+                      </span>
+                      <span
+                        className={`font-mono font-semibold ${
+                          hudEvent.enabled
+                            ? "text-island-sky"
+                            : "text-island-ink-muted"
+                        }`}
+                      >
+                        {hudEvent.enabled ? "ON" : "OFF"}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Top Drag Handle & Re-center Micro-Bar */}
               <div className="mb-1.5 flex h-4.5 shrink-0 items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center">
@@ -1988,10 +2064,24 @@ export function Island() {
                   pinned={pinned}
                   shelfCount={shelfItems.length}
                   showShelfButton={!showActivityTabBar}
+                  audio={audioSnapshot}
                   glance={glance}
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
+                  }}
+                  onSetVolume={(percent) => {
+                    setAudioSnapshot((prev) =>
+                      prev ? { ...prev, percent, muted: false } : prev,
+                    );
+                    void setSystemVolume(percent)
+                      .then((snap) => setAudioSnapshot(snap))
+                      .catch(() => {});
+                  }}
+                  onToggleMute={() => {
+                    void toggleSystemMute()
+                      .then((snap) => setAudioSnapshot(snap))
+                      .catch(() => {});
                   }}
                   onOpenShelf={handleOpenShelfTab}
                   onTogglePin={handleTogglePin}

@@ -4,6 +4,8 @@ mod mock;
 mod win;
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -144,7 +146,23 @@ pub fn spawn_hud_watcher(app: AppHandle) {
             win::init_com_thread();
 
             let mut last_audio = read_audio_opt();
-            let mut last_locks = read_locks();
+            // Clear initial async key-edge latches and seed baseline lock-key toggle states.
+            let _ = poll_lock_edges();
+            let initial_locks = read_locks();
+            let last_caps = Arc::new(AtomicBool::new(initial_locks.caps_lock));
+            let last_num = Arc::new(AtomicBool::new(initial_locks.num_lock));
+
+            // Sync authoritative initial lock-key state once on the main GUI thread.
+            {
+                let caps_init = Arc::clone(&last_caps);
+                let num_init = Arc::clone(&last_num);
+                let _ = app.run_on_main_thread(move || {
+                    let s = read_locks();
+                    caps_init.store(s.caps_lock, Ordering::Relaxed);
+                    num_init.store(s.num_lock, Ordering::Relaxed);
+                });
+            }
+
             let mut last_bt: HashMap<String, u8> = read_bluetooth_list()
                 .into_iter()
                 .map(|d| (d.device_name, d.battery_percent))
@@ -173,27 +191,38 @@ pub fn spawn_hud_watcher(app: AppHandle) {
                     last_audio = Some(current_audio);
                 }
 
-                // 2. CapsLock / NumLock transitions
-                let current_locks = read_locks();
-                if current_locks.caps_lock != last_locks.caps_lock {
-                    let _ = app.emit(
-                        HUD_EVENT,
-                        SystemHudEvent::LockKey {
-                            key: "caps".to_string(),
-                            enabled: current_locks.caps_lock,
-                        },
-                    );
+                // 2. CapsLock / NumLock transitions: detect global press edge on any thread via
+                // `GetAsyncKeyState`, then read authoritative toggle state on the main GUI thread
+                // so Windows' thread-synced `GetKeyState` always reflects external app keypresses.
+                let (caps_edge, num_edge) = poll_lock_edges();
+                if caps_edge || num_edge || tick.is_multiple_of(8) {
+                    let app_c = app.clone();
+                    let caps_ref = Arc::clone(&last_caps);
+                    let num_ref = Arc::clone(&last_num);
+                    let _ = app.run_on_main_thread(move || {
+                        let cur = read_locks();
+                        let prev_caps = caps_ref.swap(cur.caps_lock, Ordering::AcqRel);
+                        if cur.caps_lock != prev_caps {
+                            let _ = app_c.emit(
+                                HUD_EVENT,
+                                SystemHudEvent::LockKey {
+                                    key: "caps".to_string(),
+                                    enabled: cur.caps_lock,
+                                },
+                            );
+                        }
+                        let prev_num = num_ref.swap(cur.num_lock, Ordering::AcqRel);
+                        if cur.num_lock != prev_num {
+                            let _ = app_c.emit(
+                                HUD_EVENT,
+                                SystemHudEvent::LockKey {
+                                    key: "num".to_string(),
+                                    enabled: cur.num_lock,
+                                },
+                            );
+                        }
+                    });
                 }
-                if current_locks.num_lock != last_locks.num_lock {
-                    let _ = app.emit(
-                        HUD_EVENT,
-                        SystemHudEvent::LockKey {
-                            key: "num".to_string(),
-                            enabled: current_locks.num_lock,
-                        },
-                    );
-                }
-                last_locks = current_locks;
 
                 // 3. Bluetooth device connection & battery (~every 4.8 seconds)
                 if tick.is_multiple_of(40) {
@@ -230,6 +259,17 @@ fn read_locks() -> LockKeysSnapshot {
     #[cfg(not(target_os = "windows"))]
     {
         mock::read_lock_keys()
+    }
+}
+
+fn poll_lock_edges() -> (bool, bool) {
+    #[cfg(target_os = "windows")]
+    {
+        win::poll_lock_key_press_edges()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        mock::poll_lock_key_press_edges()
     }
 }
 

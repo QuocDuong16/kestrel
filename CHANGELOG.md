@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-16
+
+### Added
+- **Offline Vietnamese + English OCR Pack (Tesseract 5 LSTM — On-Demand Install)** (`src-tauri/src/capture/ocr.rs`, `SettingsView.tsx`):
+  - Added a 1-click **Install Vietnamese OCR** manager under **Settings → Kestrel Capture** that downloads official **Tesseract 5.5.0** + `tessdata_best/vie.traineddata` + `tessdata_fast/eng.traineddata` on demand into `%LOCALAPPDATA%\kestrel\bin\` (0 MB added to Kestrel's core installer).
+  - Built a fast pure-Rust OCR image preprocessor (`preprocess_rgba_for_ocr`) that automatically detects Dark Mode screenshots and inverts them to dark ink on white, normalizes contrast (`0.5%–99.5%`), upscales small crops `2×` bilinearly, and pads a `16px` white margin — boosting accuracy for both Tesseract 5 (`vie+eng`) and Windows built-in OCR.
+- **Interactive Volume Slider in Expanded Dynamic Island (`Playing` Card)** (`IslandMediaCard.tsx`, `Island.tsx`):
+  - Added a sleek inline Volume slider + Mute toggle (with mouse-wheel support) directly inside the expanded `Playing` card, plus a floating System HUD feedback pill at the top of the expanded Island whenever Volume, Bluetooth Battery, or Caps/NumLock events trigger while expanded.
+
+### Fixed
+- **Windows CapsLock / NumLock HUD Detection** (`src-tauri/src/hud/win.rs`, `hud/mod.rs`):
+  - Replaced background-thread `GetKeyState` polling (which stalled without a thread message loop) with global `GetAsyncKeyState` edge detection paired with authoritative main-UI-thread `GetKeyState` reads via `app.run_on_main_thread`, ensuring CapsLock and NumLock HUD popups fire reliably from any foreground app.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

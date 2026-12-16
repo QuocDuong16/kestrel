@@ -1,21 +1,29 @@
 import {
+  CheckCircle,
   CircleNotch,
   CrosshairSimple,
+  DownloadSimple,
   FolderOpen,
   Keyboard,
   Moon,
+  Scan,
   Sun,
 } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 
-import type {
-  AppSettings,
-  BridgeInfo,
-  FfmpegStatus,
-  IslandDock,
-  IslandThemeMode,
-  KestrelTheme,
-  SystemStatus,
-  UpdateCheckResult,
+import {
+  getOcrPackStatus,
+  installVietnameseOcrPack,
+  onOcrPackStatus,
+  type AppSettings,
+  type BridgeInfo,
+  type FfmpegStatus,
+  type IslandDock,
+  type IslandThemeMode,
+  type KestrelTheme,
+  type OcrPackStatus,
+  type SystemStatus,
+  type UpdateCheckResult,
 } from "../lib/tauri";
 import { ShortcutsCheatsheet } from "./ShortcutsCheatsheet";
 
@@ -111,6 +119,53 @@ export function SettingsView({
   const captureShortcut = appSettings?.captureShortcut ?? "Alt+S";
   const captureSaveDir =
     appSettings?.captureSaveDir ?? "Pictures/Kestrel Screenshots";
+  const [ocrStatus, setOcrStatus] = useState<OcrPackStatus | null>(null);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getOcrPackStatus()
+      .then((st) => {
+        if (active) setOcrStatus(st);
+      })
+      .catch(() => {});
+
+    let unlisten: (() => void) | null = null;
+    void onOcrPackStatus((st) => {
+      if (!active) return;
+      setOcrStatus(st);
+      if (st.state === "error" && st.message) {
+        setOcrError(st.message);
+      } else if (st.state === "ready" || st.state === "installing") {
+        setOcrError(null);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  const handleInstallOcrPack = async () => {
+    setOcrError(null);
+    setOcrStatus((prev) => ({
+      state: "installing",
+      vietnameseReady: false,
+      activeEngine: prev?.activeEngine ?? "windows-ocr",
+      progress: 5,
+      message: "Starting Vietnamese OCR installation...",
+      tesseractPath: prev?.tesseractPath ?? null,
+    }));
+    try {
+      const next = await installVietnameseOcrPack();
+      setOcrStatus(next);
+    } catch (err) {
+      setOcrError(err instanceof Error ? err.message : String(err));
+    }
+  };
   return (
     <section
       aria-labelledby="settings-heading"
@@ -362,6 +417,64 @@ export function SettingsView({
             <FolderOpen className="h-3.5 w-3.5" />
             <span>Change Folder</span>
           </button>
+        </div>
+        <div
+          data-testid="settings-ocr-pack-row"
+          className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+              <Scan className="h-3.5 w-3.5 text-sky-text" weight="bold" />
+              <span>Offline Vietnamese + English OCR (Tesseract 5 LSTM)</span>
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              {ocrError ? (
+                <span className="text-status-error">{ocrError}</span>
+              ) : ocrStatus?.state === "installing" ? (
+                <span className="tabular-nums text-sky-text">
+                  {ocrStatus.message ?? "Installing Vietnamese OCR pack..."}
+                </span>
+              ) : ocrStatus?.vietnameseReady ? (
+                "Active for Capture OCR (O) — auto dark-mode inversion, 2× upscale & full Vietnamese diacritics."
+              ) : (
+                "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~36 MB) for accurate Tiếng Việt."
+              )}
+            </div>
+          </div>
+
+          {ocrStatus?.vietnameseReady ? (
+            <span
+              data-testid="settings-ocr-ready-badge"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
+            >
+              <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+              <span>VI + EN Ready</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="settings-install-ocr-btn"
+              disabled={ocrStatus?.state === "installing"}
+              onClick={() => void handleInstallOcrPack()}
+              className={ACTION_BTN_CLASS}
+            >
+              {ocrStatus?.state === "installing" ? (
+                <>
+                  <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
+                  <span className="tabular-nums">
+                    {ocrStatus.progress !== null
+                      ? `Installing (${Math.round(ocrStatus.progress)}%)`
+                      : "Installing..."}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
+                  <span>Install Vietnamese OCR</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 

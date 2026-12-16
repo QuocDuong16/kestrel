@@ -10,12 +10,16 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  SpeakerHigh,
+  SpeakerLow,
+  SpeakerSlash,
   SquaresFour,
 } from "@phosphor-icons/react";
 
 import type {
   DashboardTab,
   MediaSessionInfo,
+  SystemAudioSnapshot,
   SystemGlance,
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
@@ -38,9 +42,12 @@ interface IslandMediaCardProps {
   pinned: boolean;
   shelfCount: number;
   showShelfButton?: boolean;
+  audio?: SystemAudioSnapshot | null;
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onSetVolume?: (percent: number) => void;
+  onToggleMute?: () => void;
   onOpenShelf: () => void;
   onTogglePin: () => void;
   onStep: (direction: "next" | "previous") => void;
@@ -55,9 +62,12 @@ export function IslandMediaCard({
   pinned,
   shelfCount,
   showShelfButton = true,
+  audio = null,
   glance,
   boosting,
   onBoost,
+  onSetVolume,
+  onToggleMute,
   onOpenShelf,
   onTogglePin,
   onStep,
@@ -326,6 +336,56 @@ export function IslandMediaCard({
           </button>
         </div>
       </div>
+
+      {audio && (
+        <div
+          data-testid="island-media-volume-bar"
+          onClick={(e) => e.stopPropagation()}
+          onWheel={(e) => {
+            if (!onSetVolume) return;
+            e.stopPropagation();
+            const next = Math.max(
+              0,
+              Math.min(100, audio.percent + (e.deltaY < 0 ? 4 : -4)),
+            );
+            onSetVolume(next);
+          }}
+          className="relative z-10 flex items-center gap-2 pt-0.5 text-[11px] text-island-ink-muted"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleMute?.();
+            }}
+            aria-label={audio.muted ? "Unmute system audio" : "Mute system audio"}
+            title={audio.muted ? "Unmute" : `Mute (${audio.deviceName})`}
+            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-island-ink-secondary transition-colors hover:bg-island-chip-hover hover:text-island-ink"
+          >
+            {audio.muted || audio.percent === 0 ? (
+              <SpeakerSlash className="h-3.5 w-3.5 text-island-sunset" weight="fill" />
+            ) : audio.percent < 50 ? (
+              <SpeakerLow className="h-3.5 w-3.5 text-island-sky" weight="fill" />
+            ) : (
+              <SpeakerHigh className="h-3.5 w-3.5 text-island-sky" weight="fill" />
+            )}
+          </button>
+
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={audio.muted ? 0 : audio.percent}
+            aria-label="System volume"
+            onChange={(e) => onSetVolume?.(Number(e.target.value))}
+            className="h-1 flex-1 cursor-pointer accent-[#8DB9F0]"
+          />
+
+          <span className="w-8 shrink-0 text-right font-mono text-[10.5px] font-medium tabular-nums text-island-ink-secondary">
+            {audio.muted ? "Mute" : `${audio.percent}%`}
+          </span>
+        </div>
+      )}
 
       <div className="relative z-10">
         <SystemGlanceStrip
