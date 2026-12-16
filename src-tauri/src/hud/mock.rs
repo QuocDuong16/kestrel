@@ -1,9 +1,10 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use super::{AudioSnapshot, BluetoothDeviceBattery, LockKeysSnapshot};
+use super::{AudioSnapshot, BluetoothDeviceBattery, LockKeysSnapshot, PrivacySnapshot};
 
 static MOCK_VOLUME: AtomicU8 = AtomicU8::new(64);
 static MOCK_MUTED: AtomicBool = AtomicBool::new(false);
+static MOCK_MIC_MUTED: AtomicBool = AtomicBool::new(false);
 
 pub fn read_audio_snapshot() -> AudioSnapshot {
     AudioSnapshot {
@@ -44,4 +45,17 @@ pub fn poll_lock_key_press_edges() -> (bool, bool) {
 
 pub fn read_bluetooth_batteries() -> Vec<BluetoothDeviceBattery> {
     Vec::new()
+}
+
+pub fn read_privacy_snapshot() -> PrivacySnapshot {
+    PrivacySnapshot {
+        mic_active_apps: Vec::new(),
+        cam_active_apps: Vec::new(),
+        mic_muted: MOCK_MIC_MUTED.load(Ordering::Relaxed),
+        mic_device_name: "Built-in Microphone".to_string(),
+    }
+}
+
+pub fn toggle_mic_mute() -> bool {
+    !MOCK_MIC_MUTED.fetch_xor(true, Ordering::Relaxed)
 }

@@ -39,6 +39,8 @@ import {
   getIslandPosition,
   getMediaStatus,
   getPendingIntercepts,
+  getPrivacySnapshot,
+  getRecordingStatus,
   getSystemAudioSnapshot,
   getSystemGlance,
   getSystemStatus,
@@ -55,6 +57,8 @@ import {
   onIslandUnifiedDrop,
   onMediaStatus,
   onPostActionCountdown,
+  onPrivacyState,
+  onRecordingState,
   onShelfConvertProgress,
   onSmartBoostTriggered,
   onWindowDragDrop,
@@ -62,6 +66,7 @@ import {
   openDashboard,
   openDownloadFolder,
   openDownloadedFile,
+  openExternalUrl,
   openInterceptInDashboard,
   openMediaDownloadOptions,
   openShelfItemFolder,
@@ -77,6 +82,8 @@ import {
   startIslandDrag,
   startScreenCapture,
   startShelfDrag,
+  stopScreenRecording,
+  toggleMicMute,
   toggleSystemMute,
   type ConvertAction,
   type ConvertProgressEvent,
@@ -90,6 +97,8 @@ import {
   type MediaSessionInfo,
   type PendingIntercept,
   type PostActionCountdownEvent,
+  type PrivacySnapshot,
+  type RecordingStatus,
   type ShelfItem,
   type SystemAudioSnapshot,
   type SystemGlance,
@@ -212,6 +221,8 @@ export function Island() {
   const [hudEvent, setHudEvent] = useState<SystemHudEvent | null>(null);
   const [audioSnapshot, setAudioSnapshot] =
     useState<SystemAudioSnapshot | null>(null);
+  const [recording, setRecording] = useState<RecordingStatus | null>(null);
+  const [privacy, setPrivacy] = useState<PrivacySnapshot | null>(null);
   const [postActionCountdown, setPostActionCountdown] =
     useState<PostActionCountdownEvent | null>(null);
   const [islandPosition, setIslandPositionState] = useState<IslandPosition>(
@@ -269,12 +280,30 @@ export function Island() {
       })
       .catch(() => {});
 
+    void getRecordingStatus()
+      .then((st) => {
+        if (active) {
+          setRecording(st.state === "idle" ? null : st);
+        }
+      })
+      .catch(() => {});
+
+    void getPrivacySnapshot()
+      .then((snap) => {
+        if (active) {
+          setPrivacy(snap);
+        }
+      })
+      .catch(() => {});
+
     let unlistenTheme: (() => void) | null = null;
     let unlistenPos: (() => void) | null = null;
     let unlistenDragPreview: (() => void) | null = null;
     let unlistenCaptureNotice: (() => void) | null = null;
     let unlistenHudEvent: (() => void) | null = null;
     let unlistenPostAction: (() => void) | null = null;
+    let unlistenRecording: (() => void) | null = null;
+    let unlistenPrivacy: (() => void) | null = null;
 
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
@@ -308,6 +337,8 @@ export function Island() {
         kind: "success",
         title: notice.title,
         saveDir: notice.filePath ?? undefined,
+        url: notice.url ?? undefined,
+        colorHex: notice.colorHex ?? undefined,
       });
       void setIslandToastActive(true);
       if (toastTimerRef.current !== null) {
@@ -356,6 +387,34 @@ export function Island() {
       unlistenPostAction = fn;
     });
 
+    void onRecordingState((st) => {
+      if (!active) return;
+      if (st.state === "idle") {
+        setRecording(null);
+        if (toastTimerRef.current === null && hudTimerRef.current === null) {
+          void setIslandToastActive(false);
+        }
+      } else if (st.state === "error") {
+        setRecording(null);
+        setToast({
+          kind: "error",
+          title: st.message ?? "Screen recording failed",
+        });
+      } else {
+        setRecording(st);
+        void setIslandToastActive(true);
+      }
+    }).then((fn) => {
+      unlistenRecording = fn;
+    });
+
+    void onPrivacyState((snap) => {
+      if (!active) return;
+      setPrivacy(snap);
+    }).then((fn) => {
+      unlistenPrivacy = fn;
+    });
+
     return () => {
       active = false;
       unlistenTheme?.();
@@ -364,6 +423,8 @@ export function Island() {
       unlistenCaptureNotice?.();
       unlistenHudEvent?.();
       unlistenPostAction?.();
+      unlistenRecording?.();
+      unlistenPrivacy?.();
       if (hudTimerRef.current !== null) {
         window.clearTimeout(hudTimerRef.current);
         hudTimerRef.current = null;
@@ -411,9 +472,12 @@ export function Island() {
   const hasBackgroundActivity =
     (hasLiveDownload && primaryItem !== null) || hasMedia;
   const hasShelfItems = shelfItems.length > 0;
+  const isRecording =
+    recording?.state === "recording" || recording?.state === "finalizing";
   const hasCompactBanner =
     dragActive ||
     fileDragActive ||
+    isRecording ||
     hasLiveDownload ||
     postActionCountdown !== null ||
     hudEvent !== null ||
@@ -1456,6 +1520,16 @@ export function Island() {
     return () => window.removeEventListener("mouseup", handleMouseUp);
   }, [draggingWindow]);
 
+  const handleStopRecording = useCallback(() => {
+    void stopScreenRecording().catch(() => {});
+  }, []);
+
+  const handleToggleMicMute = useCallback(() => {
+    void toggleMicMute()
+      .then((snap) => setPrivacy(snap))
+      .catch(() => {});
+  }, []);
+
   const handleStartScreenCapture = useCallback(() => {
     clearCloseTimer();
     setPinned(false);
@@ -1640,6 +1714,16 @@ export function Island() {
           if (
             !isEffectiveExpanded &&
             toast?.kind === "success" &&
+            toast.url
+          ) {
+            void openExternalUrl(toast.url).catch(() => {});
+            setToast(null);
+            void setIslandToastActive(false);
+            return;
+          }
+          if (
+            !isEffectiveExpanded &&
+            toast?.kind === "success" &&
             !toast.itemId &&
             toast.saveDir
           ) {
@@ -1703,12 +1787,15 @@ export function Island() {
                 hasLiveDownload={hasLiveDownload}
                 primaryItem={primaryItem}
                 hudEvent={hudEvent}
+                recording={recording}
+                privacy={privacy}
                 toast={toast}
                 hasMedia={hasMedia}
                 media={media}
                 hasShelfItems={hasShelfItems}
                 shelfItems={shelfItems}
                 focusTimer={focusTimer}
+                onStopRecording={handleStopRecording}
                 onStartDrag={(event) => {
                   void handleStartIslandDrag(event);
                 }}
@@ -1723,6 +1810,8 @@ export function Island() {
                 downloads={downloads}
                 hudEvent={hudEvent}
                 postActionCountdown={postActionCountdown}
+                recording={recording}
+                privacy={privacy}
                 toast={toast}
                 hasMedia={hasMedia}
                 media={media}
@@ -1735,6 +1824,12 @@ export function Island() {
                 onToastOpenFolder={(id) => {
                   void handleOpenCompletedFolder(id);
                 }}
+                onToastOpenUrl={(url) => {
+                  clearToast();
+                  void openExternalUrl(url).catch(() => {});
+                }}
+                onToggleMicMute={handleToggleMicMute}
+                onStopRecording={handleStopRecording}
                 onCancelPostAction={() => {
                   setPostActionCountdown(null);
                   void setIslandToastActive(false);
@@ -1813,6 +1908,28 @@ export function Island() {
                             ? `${hudEvent.batteryPercent}%`
                             : "Connected"
                           : "Disconnected"}
+                      </span>
+                    </>
+                  ) : hudEvent.kind === "mic" ? (
+                    <>
+                      <span className="truncate">{hudEvent.deviceName}</span>
+                      <span
+                        className={`shrink-0 font-mono font-semibold ${
+                          hudEvent.muted ? "text-rose-300" : "text-amber-300"
+                        }`}
+                      >
+                        {hudEvent.muted ? "MUTED" : "LIVE"}
+                      </span>
+                    </>
+                  ) : hudEvent.kind === "privacy" ? (
+                    <>
+                      <span className="truncate">{hudEvent.appName}</span>
+                      <span className="shrink-0 font-mono font-semibold text-emerald-300">
+                        {hudEvent.camActive && hudEvent.micActive
+                          ? "Cam & Mic"
+                          : hudEvent.camActive
+                            ? "Camera"
+                            : "Mic"}
                       </span>
                     </>
                   ) : (
@@ -1997,6 +2114,8 @@ export function Island() {
                   dateLabel={clock.dateLabel}
                   status={status}
                   glance={glance}
+                  privacy={privacy}
+                  recording={recording}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
                   boosting={boosting}
@@ -2004,6 +2123,8 @@ export function Island() {
                     void handlePcBoost();
                   }}
                   onCaptureScreen={handleStartScreenCapture}
+                  onToggleMicMute={handleToggleMicMute}
+                  onStopRecording={handleStopRecording}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenFocus={handleOpenFocusTab}
                   focusActiveLabel={
@@ -2104,6 +2225,8 @@ export function Island() {
                   dateLabel={clock.dateLabel}
                   status={status}
                   glance={glance}
+                  privacy={privacy}
+                  recording={recording}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
                   boosting={boosting}
@@ -2111,6 +2234,8 @@ export function Island() {
                     void handlePcBoost();
                   }}
                   onCaptureScreen={handleStartScreenCapture}
+                  onToggleMicMute={handleToggleMicMute}
+                  onStopRecording={handleStopRecording}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenFocus={handleOpenFocusTab}
                   focusActiveLabel={

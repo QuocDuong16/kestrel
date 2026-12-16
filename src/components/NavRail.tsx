@@ -1,5 +1,6 @@
 import { DownloadSimple, Package, GearSix, Lightning } from "@phosphor-icons/react";
 
+import { useI18n } from "../lib/i18n";
 import type { DashboardTab } from "../lib/tauri";
 
 interface NavRailProps {
@@ -13,6 +14,7 @@ export function NavRail({
   activeDownloadsCount,
   onSelectTab,
 }: NavRailProps) {
+  const { t } = useI18n();
   const topItems: {
     id: DashboardTab;
     label: string;
@@ -21,18 +23,18 @@ export function NavRail({
   }[] = [
     {
       id: "downloads",
-      label: "Downloads",
+      label: t("nav.downloads"),
       icon: DownloadSimple,
       badge: activeDownloadsCount > 0 ? activeDownloadsCount : undefined,
     },
     {
       id: "uninstaller",
-      label: "Uninstaller",
+      label: t("nav.uninstaller"),
       icon: Package,
     },
     {
       id: "cleaner",
-      label: "Cleaner",
+      label: t("nav.cleaner"),
       icon: Lightning,
     },
   ];
@@ -87,7 +89,7 @@ export function NavRail({
       </nav>
 
       <div className="border-t border-border-subtle pt-2">
-        {renderTile("settings", "Settings", GearSix)}
+        {renderTile("settings", t("nav.settings"), GearSix)}
       </div>
     </aside>
   );

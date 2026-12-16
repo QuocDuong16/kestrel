@@ -782,6 +782,32 @@ async fn install_vietnamese_ocr_pack_inner(app: &AppHandle) -> Result<(), String
 }
 
 #[cfg(target_os = "windows")]
+fn find_tesseract_uninstaller() -> Option<PathBuf> {
+    let mut dirs_to_check: Vec<PathBuf> = Vec::new();
+    if let Some(bin) = find_tesseract_binary()
+        && let Some(parent) = bin.parent()
+    {
+        dirs_to_check.push(parent.to_path_buf());
+    }
+    dirs_to_check.push(PathBuf::from(r"C:\Program Files\Tesseract-OCR"));
+    dirs_to_check.push(PathBuf::from(r"C:\Program Files (x86)\Tesseract-OCR"));
+    if let Some(local) = dirs::data_local_dir() {
+        dirs_to_check.push(local.join("Programs").join("Tesseract-OCR"));
+    }
+
+    // UB-Mannheim's Tesseract 5.5 NSIS installer ships `tesseract-uninstall.exe` (older builds use `uninstall.exe`).
+    for dir in dirs_to_check {
+        for exe_name in ["tesseract-uninstall.exe", "uninstall.exe"] {
+            let candidate = dir.join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
 fn run_elevated_silent_uninstaller(uninstaller: &Path) -> Result<(), String> {
     use std::mem::size_of;
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -820,11 +846,20 @@ fn run_elevated_silent_uninstaller(uninstaller: &Path) -> Result<(), String> {
             }
         }
     }
+
+    // NSIS uninstallers copy themselves to %TEMP% and spawn an async cleanup child before exiting;
+    // poll briefly so `tesseract.exe` and its Uninstall registry entry finish disappearing cleanly.
+    for _ in 0..32 {
+        if find_tesseract_binary().is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
     Ok(())
 }
 
-/// Removes the on-demand Vietnamese OCR models (`%LOCALAPPDATA%\kestrel\bin\tessdata`) and,
-/// if Kestrel itself installed Tesseract 5, also uninstalls Tesseract cleanly.
+/// Removes the on-demand Vietnamese OCR models (`%LOCALAPPDATA%\kestrel\bin\tessdata`) and
+/// invokes Tesseract's NSIS silent uninstaller (`tesseract-uninstall.exe /S`) cleanly on Windows.
 pub async fn remove_vietnamese_ocr_pack(app: AppHandle) -> Result<OcrPackStatus, String> {
     if OCR_INSTALLING.load(Ordering::Acquire) {
         return Err("Wait for OCR installation to finish before removing.".to_string());
@@ -844,34 +879,21 @@ pub async fn remove_vietnamese_ocr_pack(app: AppHandle) -> Result<OcrPackStatus,
     #[cfg(target_os = "windows")]
     {
         let marker = managed_tesseract_marker_path();
+        if let Some(uninst) = find_tesseract_uninstaller() {
+            let uninst_clone = uninst.clone();
+            if let Err(err) =
+                tokio::task::spawn_blocking(move || run_elevated_silent_uninstaller(&uninst_clone))
+                    .await
+                    .map_err(|err| format!("Tesseract uninstaller thread panicked: {err}"))
+                    .and_then(|res| res)
+            {
+                warn!(error = %err, "Tesseract silent uninstall skipped/failed; models still removed");
+            }
+        }
         if marker.is_file() {
-            let mut candidates = vec![
-                PathBuf::from(r"C:\Program Files\Tesseract-OCR\uninstall.exe"),
-                PathBuf::from(r"C:\Program Files (x86)\Tesseract-OCR\uninstall.exe"),
-            ];
-            if let Some(local) = dirs::data_local_dir() {
-                candidates.push(
-                    local
-                        .join("Programs")
-                        .join("Tesseract-OCR")
-                        .join("uninstall.exe"),
-                );
-            }
-            if let Some(uninst) = candidates.into_iter().find(|p| p.is_file()) {
-                let uninst_clone = uninst.clone();
-                if let Err(err) = tokio::task::spawn_blocking(move || {
-                    run_elevated_silent_uninstaller(&uninst_clone)
-                })
-                .await
-                .map_err(|err| format!("Tesseract uninstaller thread panicked: {err}"))
-                .and_then(|res| res)
-                {
-                    warn!(error = %err, "managed Tesseract uninstall skipped/failed; models still removed");
-                }
-            }
             let _ = fs::remove_file(&marker);
         }
-        info!("Removed Vietnamese OCR pack and cleaned managed files");
+        info!("Removed Vietnamese OCR pack and invoked Tesseract silent uninstaller");
     }
 
     if let Ok(mut guard) = LIVE_OCR_STATUS.write() {

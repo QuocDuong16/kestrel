@@ -6,10 +6,14 @@ import {
   DotsSix,
   Keyboard,
   Link,
+  Microphone,
+  MicrophoneSlash,
   Paperclip,
   SpeakerHigh,
   SpeakerSlash,
+  Stop,
   Timer,
+  VideoCamera,
   VinylRecord,
   WarningCircle,
 } from "@phosphor-icons/react";
@@ -19,6 +23,8 @@ import type {
   DownloadItem,
   IslandMode,
   MediaSessionInfo,
+  PrivacySnapshot,
+  RecordingStatus,
   ShelfItem,
   SystemHudEvent,
 } from "../../lib/tauri";
@@ -34,12 +40,15 @@ interface IslandSideNotchProps {
   hasLiveDownload: boolean;
   primaryItem: DownloadItem | null;
   hudEvent?: SystemHudEvent | null;
+  recording?: RecordingStatus | null;
+  privacy?: PrivacySnapshot | null;
   toast: IslandToast | null;
   hasMedia: boolean;
   media: MediaSessionInfo;
   hasShelfItems: boolean;
   shelfItems: ShelfItem[];
   focusTimer: FocusTimerState;
+  onStopRecording?: () => void;
   onStartDrag: (event: React.MouseEvent) => void;
 }
 
@@ -56,12 +65,15 @@ export function IslandSideNotch({
   hasLiveDownload,
   primaryItem,
   hudEvent = null,
+  recording = null,
+  privacy = null,
   toast,
   hasMedia,
   media,
   hasShelfItems,
   shelfItems,
   focusTimer,
+  onStopRecording,
   onStartDrag,
 }: IslandSideNotchProps) {
   const dragGrip = (
@@ -91,6 +103,47 @@ export function IslandSideNotch({
       >
         <Link className="h-4 w-4 shrink-0" weight="bold" />
         <span className="text-[11px] font-semibold">Drop</span>
+      </motion.div>
+    );
+  }
+
+  if (
+    recording &&
+    (recording.state === "recording" || recording.state === "finalizing")
+  ) {
+    const m = Math.floor(recording.elapsedSec / 60)
+      .toString()
+      .padStart(2, "0");
+    const s = (recording.elapsedSec % 60).toString().padStart(2, "0");
+    return (
+      <motion.div
+        key="notch-recording"
+        data-testid="island-side-notch"
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full flex-col items-center justify-between py-2.5"
+      >
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
+        <span className="font-mono text-[10.5px] font-bold tabular-nums text-island-ink">
+          {recording.state === "finalizing" ? "..." : `${m}:${s}`}
+        </span>
+        {recording.state === "recording" ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onStopRecording?.();
+            }}
+            aria-label="Stop screen recording"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
+          >
+            <Stop className="h-3 w-3" weight="fill" />
+          </button>
+        ) : (
+          dragGrip
+        )}
       </motion.div>
     );
   }
@@ -128,6 +181,28 @@ export function IslandSideNotch({
                   : "Off"}
             </span>
           </>
+        ) : hudEvent.kind === "mic" ? (
+          <>
+            {hudEvent.muted ? (
+              <MicrophoneSlash className="h-4.5 w-4.5 text-rose-400" weight="fill" />
+            ) : (
+              <Microphone className="h-4.5 w-4.5 text-amber-400" weight="fill" />
+            )}
+            <span className="font-mono text-[10px] font-semibold text-island-ink">
+              {hudEvent.muted ? "MUTE" : "MIC"}
+            </span>
+          </>
+        ) : hudEvent.kind === "privacy" ? (
+          <>
+            {hudEvent.camActive ? (
+              <VideoCamera className="h-4.5 w-4.5 text-emerald-400" weight="fill" />
+            ) : (
+              <Microphone className="h-4.5 w-4.5 text-amber-400" weight="fill" />
+            )}
+            <span className="font-mono text-[10px] font-semibold text-island-ink">
+              {hudEvent.camActive ? "CAM" : "MIC"}
+            </span>
+          </>
         ) : (
           <>
             <Keyboard className="h-4.5 w-4.5 text-island-sky" weight="duotone" />
@@ -143,6 +218,9 @@ export function IslandSideNotch({
 
   if (visualMode === "idle") {
     const [hours, mins] = splitClockParts(timeShort);
+    const camOn = (privacy?.camActiveApps.length ?? 0) > 0;
+    const micOn = (privacy?.micActiveApps.length ?? 0) > 0;
+    const micMuted = Boolean(privacy?.micMuted);
     return (
       <motion.div
         key="notch-idle"
@@ -155,10 +233,18 @@ export function IslandSideNotch({
       >
         <div className="flex flex-col items-center gap-1">
           <KestrelMark className="h-3.5 w-3.5 text-island-sky" />
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-island-ready"
-            title="Kestrel standby"
-          />
+          {camOn || micOn || micMuted ? (
+            <span className="flex items-center gap-0.5">
+              {camOn && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+              {micOn && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+              {micMuted && <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />}
+            </span>
+          ) : (
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-island-ready"
+              title="Kestrel standby"
+            />
+          )}
         </div>
 
         <div

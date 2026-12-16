@@ -4,6 +4,26 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-16
+
+### Added
+- **Kestrel Capture Pro Plus — 8× Eyedropper Color Picker (`I`) & Offline QR Code Decoder (`Q`)**:
+  - **Pixel-Perfect 8× Eyedropper Loupe** (`EyedropperLoupe.tsx`, `ScreenshotOverlay.tsx`, `capture/mod.rs`): press `I` inside Capture (even before dragging a selection) to inspect an `11×11` magnified pixel grid with live `#RRGGBB` and `rgb(r, g, b)` readouts; left-click copies `#HEX` (`Shift+Click` copies `RGB`) and displays a color-swatch toast on Dynamic Island.
+  - **100% Offline QR Code Scanner** (`src-tauri/src/capture/qr.rs`, `rqrr = 0.10.1`): decodes standard and inverted dark-mode QR codes with automatic quiet-zone padding, copies the decoded payload to clipboard, and surfaces a 1-click **Open** button on Dynamic Island for `http(s)://` URLs.
+- **Dynamic Island Mini Screen Recorder (MP4 & GIF)** (`src-tauri/src/capture/recorder.rs`, `capture/win.rs`, `IslandCompactPills.tsx`, `IslandSideNotch.tsx`):
+  - Select any region in Kestrel Capture, toggle **MP4** (30 fps H.264 `+faststart`) or **GIF** (15 fps 2-pass palettegen/paletteuse), and press **Rec (`G`)** using Kestrel's managed/system FFmpeg (0 MB added to core installer).
+  - Renders a zero-WebView click-through Win32 red recording border excluded from capture (`WDA_EXCLUDEFROMCAPTURE`) so the border never appears inside the video, shows a live **`● REC 00:08`** pill with 1-click **Stop** on both Dynamic Island and Left/Right Side Notch, stops gracefully via `stdin "q\n"`, and **automatically drops finished clips straight into File Shelf**.
+- **Mic & Webcam Privacy Guard + 1-Click Global Mic Mute** (`src-tauri/src/hud/win.rs`, `hud/mod.rs`, `IslandCompactPills.tsx`, `IslandIdleCard.tsx`):
+  - Monitors active Microphone & Webcam apps via Windows `CapabilityAccessManager\ConsentStore` (Packaged & NonPackaged) with macOS/iOS-style orange (Mic) and green (Camera) indicator dots on Dynamic Island & Side Notch plus real-time app notifications (`Discord · Mic`, `Zoom · Cam & Mic`).
+  - Adds a **1-click Global Mic Mute** toggle powered by Win32 CoreAudio `eCapture` (`IAudioEndpointVolume::SetMute`).
+- **Multi-Language Support (Tiếng Việt / English) & 3-Step First-Run Onboarding** (`src/lib/i18n.tsx`, `src/lib/locales/{en,vi}.ts`, `OnboardingModal.tsx`, `SettingsView.tsx`, `settings.rs`):
+  - Added a typed zero-dependency Vietnamese / English language switcher persisted in `settings.json` and synced live across Dashboard, Dynamic Island, and Capture via `app:language-changed`.
+  - Added a sleek, skippable 3-step Welcome Guide (Language/Theme/Island Dock → Shortcuts & Superpowers → Optional Add-ons: Vietnamese OCR, FFmpeg, Chrome Extension) with a **Replay Welcome Guide** button in Settings.
+
+### Fixed
+- **Tesseract-OCR Remaining in Installed Apps After Clicking Remove (`src-tauri/src/capture/ocr.rs`, `src-tauri/nsis/hooks.nsh`)**:
+  - Updated `find_tesseract_uninstaller()` and `NSIS_HOOK_POSTUNINSTALL` to target UB-Mannheim's actual **`tesseract-uninstall.exe`** binary (falling back to `uninstall.exe`), invoke it cleanly even for users who originally installed Tesseract in `v0.8.1`/`v0.8.2`, and poll briefly until NSIS's async `%TEMP%` cleanup child finishes removing both `C:\Program Files\Tesseract-OCR` and its Windows Installed Apps registry entry.
+
 ## [0.8.3] - 2026-12-16
 
 ### Improved

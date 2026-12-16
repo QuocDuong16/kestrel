@@ -10,12 +10,16 @@ import {
   FolderOpen,
   Keyboard,
   Link,
+  Microphone,
+  MicrophoneSlash,
   Paperclip,
   Power,
   SpeakerHigh,
   SpeakerLow,
   SpeakerSlash,
+  Stop,
   Timer,
+  VideoCamera,
   VinylRecord,
   WarningCircle,
 } from "@phosphor-icons/react";
@@ -28,6 +32,8 @@ import type {
   IslandMode,
   MediaSessionInfo,
   PostActionCountdownEvent,
+  PrivacySnapshot,
+  RecordingStatus,
   ShelfItem,
   SystemHudEvent,
 } from "../../lib/tauri";
@@ -42,6 +48,16 @@ export interface IslandToast {
   filename?: string;
   fileSizeBytes?: number;
   saveDir?: string;
+  url?: string;
+  colorHex?: string;
+}
+
+function formatRecTime(secs: number): string {
+  const m = Math.floor(secs / 60)
+    .toString()
+    .padStart(2, "0");
+  const s = (secs % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
 }
 
 interface IslandCompactPillsProps {
@@ -53,6 +69,8 @@ interface IslandCompactPillsProps {
   downloads: DownloadsSnapshot;
   hudEvent?: SystemHudEvent | null;
   postActionCountdown?: PostActionCountdownEvent | null;
+  recording?: RecordingStatus | null;
+  privacy?: PrivacySnapshot | null;
   toast: IslandToast | null;
   hasMedia: boolean;
   media: MediaSessionInfo;
@@ -61,8 +79,11 @@ interface IslandCompactPillsProps {
   focusTimer: FocusTimerState;
   onToastOpenFile?: (itemId: string) => void;
   onToastOpenFolder?: (itemId: string) => void;
+  onToastOpenUrl?: (url: string) => void;
   onHudAdjustVolume?: (delta: number) => void;
   onHudToggleMute?: () => void;
+  onToggleMicMute?: () => void;
+  onStopRecording?: () => void;
   onCancelPostAction?: () => void;
 }
 
@@ -75,6 +96,8 @@ export function IslandCompactPills({
   downloads,
   hudEvent = null,
   postActionCountdown = null,
+  recording = null,
+  privacy = null,
   toast,
   hasMedia,
   media,
@@ -83,8 +106,11 @@ export function IslandCompactPills({
   focusTimer,
   onToastOpenFile,
   onToastOpenFolder,
+  onToastOpenUrl,
   onHudAdjustVolume,
   onHudToggleMute,
+  onToggleMicMute,
+  onStopRecording,
   onCancelPostAction,
 }: IslandCompactPillsProps) {
   if (dragActive) {
@@ -131,6 +157,57 @@ export function IslandCompactPills({
         >
           Cancel
         </button>
+      </motion.div>
+    );
+  }
+
+  if (
+    recording &&
+    (recording.state === "recording" || recording.state === "finalizing")
+  ) {
+    const isFinalizing = recording.state === "finalizing";
+    return (
+      <motion.div
+        key="pill-recording"
+        data-testid="island-recording-pill"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.94 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full items-center justify-between gap-2 px-3"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500 ${
+              isFinalizing ? "opacity-60" : "animate-pulse"
+            }`}
+          />
+          <span className="font-mono text-[12px] font-semibold tabular-nums text-island-ink">
+            {isFinalizing
+              ? "Saving..."
+              : `REC ${formatRecTime(recording.elapsedSec)}`}
+          </span>
+          {recording.format && (
+            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-300">
+              {recording.format}
+            </span>
+          )}
+        </div>
+        {!isFinalizing && (
+          <button
+            type="button"
+            data-testid="island-stop-rec-btn"
+            onClick={(event) => {
+              event.stopPropagation();
+              onStopRecording?.();
+            }}
+            aria-label="Stop screen recording"
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-rose-500 px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
+          >
+            <Stop className="h-3 w-3" weight="fill" />
+            <span>Stop</span>
+          </button>
+        )}
       </motion.div>
     );
   }
@@ -248,6 +325,94 @@ export function IslandCompactPills({
       );
     }
 
+    if (hudEvent.kind === "mic") {
+      return (
+        <motion.div
+          key="pill-hud-mic"
+          data-testid="island-hud-mic"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
+          className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3.5"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {hudEvent.muted ? (
+              <MicrophoneSlash
+                className="h-4 w-4 shrink-0 text-rose-400"
+                weight="fill"
+              />
+            ) : (
+              <Microphone
+                className="h-4 w-4 shrink-0 text-amber-400"
+                weight="fill"
+              />
+            )}
+            <span className="truncate text-[12px] font-medium text-island-ink">
+              {hudEvent.deviceName}
+            </span>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+              hudEvent.muted
+                ? "bg-rose-500/20 text-rose-300"
+                : "bg-amber-500/20 text-amber-300"
+            }`}
+          >
+            {hudEvent.muted ? "MUTED" : "LIVE"}
+          </span>
+        </motion.div>
+      );
+    }
+
+    if (hudEvent.kind === "privacy") {
+      return (
+        <motion.div
+          key="pill-hud-privacy"
+          data-testid="island-hud-privacy"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
+          className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {hudEvent.camActive ? (
+              <VideoCamera
+                className="h-4 w-4 shrink-0 text-emerald-400"
+                weight="fill"
+              />
+            ) : (
+              <Microphone
+                className="h-4 w-4 shrink-0 text-amber-400"
+                weight="fill"
+              />
+            )}
+            <span className="truncate text-[12px] font-medium text-island-ink">
+              {hudEvent.appName} ·{" "}
+              {hudEvent.camActive && hudEvent.micActive
+                ? "Cam & Mic"
+                : hudEvent.camActive
+                  ? "Camera"
+                  : "Mic"}
+            </span>
+          </div>
+          {hudEvent.micActive && onToggleMicMute && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleMicMute();
+              }}
+              className="shrink-0 cursor-pointer rounded-full bg-island-chip px-2 py-0.5 text-[11px] font-semibold text-island-ink hover:bg-rose-500/25 hover:text-rose-300"
+            >
+              Mute
+            </button>
+          )}
+        </motion.div>
+      );
+    }
+
     return (
       <motion.div
         key="pill-hud-lockkey"
@@ -283,6 +448,9 @@ export function IslandCompactPills({
   }
 
   if (visualMode === "idle") {
+    const camOn = (privacy?.camActiveApps.length ?? 0) > 0;
+    const micOn = (privacy?.micActiveApps.length ?? 0) > 0;
+    const micMuted = Boolean(privacy?.micMuted);
     return (
       <motion.div
         key="pill-idle"
@@ -294,10 +462,36 @@ export function IslandCompactPills({
       >
         <div className="flex items-center gap-2">
           <KestrelMark className="h-3.5 w-3.5 text-island-sky" />
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-island-ready"
-            title="Kestrel standby"
-          />
+          {camOn || micOn || micMuted ? (
+            <span className="flex items-center gap-1">
+              {camOn && (
+                <span
+                  data-testid="island-privacy-cam-dot"
+                  className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                  title={`Camera active: ${privacy?.camActiveApps.join(", ")}`}
+                />
+              )}
+              {micOn && (
+                <span
+                  data-testid="island-privacy-mic-dot"
+                  className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                  title={`Mic active: ${privacy?.micActiveApps.join(", ")}`}
+                />
+              )}
+              {micMuted && (
+                <MicrophoneSlash
+                  data-testid="island-privacy-mic-muted"
+                  className="h-3 w-3 text-rose-400"
+                  weight="fill"
+                />
+              )}
+            </span>
+          ) : (
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-island-ready"
+              title="Kestrel standby"
+            />
+          )}
         </div>
 
         <span
@@ -369,7 +563,12 @@ export function IslandCompactPills({
         className="flex h-full w-full cursor-pointer items-center justify-between gap-2 px-3"
       >
         <div className="flex min-w-0 items-center gap-2">
-          {toast.kind === "error" ? (
+          {toast.colorHex ? (
+            <span
+              className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-white/40"
+              style={{ backgroundColor: toast.colorHex }}
+            />
+          ) : toast.kind === "error" ? (
             <WarningCircle className="h-4 w-4 shrink-0 text-status-error" />
           ) : (
             <CheckCircle className="h-4 w-4 shrink-0 text-island-ready" />
@@ -382,6 +581,21 @@ export function IslandCompactPills({
             {toast.title}
           </span>
         </div>
+        {toast.kind === "success" && toast.url && (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToastOpenUrl?.(toast.url!);
+            }}
+            aria-label="Open decoded URL"
+            title={toast.url}
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-[#11182B]"
+          >
+            <ArrowSquareOut className="h-3 w-3" weight="bold" />
+            <span>Open</span>
+          </button>
+        )}
         {toast.kind === "success" && toast.itemId && (
           <div className="flex shrink-0 items-center gap-1">
             <button

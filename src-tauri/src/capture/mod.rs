@@ -1,5 +1,7 @@
 pub mod bmp;
 pub mod ocr;
+pub mod qr;
+pub mod recorder;
 pub mod types;
 
 #[cfg(not(target_os = "windows"))]
@@ -19,7 +21,7 @@ use uuid::Uuid;
 use crate::download::DownloadManager;
 use crate::island::{self, ISLAND_LABEL};
 use crate::platform;
-use crate::settings::{SettingsStore, normalize_theme};
+use crate::settings::{SettingsStore, normalize_language, normalize_theme};
 use crate::shelf::ShelfStore;
 use crate::state::AppState;
 
@@ -222,6 +224,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
     );
     let settings = app.state::<SettingsStore>().get();
     let saved_theme = normalize_theme(&settings.theme);
+    let saved_lang = normalize_language(&settings.language);
     let default_save_dir = resolve_capture_save_dir(settings.capture_save_dir.as_deref())
         .display()
         .to_string();
@@ -245,7 +248,7 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
 
     let meta_json = serde_json::to_string(&meta).unwrap_or_else(|_| "null".to_string());
     let init_script = format!(
-        "window.__KESTREL_WINDOW__ = 'screenshot'; window.__KESTREL_THEME__ = '{saved_theme}'; window.__KESTREL_CAPTURE_META__ = {meta_json}; document.documentElement.dataset.theme = '{saved_theme}';"
+        "window.__KESTREL_WINDOW__ = 'screenshot'; window.__KESTREL_THEME__ = '{saved_theme}'; window.__KESTREL_LANG__ = '{saved_lang}'; window.__KESTREL_CAPTURE_META__ = {meta_json}; document.documentElement.dataset.theme = '{saved_theme}';"
     );
 
     let builder = WebviewWindowBuilder::new(
@@ -416,6 +419,8 @@ pub fn copy_capture_to_clipboard(
             height,
             file_path: None,
             open_shelf: false,
+            url: None,
+            color_hex: None,
         },
     );
 
@@ -425,6 +430,8 @@ pub fn copy_capture_to_clipboard(
         height,
         file_path: None,
         message: title,
+        payload: None,
+        is_url: None,
     })
 }
 
@@ -481,6 +488,8 @@ pub fn save_capture_png(
             height,
             file_path: Some(saved_path_str.clone()),
             open_shelf: false,
+            url: None,
+            color_hex: None,
         },
     );
 
@@ -490,6 +499,8 @@ pub fn save_capture_png(
         height,
         file_path: Some(saved_path_str),
         message: title,
+        payload: None,
+        is_url: None,
     })
 }
 
@@ -523,6 +534,8 @@ pub fn send_capture_to_shelf(
             height,
             file_path: Some(item.path.clone()),
             open_shelf: true,
+            url: None,
+            color_hex: None,
         },
     );
 
@@ -532,6 +545,8 @@ pub fn send_capture_to_shelf(
         height,
         file_path: Some(item.path),
         message: title,
+        payload: None,
+        is_url: None,
     })
 }
 
@@ -579,6 +594,8 @@ pub async fn ocr_capture_region(
                 height,
                 file_path: None,
                 open_shelf: false,
+                url: None,
+                color_hex: None,
             },
         );
         return Ok(CaptureActionResult {
@@ -587,6 +604,8 @@ pub async fn ocr_capture_region(
             height,
             file_path: None,
             message: msg,
+            payload: None,
+            is_url: None,
         });
     }
 
@@ -613,6 +632,8 @@ pub async fn ocr_capture_region(
             height,
             file_path: None,
             open_shelf: false,
+            url: None,
+            color_hex: None,
         },
     );
 
@@ -622,6 +643,8 @@ pub async fn ocr_capture_region(
         height,
         file_path: None,
         message: title,
+        payload: Some(trimmed),
+        is_url: None,
     })
 }
 
@@ -665,6 +688,8 @@ pub fn pin_capture_to_screen(
             height,
             file_path: None,
             open_shelf: false,
+            url: None,
+            color_hex: None,
         },
     );
 
@@ -674,7 +699,145 @@ pub fn pin_capture_to_screen(
         height,
         file_path: None,
         message: title,
+        payload: None,
+        is_url: None,
     })
+}
+
+/// Decodes a QR code 100% offline from the selected capture region, copies the payload to the
+/// clipboard, and emits an Island toast (with a clickable Open Link button for HTTP(S) URLs).
+pub async fn decode_capture_qr(
+    app: &AppHandle,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+) -> Result<CaptureActionResult, String> {
+    let rgba = decode_base64(&rgba_base64)?;
+    if rgba.is_empty() || rgba.len() > MAX_CAPTURE_RGBA_BYTES {
+        return Err("captured RGBA payload is empty or exceeds safety limit".to_string());
+    }
+
+    let decoded =
+        tokio::task::spawn_blocking(move || qr::decode_qr_from_rgba(width, height, &rgba))
+            .await
+            .map_err(|err| format!("QR decoder worker panicked: {err}"))??;
+
+    #[cfg(target_os = "windows")]
+    win::write_text_to_clipboard(&decoded.payload)?;
+    #[cfg(not(target_os = "windows"))]
+    mock::write_text_to_clipboard(&decoded.payload)?;
+
+    close_screenshot_window_and_restore(app);
+
+    let preview: String = decoded.payload.chars().take(48).collect();
+    let suffix = if decoded.payload.chars().count() > 48 {
+        "…"
+    } else {
+        ""
+    };
+    let title = if decoded.is_url {
+        format!("QR URL copied · {preview}{suffix}")
+    } else {
+        format!("QR copied · {preview}{suffix}")
+    };
+
+    emit_island_capture_notice(
+        app,
+        CaptureNoticePayload {
+            action: "qr".to_string(),
+            title: title.clone(),
+            width,
+            height,
+            file_path: None,
+            open_shelf: false,
+            url: decoded.is_url.then(|| decoded.payload.clone()),
+            color_hex: None,
+        },
+    );
+
+    Ok(CaptureActionResult {
+        action: "qr".to_string(),
+        width,
+        height,
+        file_path: None,
+        message: title,
+        payload: Some(decoded.payload),
+        is_url: Some(decoded.is_url),
+    })
+}
+
+/// Copies a sampled Eyedropper color string (`#RRGGBB` or `rgb(...)`) to clipboard and closes
+/// the capture overlay with a color-swatch toast on Dynamic Island.
+pub fn copy_capture_color(
+    app: &AppHandle,
+    text: &str,
+    hex: &str,
+) -> Result<CaptureActionResult, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("Empty color string".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    win::write_text_to_clipboard(trimmed)?;
+    #[cfg(not(target_os = "windows"))]
+    mock::write_text_to_clipboard(trimmed)?;
+
+    close_screenshot_window_and_restore(app);
+
+    let title = format!("Copied color {trimmed}");
+    emit_island_capture_notice(
+        app,
+        CaptureNoticePayload {
+            action: "color".to_string(),
+            title: title.clone(),
+            width: 1,
+            height: 1,
+            file_path: None,
+            open_shelf: false,
+            url: None,
+            color_hex: Some(hex.trim().to_string()),
+        },
+    );
+
+    Ok(CaptureActionResult {
+        action: "color".to_string(),
+        width: 1,
+        height: 1,
+        file_path: None,
+        message: title,
+        payload: Some(trimmed.to_string()),
+        is_url: Some(false),
+    })
+}
+
+/// Starts a screen recording (MP4 or GIF) of the selected capture region, closes the capture
+/// overlay immediately, and restores Dynamic Island so it displays the live `● REC` pill.
+pub fn start_region_recording(
+    app: &AppHandle,
+    rel_x: i32,
+    rel_y: i32,
+    width: u32,
+    height: u32,
+    format: recorder::RecordingFormat,
+) -> Result<recorder::RecordingStatus, String> {
+    let (vx, vy) = app
+        .state::<CaptureSessionState>()
+        .current_meta()
+        .map(|m| (m.virtual_x, m.virtual_y))
+        .unwrap_or((0, 0));
+    let screen_x = vx.saturating_add(rel_x);
+    let screen_y = vy.saturating_add(rel_y);
+
+    // Validate prerequisites first so if FFmpeg is missing, the capture overlay stays open
+    // and shows an actionable error banner immediately.
+    recorder::ensure_can_start_recording(app)?;
+
+    // Close the capture overlay and let DWM clear the frozen backdrop before FFmpeg grabs Frame #1.
+    close_screenshot_window_and_restore(app);
+    std::thread::sleep(Duration::from_millis(120));
+
+    recorder::start_recording(app, screen_x, screen_y, width, height, format)
 }
 
 /// Reveals a saved screenshot file in Explorer / File Manager.

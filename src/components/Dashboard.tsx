@@ -42,6 +42,7 @@ import {
   setDownloadConnections,
   setIslandPosition,
   setIslandTheme,
+  setOnboardingCompleted,
   setSmartBoostSettings,
   takePendingDownloadPrefill,
   type AddDownloadInput,
@@ -64,6 +65,7 @@ import { CleanerView } from "./CleanerView";
 import { DownloadOptionsModal } from "./DownloadOptionsModal";
 import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
+import { OnboardingModal } from "./OnboardingModal";
 import { ReleaseNotesBlock } from "./ReleaseNotesBlock";
 import { SettingsView } from "./SettingsView";
 import { ShortcutsModal } from "./ShortcutsCheatsheet";
@@ -98,6 +100,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
   const [downloadPrefill, setDownloadPrefill] =
     useState<DownloadPrefill | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [pendingUninstallTarget, setPendingUninstallTarget] = useState<{
     appId: string;
     displayName: string;
@@ -139,6 +142,9 @@ export function Dashboard({ initialTab }: DashboardProps) {
     void getAppSettings().then((next) => {
       if (mounted) {
         setAppSettings(next);
+        if (next.onboardingCompleted === false) {
+          setOnboardingOpen(true);
+        }
       }
     });
     void getBridgeInfo().then((next) => {
@@ -359,6 +365,18 @@ export function Dashboard({ initialTab }: DashboardProps) {
       setFfmpeg(result);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handleCompleteOnboarding = useCallback(async () => {
+    setOnboardingOpen(false);
+    try {
+      const updated = await setOnboardingCompleted(true);
+      setAppSettings(updated);
+    } catch {
+      setAppSettings((prev) =>
+        prev ? { ...prev, onboardingCompleted: true } : prev,
+      );
     }
   }, []);
 
@@ -767,6 +785,7 @@ export function Dashboard({ initialTab }: DashboardProps) {
               onInstallFfmpeg={handleInstallFfmpeg}
               onRemoveFfmpeg={handleRemoveFfmpeg}
               onCheckForUpdates={handleCheckForUpdates}
+              onReplayOnboarding={() => setOnboardingOpen(true)}
             />
           )}
         </main>
@@ -790,6 +809,20 @@ export function Dashboard({ initialTab }: DashboardProps) {
         onClose={() => setShortcutsOpen(false)}
         islandShortcut={status?.globalShortcut ?? "Alt+K"}
         captureShortcut={appSettings?.captureShortcut ?? "Alt+S"}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        theme={theme}
+        islandDock={appSettings?.islandPosition?.dock ?? "top"}
+        islandShortcut={status?.globalShortcut ?? "Alt+K"}
+        captureShortcut={appSettings?.captureShortcut ?? "Alt+S"}
+        ffmpeg={ffmpeg}
+        onSelectTheme={setTheme}
+        onSelectIslandDock={handleSelectIslandDock}
+        onInstallFfmpeg={handleInstallFfmpeg}
+        onDownloadExtension={handleDownloadExtension}
+        onComplete={handleCompleteOnboarding}
       />
     </div>
   );

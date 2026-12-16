@@ -5,7 +5,8 @@ export type CaptureTool =
   | "rect"
   | "highlight"
   | "blur"
-  | "text";
+  | "text"
+  | "eyedropper";
 
 export interface Point {
   x: number;

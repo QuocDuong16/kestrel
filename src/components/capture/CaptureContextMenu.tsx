@@ -3,10 +3,13 @@ import {
   ArrowCounterClockwise,
   Copy,
   CornersOut,
+  Eyedropper,
   FloppyDisk,
   FolderSimplePlus,
   Paperclip,
   PushPin,
+  QrCode,
+  Record,
   Scan,
   X,
 } from "@phosphor-icons/react";
@@ -24,6 +27,9 @@ interface CaptureContextMenuProps {
   onSaveAs: () => void;
   onSendToShelf: () => void;
   onOcr: () => void;
+  onQr: () => void;
+  onRecord: () => void;
+  onPickColor: () => void;
   onPin: () => void;
   onUndo: () => void;
   onSelectFullScreen: () => void;
@@ -44,14 +50,17 @@ export function CaptureContextMenu({
   onSaveAs,
   onSendToShelf,
   onOcr,
+  onQr,
+  onRecord,
+  onPickColor,
   onPin,
   onUndo,
   onSelectFullScreen,
   onClearSelection,
   onCancel,
 }: CaptureContextMenuProps) {
-  const menuW = 224;
-  const menuH = hasSelection ? 352 : 94;
+  const menuW = 232;
+  const menuH = hasSelection ? 430 : 126;
   const margin = 8;
   const left = Math.max(margin, Math.min(x, viewportWidth - menuW - margin));
   const top = Math.max(margin, Math.min(y, viewportHeight - menuH - margin));
@@ -147,6 +156,36 @@ export function CaptureContextMenu({
             type="button"
             role="menuitem"
             disabled={busy}
+            data-testid="capture-ctx-qr"
+            onClick={onQr}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <QrCode className="h-3.5 w-3.5 text-sky-300" weight="bold" />
+              <span>Scan QR Code</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">Q</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            data-testid="capture-ctx-record"
+            onClick={onRecord}
+            className={itemClass}
+          >
+            <span className="flex items-center gap-2">
+              <Record className="h-3.5 w-3.5 text-rose-400" weight="fill" />
+              <span>Record Region</span>
+            </span>
+            <span className="font-mono text-[11px] text-[#8E91B5]">G</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
             data-testid="capture-ctx-pin"
             onClick={onPin}
             className={itemClass}
@@ -206,6 +245,20 @@ export function CaptureContextMenu({
           </button>
         </>
       )}
+
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="capture-ctx-eyedropper"
+        onClick={onPickColor}
+        className={itemClass}
+      >
+        <span className="flex items-center gap-2">
+          <Eyedropper className="h-3.5 w-3.5 text-amber-300" weight="duotone" />
+          <span>Color Picker (Loupe)</span>
+        </span>
+        <span className="font-mono text-[11px] text-[#8E91B5]">I</span>
+      </button>
 
       <button
         type="button"

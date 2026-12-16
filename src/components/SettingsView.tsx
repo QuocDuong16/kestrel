@@ -4,13 +4,17 @@ import {
   CrosshairSimple,
   DownloadSimple,
   FolderOpen,
+  Globe,
   Keyboard,
   Moon,
   Scan,
+  Sparkle,
   Sun,
   Trash,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
+
+import { useI18n } from "../lib/i18n";
 
 import {
   getOcrPackStatus,
@@ -56,6 +60,7 @@ interface SettingsViewProps {
   onInstallFfmpeg: () => Promise<void>;
   onRemoveFfmpeg: () => Promise<void>;
   onCheckForUpdates: () => Promise<void>;
+  onReplayOnboarding: () => void;
 }
 
 interface SwitchRowProps {
@@ -113,7 +118,9 @@ export function SettingsView({
   onInstallFfmpeg,
   onRemoveFfmpeg,
   onCheckForUpdates,
+  onReplayOnboarding,
 }: SettingsViewProps) {
+  const { lang, setLanguage, t } = useI18n();
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   const downloadConnections = appSettings?.downloadConnections ?? 16;
@@ -214,20 +221,61 @@ export function SettingsView({
           id="settings-heading"
           className="text-base font-semibold tracking-tight text-ink"
         >
-          Settings
+          {t("settings.title")}
         </h2>
-        <p className="mt-1 text-xs text-ink-muted">
-          Appearance, desktop startup behavior, Dynamic Island preferences,
-          storage, and signed updates.
-        </p>
+        <p className="mt-1 text-xs text-ink-muted">{t("settings.subtitle")}</p>
       </header>
+
+      {/* Language (English / Tiếng Việt) */}
+      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+              <Globe className="h-4 w-4 text-sky-text" weight="duotone" />
+              <span>{t("settings.language.title")}</span>
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              {t("settings.language.desc")}
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label="Interface language"
+            className="flex items-center gap-1.5"
+          >
+            {(
+              [
+                { id: "en", label: "English" },
+                { id: "vi", label: "Tiếng Việt" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`settings-lang-${opt.id}`}
+                aria-pressed={lang === opt.id}
+                onClick={() => void setLanguage(opt.id)}
+                className={`h-8 cursor-pointer rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  lang === opt.id
+                    ? "border-sky-accent bg-sky-soft text-sky-text"
+                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Appearance / Dual Theme */}
       <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
         <div className="mb-3">
-          <div className="text-[13px] font-medium text-ink">Appearance</div>
+          <div className="text-[13px] font-medium text-ink">
+            {t("settings.appearance.title")}
+          </div>
           <div className="mt-0.5 text-xs text-ink-muted">
-            Switch between Twilight Light and Midnight Dark.
+            {t("settings.appearance.desc")}
           </div>
         </div>
 
@@ -736,21 +784,32 @@ export function SettingsView({
                 `Running on ${status?.platform ?? "initializing"} · Closing Dashboard releases WebView2 RAM.`}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void onCheckForUpdates()}
-            disabled={checkingUpdate || installingUpdate}
-            className={ACTION_BTN_CLASS}
-          >
-            {checkingUpdate ? (
-              <>
-                <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                <span>Checking...</span>
-              </>
-            ) : (
-              <span>Check Again</span>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="settings-replay-onboarding-btn"
+              onClick={onReplayOnboarding}
+              className={ACTION_BTN_CLASS}
+            >
+              <Sparkle className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
+              <span>{t("settings.onboarding.replay")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void onCheckForUpdates()}
+              disabled={checkingUpdate || installingUpdate}
+              className={ACTION_BTN_CLASS}
+            >
+              {checkingUpdate ? (
+                <>
+                  <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                  <span>{t("titlebar.checking")}</span>
+                </>
+              ) : (
+                <span>{t("settings.updates.checkAgain")}</span>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </section>

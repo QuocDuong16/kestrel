@@ -7,7 +7,7 @@ use tracing::{info, warn};
 
 use crate::download::DownloadPrefill;
 use crate::platform;
-use crate::settings::{SettingsStore, normalize_theme};
+use crate::settings::{SettingsStore, normalize_language, normalize_theme};
 use crate::state::AppState;
 
 pub const DASHBOARD_LABEL: &str = "dashboard";
@@ -36,7 +36,9 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
         return Ok(());
     }
 
-    let saved_theme = normalize_theme(&app.state::<SettingsStore>().get().theme);
+    let current_settings = app.state::<SettingsStore>().get();
+    let saved_theme = normalize_theme(&current_settings.theme);
+    let saved_lang = normalize_language(&current_settings.language);
     let is_dark = saved_theme == "dark";
     let (native_theme, bg_color) = if is_dark {
         (Theme::Dark, Color(18, 19, 30, 255))
@@ -45,7 +47,7 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
     };
 
     let init_script = format!(
-        "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}'; window.__KESTREL_THEME__ = '{saved_theme}'; document.documentElement.dataset.theme = '{saved_theme}';"
+        "window.__KESTREL_WINDOW__ = 'dashboard'; window.__KESTREL_INITIAL_TAB__ = '{normalized_tab}'; window.__KESTREL_THEME__ = '{saved_theme}'; window.__KESTREL_LANG__ = '{saved_lang}'; document.documentElement.dataset.theme = '{saved_theme}';"
     );
     let builder = WebviewWindowBuilder::new(
         app,

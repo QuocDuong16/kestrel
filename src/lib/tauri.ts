@@ -50,6 +50,8 @@ export interface SystemStatus {
   theme: KestrelTheme;
 }
 
+export type AppLanguage = "en" | "vi";
+
 export interface AppSettings {
   autoHideWhenIdle: boolean;
   defaultDownloadDir: string | null;
@@ -65,6 +67,8 @@ export interface AppSettings {
   autoCategorizeDownloads?: boolean;
   maxConcurrentDownloads?: number;
   downloadSpeedLimitBps?: number;
+  language?: AppLanguage;
+  onboardingCompleted?: boolean;
 }
 
 export type PostDownloadAction = "none" | "sleep" | "shutdown";
@@ -98,12 +102,14 @@ export interface CaptureFrameMeta {
 }
 
 export interface CaptureNoticePayload {
-  action: "copy" | "save" | "shelf" | string;
+  action: "copy" | "save" | "shelf" | "qr" | "color" | "record" | string;
   title: string;
   width: number;
   height: number;
   filePath: string | null;
   openShelf: boolean;
+  url?: string | null;
+  colorHex?: string | null;
 }
 
 export interface CaptureActionResult {
@@ -112,6 +118,27 @@ export interface CaptureActionResult {
   height: number;
   filePath: string | null;
   message: string;
+  payload?: string | null;
+  isUrl?: boolean | null;
+}
+
+export type RecordingFormat = "mp4" | "gif";
+
+export interface RecordingStatus {
+  state: "idle" | "recording" | "finalizing" | "error" | string;
+  format: RecordingFormat | null;
+  elapsedSec: number;
+  width: number;
+  height: number;
+  outputPath: string | null;
+  message: string | null;
+}
+
+export interface PrivacySnapshot {
+  micActiveApps: string[];
+  camActiveApps: string[];
+  micMuted: boolean;
+  micDeviceName: string;
 }
 
 export type MediaPlaybackState = "playing" | "paused" | "stopped";
@@ -950,6 +977,220 @@ export async function pinCaptureToScreen(
   });
 }
 
+export async function decodeCaptureQr(
+  width: number,
+  height: number,
+  rgbaBase64: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    return {
+      action: "qr",
+      width,
+      height,
+      filePath: null,
+      message: "QR URL copied · https://kestrel.app",
+      payload: "https://kestrel.app",
+      isUrl: true,
+    };
+  }
+  return invoke<CaptureActionResult>("decode_capture_qr", {
+    width,
+    height,
+    rgbaBase64,
+  });
+}
+
+export async function copyCaptureColor(
+  text: string,
+  hex: string,
+): Promise<CaptureActionResult> {
+  if (!isTauriRuntime()) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(text).catch(() => {});
+    }
+    return {
+      action: "color",
+      width: 1,
+      height: 1,
+      filePath: null,
+      message: `Copied color ${text}`,
+      payload: text,
+      isUrl: false,
+    };
+  }
+  return invoke<CaptureActionResult>("copy_capture_color", { text, hex });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("open_external_url", { url });
+}
+
+export async function startRegionRecording(
+  relX: number,
+  relY: number,
+  width: number,
+  height: number,
+  format: RecordingFormat,
+): Promise<RecordingStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "recording",
+      format,
+      elapsedSec: 0,
+      width,
+      height,
+      outputPath: `/tmp/Kestrel_Rec_preview.${format}`,
+      message: `Recording ${format.toUpperCase()}`,
+    };
+  }
+  return invoke<RecordingStatus>("start_region_recording", {
+    relX,
+    relY,
+    width,
+    height,
+    format,
+  });
+}
+
+export async function stopScreenRecording(): Promise<RecordingStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "idle",
+      format: null,
+      elapsedSec: 0,
+      width: 0,
+      height: 0,
+      outputPath: null,
+      message: null,
+    };
+  }
+  return invoke<RecordingStatus>("stop_screen_recording");
+}
+
+export async function getRecordingStatus(): Promise<RecordingStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      state: "idle",
+      format: null,
+      elapsedSec: 0,
+      width: 0,
+      height: 0,
+      outputPath: null,
+      message: null,
+    };
+  }
+  return invoke<RecordingStatus>("get_recording_status");
+}
+
+export async function onRecordingState(
+  handler: (status: RecordingStatus) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<RecordingStatus>("capture:recording-state", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function getPrivacySnapshot(): Promise<PrivacySnapshot> {
+  if (!isTauriRuntime()) {
+    return {
+      micActiveApps: [],
+      camActiveApps: [],
+      micMuted: false,
+      micDeviceName: "Built-in Microphone",
+    };
+  }
+  return invoke<PrivacySnapshot>("get_privacy_snapshot");
+}
+
+export async function toggleMicMute(): Promise<PrivacySnapshot> {
+  if (!isTauriRuntime()) {
+    return {
+      micActiveApps: [],
+      camActiveApps: [],
+      micMuted: true,
+      micDeviceName: "Built-in Microphone",
+    };
+  }
+  return invoke<PrivacySnapshot>("toggle_mic_mute");
+}
+
+export async function onPrivacyState(
+  handler: (snapshot: PrivacySnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<PrivacySnapshot>("island:privacy-state", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function setAppLanguage(
+  language: AppLanguage,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      captureShortcut: "Alt+S",
+      captureSaveDir: null,
+      theme: "light",
+      islandTheme: "follow",
+      islandPosition: { ...DEFAULT_ISLAND_POSITION },
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+      language,
+      onboardingCompleted: true,
+    };
+  }
+  return invoke<AppSettings>("set_app_language", { language });
+}
+
+export async function onAppLanguageChanged(
+  handler: (language: AppLanguage) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<AppLanguage>("app:language-changed", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function setOnboardingCompleted(
+  completed: boolean,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      captureShortcut: "Alt+S",
+      captureSaveDir: null,
+      theme: "light",
+      islandTheme: "follow",
+      islandPosition: { ...DEFAULT_ISLAND_POSITION },
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+      language: "en",
+      onboardingCompleted: completed,
+    };
+  }
+  return invoke<AppSettings>("set_onboarding_completed", { completed });
+}
+
 export interface SystemAudioSnapshot {
   percent: number;
   muted: boolean;
@@ -973,6 +1214,17 @@ export type SystemHudEvent =
       kind: "lockKey";
       key: "caps" | "num" | string;
       enabled: boolean;
+    }
+  | {
+      kind: "mic";
+      muted: boolean;
+      deviceName: string;
+    }
+  | {
+      kind: "privacy";
+      appName: string;
+      micActive: boolean;
+      camActive: boolean;
     };
 
 export async function getSystemAudioSnapshot(): Promise<SystemAudioSnapshot> {

@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CAPTUREBLT, CreateCompatibleDC,
-    CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint,
+    CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, FillRect,
     FrameRect, GetDC, HALFTONE, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject,
     SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
 };
@@ -29,13 +29,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HTCAPTION,
-    HWND_TOPMOST, IDC_SIZEALL, LWA_ALPHA, LoadCursorW, MSG, PostQuitMessage, RegisterClassW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_KEYDOWN, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_PAINT,
-    WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    HWND_TOPMOST, IDC_SIZEALL, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -649,4 +651,135 @@ pub fn pin_rgba_to_screen(
         .map_err(|err| format!("Failed spawning pinned screenshot window thread: {err}"))?;
 
     Ok(())
+}
+
+static REC_BORDER_CLASS_ONCE: Once = Once::new();
+const REC_BORDER_PX: i32 = 2;
+/// Pure magenta chroma key (`#FF00FF` -> BGR 0x00FF00FF) made fully transparent via `LWA_COLORKEY`.
+const REC_CHROMA_KEY: COLORREF = COLORREF(0x00FF_00FF);
+
+unsafe extern "system" fn recording_border_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Standard Win32 window procedure painting only a hollow 2px red recording frame.
+    unsafe {
+        match msg {
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut rc = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut rc);
+                let w = (rc.right - rc.left).max(1);
+                let h = (rc.bottom - rc.top).max(1);
+                let full_rc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: h,
+                };
+                let key_brush = CreateSolidBrush(REC_CHROMA_KEY);
+                let _ = FillRect(hdc, &full_rc, key_brush);
+                let _ = DeleteObject(key_brush.into());
+
+                // Crisp 2px coral-red border (`#EF4444` -> BGR 0x004444EF).
+                let red_brush = CreateSolidBrush(COLORREF(0x0044_44EF));
+                let inner_rc = RECT {
+                    left: 1,
+                    top: 1,
+                    right: (w - 1).max(1),
+                    bottom: (h - 1).max(1),
+                };
+                let _ = FrameRect(hdc, &full_rc, red_brush);
+                let _ = FrameRect(hdc, &inner_rc, red_brush);
+                let _ = DeleteObject(red_brush.into());
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                let _ = DestroyWindow(hwnd);
+                LRESULT(0)
+            }
+            WM_NCDESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+/// Spawns a zero-WebView, click-through red frame around the recorded screen area and excludes
+/// it from capture (`WDA_EXCLUDEFROMCAPTURE`) so the border is visible to the user but NEVER
+/// baked into the recorded MP4/GIF video. Returns the raw HWND handle (`0` on failure).
+pub fn spawn_recording_border(x: i32, y: i32, width: u32, height: u32) -> isize {
+    let (tx, rx) = std::sync::mpsc::channel::<isize>();
+    let _ = std::thread::Builder::new()
+        .name("kestrel-rec-border".to_string())
+        .spawn(move || {
+            let class_name = w!("KestrelRecordingBorderWnd");
+            REC_BORDER_CLASS_ONCE.call_once(|| unsafe {
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(recording_border_wnd_proc),
+                    lpszClassName: class_name,
+                    ..Default::default()
+                };
+                let _ = RegisterClassW(&wc);
+            });
+
+            let win_w = width as i32 + REC_BORDER_PX * 2;
+            let win_h = height as i32 + REC_BORDER_PX * 2;
+            // SAFETY: Self-owned click-through layered Win32 border window.
+            unsafe {
+                let Ok(hwnd) = CreateWindowExW(
+                    WS_EX_TOPMOST
+                        | WS_EX_TOOLWINDOW
+                        | WS_EX_LAYERED
+                        | WS_EX_TRANSPARENT
+                        | WS_EX_NOACTIVATE,
+                    class_name,
+                    w!("Kestrel Recording Frame"),
+                    WS_POPUP,
+                    x - REC_BORDER_PX,
+                    y - REC_BORDER_PX,
+                    win_w,
+                    win_h,
+                    None,
+                    None,
+                    None,
+                    None,
+                ) else {
+                    let _ = tx.send(0);
+                    return;
+                };
+
+                let _ = SetLayeredWindowAttributes(hwnd, REC_CHROMA_KEY, 255, LWA_COLORKEY);
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                let _ = tx.send(hwnd.0 as isize);
+
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        });
+
+    rx.recv_timeout(std::time::Duration::from_millis(400))
+        .unwrap_or(0)
+}
+
+pub fn close_recording_border(raw_hwnd: isize) {
+    if raw_hwnd == 0 {
+        return;
+    }
+    let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+    // SAFETY: Posts `WM_CLOSE` to our own recording border window thread.
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
 }

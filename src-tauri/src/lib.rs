@@ -130,6 +130,7 @@ pub fn run() {
         )
         .manage(AppState::default())
         .manage(capture_state)
+        .manage(capture::recorder::ScreenRecorderState::default())
         .manage(HealthCheckState::default())
         .manage(ShelfStore::default())
         .manage(UpdaterState::default())
@@ -261,12 +262,22 @@ pub fn run() {
             commands::install_vietnamese_ocr_pack,
             commands::remove_vietnamese_ocr_pack,
             commands::pin_capture_to_screen,
+            commands::decode_capture_qr,
+            commands::copy_capture_color,
+            commands::open_external_url,
+            commands::start_region_recording,
+            commands::stop_screen_recording,
+            commands::get_recording_status,
             commands::open_capture_file_location,
             commands::set_capture_shortcut,
             commands::pick_capture_save_folder,
             commands::get_system_audio_snapshot,
             commands::set_system_volume,
             commands::toggle_system_mute,
+            commands::get_privacy_snapshot,
+            commands::toggle_mic_mute,
+            commands::set_app_language,
+            commands::set_onboarding_completed,
         ])
         .setup(move |app| {
             let handle = app.handle();

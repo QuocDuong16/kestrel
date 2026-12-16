@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect } from "react";
 
+import { I18nProvider } from "./lib/i18n";
 import type {
+  AppLanguage,
   CaptureFrameMeta,
   DashboardTab,
   KestrelTheme,
@@ -27,6 +29,7 @@ declare global {
     __KESTREL_WINDOW__?: "island" | "dashboard" | "screenshot";
     __KESTREL_INITIAL_TAB__?: DashboardTab;
     __KESTREL_THEME__?: KestrelTheme;
+    __KESTREL_LANG__?: AppLanguage;
     __KESTREL_CAPTURE_META__?: CaptureFrameMeta | null;
   }
 }
@@ -76,24 +79,30 @@ export function App() {
 
   if (mode === "screenshot") {
     return (
-      <Suspense fallback={null}>
-        <ScreenshotOverlay />
-      </Suspense>
+      <I18nProvider>
+        <Suspense fallback={null}>
+          <ScreenshotOverlay />
+        </Suspense>
+      </I18nProvider>
     );
   }
 
   if (mode === "dashboard") {
     return (
-      <Suspense fallback={null}>
-        <Dashboard initialTab={tab} />
-      </Suspense>
+      <I18nProvider>
+        <Suspense fallback={null}>
+          <Dashboard initialTab={tab} />
+        </Suspense>
+      </I18nProvider>
     );
   }
 
   return (
-    <Suspense fallback={null}>
-      <Island />
-    </Suspense>
+    <I18nProvider>
+      <Suspense fallback={null}>
+        <Island />
+      </Suspense>
+    </I18nProvider>
   );
 }
 

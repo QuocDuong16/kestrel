@@ -1,6 +1,9 @@
 import { Keyboard, X } from "@phosphor-icons/react";
 import { useEffect } from "react";
 
+import { useI18n } from "../lib/i18n";
+import type { TranslationKey } from "../lib/locales/en";
+
 interface ShortcutEntry {
   keys: string[];
   description: string;
@@ -28,89 +31,102 @@ function splitCombo(combo: string): string[] {
 function buildShortcutGroups(
   islandShortcut: string,
   captureShortcut: string,
+  t: (key: TranslationKey) => string,
 ): ShortcutGroup[] {
   return [
     {
-      title: "Global Desktop Hotkeys",
-      subtitle: "Work from any app on Windows",
+      title: t("shortcuts.global.title"),
+      subtitle: t("shortcuts.global.sub"),
       items: [
         {
           keys: splitCombo(islandShortcut),
-          description: "Toggle or expand Dynamic Island",
+          description: t("shortcuts.global.island"),
         },
         {
           keys: splitCombo(captureShortcut),
-          description: "Capture screenshot (freeze screen & annotate)",
+          description: t("shortcuts.global.capture"),
         },
       ],
     },
     {
-      title: "Dynamic Island & File Shelf",
-      subtitle: "Quick actions while hovering the Island",
+      title: t("shortcuts.island.title"),
+      subtitle: t("shortcuts.island.sub"),
       items: [
         {
           keys: ["Ctrl", "V"],
-          description: "Paste image or text directly onto File Shelf",
+          description: t("shortcuts.island.paste"),
         },
         {
           keys: ["Esc"],
-          description: "Unpin and collapse Dynamic Island",
+          description: t("shortcuts.island.esc"),
         },
       ],
     },
     {
-      title: "Kestrel Capture (Screenshot Editor)",
-      subtitle: "Available after pressing the capture hotkey",
+      title: t("shortcuts.capture.title"),
+      subtitle: t("shortcuts.capture.sub"),
       items: [
         {
           keys: ["Ctrl", "A"],
-          description: "Select full screen",
+          description: t("shortcuts.capture.selectAll"),
         },
         {
           keys: ["Ctrl", "C"],
-          description: "Copy annotated selection (or press Enter / Double-click)",
+          description: t("shortcuts.capture.copy"),
         },
         {
           keys: ["Ctrl", "S"],
-          description: "Quick-save PNG to Screenshots folder",
+          description: t("shortcuts.capture.save"),
         },
         {
           keys: ["Ctrl", "Shift", "S"],
-          description: "Save As… (choose custom filename & folder)",
+          description: t("shortcuts.capture.saveAs"),
         },
         {
           keys: ["O"],
-          description: "Extract & copy text offline via Windows OCR",
+          description: t("shortcuts.capture.ocr"),
+        },
+        {
+          keys: ["Q"],
+          description: t("shortcuts.capture.qr"),
+        },
+        {
+          keys: ["I"],
+          description: t("shortcuts.capture.eyedropper"),
+        },
+        {
+          keys: ["G"],
+          description: t("shortcuts.capture.record"),
         },
         {
           keys: ["Ctrl", "P"],
-          description: "Pin screenshot floating on screen (Scroll zoom · Esc close)",
+          description: t("shortcuts.capture.pin"),
         },
         {
           keys: ["Ctrl", "Z"],
-          description: "Undo annotation (Ctrl + Y to Redo)",
+          description: t("shortcuts.capture.undo"),
         },
         {
-          keys: ["V", "P", "A", "R", "H", "B", "T"],
-          description: "Tools: Select · Pen · Arrow · Box · Highlight · Blur · Text",
+          keys: ["V", "P", "A", "R", "H", "B", "T", "I"],
+          description: t("shortcuts.capture.tools"),
         },
         {
           keys: ["Esc"],
-          description: "Cancel capture and restore screen",
+          description: t("shortcuts.capture.esc"),
         },
       ],
     },
     {
-      title: "Dashboard",
-      subtitle: "Navigation shortcuts inside Kestrel",
+      title: t("shortcuts.dashboard.title"),
+      subtitle: t("shortcuts.dashboard.sub"),
       items: [
         {
           keys: ["?"],
-          description: "Open or close this Keyboard Shortcuts reference",
+          description: t("shortcuts.dashboard.help"),
         },
         {
           keys: ["Ctrl", ","],
-          description: "Jump to Settings",
+          description: t("shortcuts.dashboard.settings"),
         },
       ],
     },
@@ -122,7 +138,8 @@ export function ShortcutsCheatsheet({
   captureShortcut = "Alt+S",
   compact = false,
 }: ShortcutsCheatsheetProps) {
-  const groups = buildShortcutGroups(islandShortcut, captureShortcut);
+  const { t } = useI18n();
+  const groups = buildShortcutGroups(islandShortcut, captureShortcut, t);
 
   return (
     <div

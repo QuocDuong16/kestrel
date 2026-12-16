@@ -9,6 +9,7 @@ pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+K";
 pub const DEFAULT_CAPTURE_SHORTCUT: &str = "Alt+S";
 pub const DEFAULT_THEME: &str = "light";
 pub const DEFAULT_ISLAND_THEME: &str = "follow";
+pub const DEFAULT_LANGUAGE: &str = "en";
 pub const DEFAULT_SMART_BOOST_THRESHOLD: u8 = 85;
 pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
 pub const DEFAULT_AUTO_CATEGORIZE_DOWNLOADS: bool = true;
@@ -110,6 +111,14 @@ pub fn normalize_island_theme(raw: &str) -> &'static str {
     }
 }
 
+pub fn normalize_language(raw: &str) -> &'static str {
+    if raw.trim().eq_ignore_ascii_case("vi") {
+        "vi"
+    } else {
+        "en"
+    }
+}
+
 pub fn normalize_capture_shortcut(raw: &str) -> &'static str {
     match raw.trim() {
         "Ctrl+Shift+S" | "Control+Shift+S" => "Ctrl+Shift+S",
@@ -161,6 +170,10 @@ pub struct AppSettings {
     pub max_concurrent_downloads: u32,
     #[serde(default)]
     pub download_speed_limit_bps: u64,
+    #[serde(default = "default_language")]
+    pub language: String,
+    #[serde(default)]
+    pub onboarding_completed: bool,
 }
 
 fn default_shortcut() -> String {
@@ -195,6 +208,10 @@ fn default_max_concurrent_downloads() -> u32 {
     DEFAULT_MAX_CONCURRENT_DOWNLOADS
 }
 
+fn default_language() -> String {
+    DEFAULT_LANGUAGE.to_string()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -214,6 +231,8 @@ impl Default for AppSettings {
             auto_categorize_downloads: DEFAULT_AUTO_CATEGORIZE_DOWNLOADS,
             max_concurrent_downloads: DEFAULT_MAX_CONCURRENT_DOWNLOADS,
             download_speed_limit_bps: DEFAULT_DOWNLOAD_SPEED_LIMIT_BPS,
+            language: default_language(),
+            onboarding_completed: false,
         }
     }
 }

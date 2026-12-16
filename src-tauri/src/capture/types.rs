@@ -26,6 +26,10 @@ pub struct CaptureNoticePayload {
     pub height: u32,
     pub file_path: Option<String>,
     pub open_shelf: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_hex: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +40,10 @@ pub struct CaptureActionResult {
     pub height: u32,
     pub file_path: Option<String>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_url: Option<bool>,
 }
 
 pub struct RawScreenCapture {

@@ -341,6 +341,7 @@ mod tests {
         assert!(hooks.contains(r#"RMDir /r "$LOCALAPPDATA\${BUNDLEID}""#));
         assert!(hooks.contains("StartupApproved\\Run"));
         assert!(hooks.contains(r#"Delete "$TEMP\kestrel-*""#));
+        assert!(hooks.contains("tesseract-uninstall.exe"));
         assert!(!hooks.contains("aria2c.exe"));
     }
 }

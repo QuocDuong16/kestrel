@@ -12,6 +12,16 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 pub const HUD_EVENT: &str = "island:hud-event";
+pub const PRIVACY_STATE_EVENT: &str = "island:privacy-state";
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacySnapshot {
+    pub mic_active_apps: Vec<String>,
+    pub cam_active_apps: Vec<String>,
+    pub mic_muted: bool,
+    pub mic_device_name: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +60,96 @@ pub enum SystemHudEvent {
     },
     #[serde(rename_all = "camelCase")]
     LockKey { key: String, enabled: bool },
+    #[serde(rename_all = "camelCase")]
+    Mic { muted: bool, device_name: String },
+    #[serde(rename_all = "camelCase")]
+    Privacy {
+        app_name: String,
+        mic_active: bool,
+        cam_active: bool,
+    },
+}
+
+/// Normalizes a Windows `ConsentStore` subkey name (either `#`-delimited NonPackaged exe path
+/// or Packaged UWP family name) into a clean human-readable app label.
+#[cfg(any(target_os = "windows", test))]
+pub fn normalize_consent_app_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("NonPackaged") {
+        return None;
+    }
+
+    // NonPackaged keys encode paths with `#` separators, e.g. `C:#Users#me#...#Discord.exe`.
+    let candidate = if trimmed.contains('#') {
+        let leaf = trimmed.rsplit('#').next().unwrap_or(trimmed);
+        leaf.strip_suffix(".exe")
+            .or_else(|| leaf.strip_suffix(".EXE"))
+            .unwrap_or(leaf)
+    } else {
+        // Packaged app key e.g. `Microsoft.WindowsCamera_8wekyb3d8bbwe`.
+        let base = trimmed.split('_').next().unwrap_or(trimmed);
+        base.rsplit('.').next().unwrap_or(base)
+    };
+
+    let lower = candidate.to_ascii_lowercase();
+    if lower.is_empty() || lower == "kestrel" || lower == "svchost" || lower == "audiodg" {
+        return None;
+    }
+
+    let pretty = match lower.as_str() {
+        "chrome" => "Chrome".to_string(),
+        "msedge" => "Edge".to_string(),
+        "firefox" => "Firefox".to_string(),
+        "brave" => "Brave".to_string(),
+        "discord" | "discordptb" | "discordcanary" => "Discord".to_string(),
+        "ms-teams" | "teams" => "Teams".to_string(),
+        "zoom" => "Zoom".to_string(),
+        "obs64" | "obs32" => "OBS".to_string(),
+        "slack" => "Slack".to_string(),
+        "telegram" => "Telegram".to_string(),
+        "zalo" => "Zalo".to_string(),
+        "skype" => "Skype".to_string(),
+        "windowscamera" => "Camera".to_string(),
+        "soundrecorder" => "Recorder".to_string(),
+        _ => {
+            let mut chars = candidate.chars();
+            let first = chars.next()?;
+            format!("{}{}", first.to_uppercase(), chars.as_str())
+        }
+    };
+    Some(pretty)
+}
+
+pub fn get_privacy_snapshot() -> PrivacySnapshot {
+    #[cfg(target_os = "windows")]
+    {
+        win::read_privacy_snapshot()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        mock::read_privacy_snapshot()
+    }
+}
+
+pub fn toggle_mic_mute(app: &AppHandle) -> Result<PrivacySnapshot, String> {
+    #[cfg(target_os = "windows")]
+    {
+        win::toggle_mic_mute()?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        mock::toggle_mic_mute();
+    }
+    let snap = get_privacy_snapshot();
+    let _ = app.emit(PRIVACY_STATE_EVENT, &snap);
+    let _ = app.emit(
+        HUD_EVENT,
+        SystemHudEvent::Mic {
+            muted: snap.mic_muted,
+            device_name: snap.mic_device_name.clone(),
+        },
+    );
+    Ok(snap)
 }
 
 pub fn get_audio_snapshot() -> AudioSnapshot {
@@ -167,6 +267,7 @@ pub fn spawn_hud_watcher(app: AppHandle) {
                 .into_iter()
                 .map(|d| (d.device_name, d.battery_percent))
                 .collect();
+            let mut last_privacy = get_privacy_snapshot();
 
             let mut tick: u64 = 0;
 
@@ -236,6 +337,49 @@ pub fn spawn_hud_watcher(app: AppHandle) {
                         .map(|d| (d.device_name, d.battery_percent))
                         .collect();
                 }
+
+                // 4. Mic & Webcam Privacy Guard + global Mic Mute sync (~every 1.44 seconds)
+                if tick.is_multiple_of(12) {
+                    let current_privacy = get_privacy_snapshot();
+                    if current_privacy != last_privacy {
+                        let newly_active_app = current_privacy
+                            .cam_active_apps
+                            .iter()
+                            .find(|a| !last_privacy.cam_active_apps.contains(a))
+                            .or_else(|| {
+                                current_privacy
+                                    .mic_active_apps
+                                    .iter()
+                                    .find(|a| !last_privacy.mic_active_apps.contains(a))
+                            })
+                            .cloned();
+
+                        let _ = app.emit(PRIVACY_STATE_EVENT, &current_privacy);
+
+                        if let Some(app_name) = newly_active_app {
+                            let mic_active = current_privacy.mic_active_apps.contains(&app_name);
+                            let cam_active = current_privacy.cam_active_apps.contains(&app_name);
+                            let _ = app.emit(
+                                HUD_EVENT,
+                                SystemHudEvent::Privacy {
+                                    app_name,
+                                    mic_active,
+                                    cam_active,
+                                },
+                            );
+                        } else if current_privacy.mic_muted != last_privacy.mic_muted {
+                            let _ = app.emit(
+                                HUD_EVENT,
+                                SystemHudEvent::Mic {
+                                    muted: current_privacy.mic_muted,
+                                    device_name: current_privacy.mic_device_name.clone(),
+                                },
+                            );
+                        }
+
+                        last_privacy = current_privacy;
+                    }
+                }
             }
         });
 }
@@ -288,7 +432,33 @@ fn read_bluetooth_list() -> Vec<BluetoothDeviceBattery> {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{BluetoothDeviceBattery, SystemHudEvent, diff_bluetooth_batteries};
+    use super::{
+        BluetoothDeviceBattery, SystemHudEvent, diff_bluetooth_batteries,
+        normalize_consent_app_name,
+    };
+
+    #[test]
+    fn normalizes_windows_consent_store_app_names() {
+        assert_eq!(
+            normalize_consent_app_name(
+                r"C:#Users#dev#AppData#Local#Discord#app-1.0.9163#Discord.exe"
+            ),
+            Some("Discord".to_string())
+        );
+        assert_eq!(
+            normalize_consent_app_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"),
+            Some("Camera".to_string())
+        );
+        assert_eq!(
+            normalize_consent_app_name(r"C:#Program Files#Google#Chrome#Application#chrome.exe"),
+            Some("Chrome".to_string())
+        );
+        assert_eq!(normalize_consent_app_name("NonPackaged"), None);
+        assert_eq!(
+            normalize_consent_app_name(r"C:#Users#dev#AppData#Local#Kestrel#kestrel.exe"),
+            None
+        );
+    }
 
     #[test]
     fn detects_bluetooth_connect_low_battery_and_disconnect_without_jitter() {

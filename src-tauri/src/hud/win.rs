@@ -12,17 +12,26 @@ use windows::Win32::Devices::Properties::{
 };
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
+use windows::Win32::Media::Audio::{
+    IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eConsole, eRender,
+};
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ,
 };
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, REG_QWORD, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW,
+    RegOpenKeyExW, RegQueryValueExW,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VK_CAPITAL, VK_NUMLOCK,
 };
-use windows::core::{GUID, PCWSTR};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR};
 
-use super::{AudioSnapshot, BluetoothDeviceBattery, LockKeysSnapshot};
+use super::{
+    AudioSnapshot, BluetoothDeviceBattery, LockKeysSnapshot, PrivacySnapshot,
+    normalize_consent_app_name,
+};
 
 /// Official Windows 10/11 PnP property key for Bluetooth HFP/GATT battery percentage (`0..=100`).
 /// `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}, 2`
@@ -286,4 +295,171 @@ pub fn read_bluetooth_batteries() -> Vec<BluetoothDeviceBattery> {
         .collect();
     list.sort_by(|a, b| a.device_name.cmp(&b.device_name));
     list
+}
+
+fn read_default_capture_endpoint_volume() -> Result<(IAudioEndpointVolume, String), String> {
+    // SAFETY: Standard CoreAudio COM calls; RAII interfaces auto-released on drop.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                .map_err(|err| format!("MMDeviceEnumerator failed: {err}"))?;
+        let device = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eCommunications)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eCapture, eConsole))
+            .map_err(|err| format!("No default microphone device: {err}"))?;
+
+        let mut friendly_name = "Microphone".to_string();
+        if let Ok(store) = device.OpenPropertyStore(STGM_READ)
+            && let Ok(mut prop) = store.GetValue(&PKEY_Device_FriendlyName)
+        {
+            let text = prop.to_string();
+            if !text.trim().is_empty() {
+                friendly_name = clean_audio_device_name(&text);
+            }
+            let _ = PropVariantClear(&mut prop);
+        }
+
+        let endpoint_vol: IAudioEndpointVolume = device
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|err| format!("Capture IAudioEndpointVolume activate failed: {err}"))?;
+        Ok((endpoint_vol, friendly_name))
+    }
+}
+
+pub fn read_mic_mute_state() -> (bool, String) {
+    match read_default_capture_endpoint_volume() {
+        Ok((vol, name)) => {
+            // SAFETY: Valid COM pointer.
+            let muted = unsafe { vol.GetMute().map(|b| b.as_bool()).unwrap_or(false) };
+            (muted, name)
+        }
+        Err(_) => (false, "Microphone".to_string()),
+    }
+}
+
+pub fn toggle_mic_mute() -> Result<bool, String> {
+    let (vol, _name) = read_default_capture_endpoint_volume()?;
+    // SAFETY: Valid COM pointer.
+    unsafe {
+        let was_muted = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        vol.SetMute(!was_muted, std::ptr::null())
+            .map_err(|err| format!("Failed toggling microphone mute: {err}"))?;
+        Ok(!was_muted)
+    }
+}
+
+fn read_reg_u64(hkey: HKEY, value_name: &str) -> Option<u64> {
+    let wide = HSTRING::from(value_name);
+    let mut reg_type = REG_VALUE_TYPE(0);
+    let mut buf = [0u8; 8];
+    let mut size = buf.len() as u32;
+    // SAFETY: Read-only Registry QWORD query into stack buffer.
+    let status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(wide.as_ptr()),
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr()),
+            Some(&mut size),
+        )
+    };
+    if status.is_ok() && reg_type == REG_QWORD && size == 8 {
+        Some(u64::from_le_bytes(buf))
+    } else {
+        None
+    }
+}
+
+fn collect_active_consent_subkeys(reg_path: &str, out: &mut Vec<String>) {
+    let wide_path = HSTRING::from(reg_path);
+    let mut root = HKEY::default();
+    // SAFETY: Read-only HKCU registry enumeration; all opened keys are explicitly closed.
+    unsafe {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide_path.as_ptr()),
+            Some(0),
+            KEY_READ,
+            &mut root,
+        )
+        .is_err()
+        {
+            return;
+        }
+
+        let mut idx = 0u32;
+        loop {
+            let mut name_buf = [0u16; 512];
+            let mut name_len = name_buf.len() as u32;
+            let enum_res = RegEnumKeyExW(
+                root,
+                idx,
+                Some(PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                None,
+                None,
+                None,
+            );
+            if enum_res.is_err() {
+                break;
+            }
+            idx += 1;
+
+            let subkey_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            if subkey_name.eq_ignore_ascii_case("NonPackaged") {
+                continue;
+            }
+
+            let wide_sub = HSTRING::from(subkey_name.as_str());
+            let mut sub_key = HKEY::default();
+            if RegOpenKeyExW(
+                root,
+                PCWSTR(wide_sub.as_ptr()),
+                Some(0),
+                KEY_READ,
+                &mut sub_key,
+            )
+            .is_ok()
+            {
+                let start = read_reg_u64(sub_key, "LastUsedTimeStart").unwrap_or(0);
+                let stop = read_reg_u64(sub_key, "LastUsedTimeStop").unwrap_or(1);
+                let _ = RegCloseKey(sub_key);
+
+                if start > 0
+                    && stop == 0
+                    && let Some(clean_name) = normalize_consent_app_name(&subkey_name)
+                    && !out.contains(&clean_name)
+                {
+                    out.push(clean_name);
+                }
+            }
+        }
+
+        let _ = RegCloseKey(root);
+    }
+}
+
+fn read_active_capability_apps(capability: &str) -> Vec<String> {
+    let mut apps = Vec::new();
+    let base = format!(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}"
+    );
+    let non_packaged = format!(r"{base}\NonPackaged");
+    collect_active_consent_subkeys(&base, &mut apps);
+    collect_active_consent_subkeys(&non_packaged, &mut apps);
+    apps.sort();
+    apps
+}
+
+pub fn read_privacy_snapshot() -> PrivacySnapshot {
+    let (mic_muted, mic_device_name) = read_mic_mute_state();
+    PrivacySnapshot {
+        mic_active_apps: read_active_capability_apps("microphone"),
+        cam_active_apps: read_active_capability_apps("webcam"),
+        mic_muted,
+        mic_device_name,
+    }
 }

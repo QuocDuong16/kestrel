@@ -5,6 +5,7 @@ import {
   CircleNotch,
   Copy,
   Cursor,
+  Eyedropper,
   FloppyDisk,
   FolderSimplePlus,
   GridFour,
@@ -12,6 +13,8 @@ import {
   Paperclip,
   PencilSimple,
   PushPin,
+  QrCode,
+  Record,
   Scan,
   Square,
   TextT,
@@ -19,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import { useState } from "react";
 
+import type { RecordingFormat } from "../../lib/tauri";
 import {
   CAPTURE_COLORS,
   STROKE_PRESETS,
@@ -33,12 +37,23 @@ interface CaptureToolbarProps {
   activeTool: CaptureTool;
   activeColor: string;
   activeStrokeWidth: number;
+  recordFormat: RecordingFormat;
   canUndo: boolean;
   canRedo: boolean;
-  busyAction: "copy" | "save" | "save-as" | "shelf" | "ocr" | "pin" | null;
+  busyAction:
+    | "copy"
+    | "save"
+    | "save-as"
+    | "shelf"
+    | "ocr"
+    | "pin"
+    | "qr"
+    | "record"
+    | null;
   onSelectTool: (tool: CaptureTool) => void;
   onSelectColor: (hex: string) => void;
   onSelectStroke: (width: number, fontSize: number) => void;
+  onToggleRecordFormat: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onCopy: () => void;
@@ -46,6 +61,8 @@ interface CaptureToolbarProps {
   onSaveAs: () => void;
   onSendToShelf: () => void;
   onOcr: () => void;
+  onQr: () => void;
+  onRecord: () => void;
   onPin: () => void;
   onCancel: () => void;
 }
@@ -63,6 +80,7 @@ const TOOL_BUTTONS: {
   { id: "highlight", label: "Highlighter", shortcut: "H", Icon: Highlighter },
   { id: "blur", label: "Mosaic Blur (Hide secrets)", shortcut: "B", Icon: GridFour },
   { id: "text", label: "Add Text", shortcut: "T", Icon: TextT },
+  { id: "eyedropper", label: "Color Picker (8× Loupe)", shortcut: "I", Icon: Eyedropper },
 ];
 
 export function CaptureToolbar({
@@ -72,12 +90,14 @@ export function CaptureToolbar({
   activeTool,
   activeColor,
   activeStrokeWidth,
+  recordFormat,
   canUndo,
   canRedo,
   busyAction,
   onSelectTool,
   onSelectColor,
   onSelectStroke,
+  onToggleRecordFormat,
   onUndo,
   onRedo,
   onCopy,
@@ -85,16 +105,18 @@ export function CaptureToolbar({
   onSaveAs,
   onSendToShelf,
   onOcr,
+  onQr,
+  onRecord,
   onPin,
   onCancel,
 }: CaptureToolbarProps) {
   const [styleMenuOpen, setStyleMenuOpen] = useState(false);
 
   const margin = 10;
-  const actionBarW = 472;
+  const actionBarW = 626;
   const actionBarH = 42;
   const toolBarW = 44;
-  const toolBarH = 356;
+  const toolBarH = 392;
 
   // Action bar prefers bottom-right outside selection; flips above or inside if near screen edge.
   let actionLeft = selection.x + selection.w - actionBarW;
@@ -318,7 +340,7 @@ export function CaptureToolbar({
           data-testid="capture-ocr-btn"
           disabled={busyAction !== null}
           onClick={onOcr}
-          title="Copy Text via Windows Offline OCR (O)"
+          title="Copy Text via Offline OCR (O)"
           className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-2.5 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400/70 hover:bg-emerald-400/25 disabled:opacity-55"
         >
           {busyAction === "ocr" ? (
@@ -328,6 +350,51 @@ export function CaptureToolbar({
           )}
           <span>OCR</span>
         </button>
+
+        <button
+          type="button"
+          data-testid="capture-qr-btn"
+          disabled={busyAction !== null}
+          onClick={onQr}
+          title="Scan QR Code Offline (Q)"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/15 px-2 text-xs font-medium text-sky-300 transition-colors hover:border-sky-400/70 hover:bg-sky-400/25 disabled:opacity-55"
+        >
+          {busyAction === "qr" ? (
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <QrCode className="h-3.5 w-3.5" weight="bold" />
+          )}
+          <span>QR</span>
+        </button>
+
+        {/* Mini Screen Recorder (MP4 / GIF) */}
+        <div className="inline-flex h-7.5 items-center overflow-hidden rounded-xl border border-rose-400/40 bg-rose-500/15">
+          <button
+            type="button"
+            data-testid="capture-record-btn"
+            disabled={busyAction !== null}
+            onClick={onRecord}
+            title={`Record Region as ${recordFormat.toUpperCase()} (G)`}
+            className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-55"
+          >
+            {busyAction === "record" ? (
+              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Record className="h-3.5 w-3.5 text-rose-400" weight="fill" />
+            )}
+            <span>Rec</span>
+          </button>
+          <button
+            type="button"
+            data-testid="capture-record-format-btn"
+            disabled={busyAction !== null}
+            onClick={onToggleRecordFormat}
+            title="Switch recording format between MP4 and GIF"
+            className="h-full cursor-pointer border-l border-rose-400/30 px-1.5 font-mono text-[10px] font-bold uppercase text-rose-200 transition-colors hover:bg-rose-500/30 disabled:opacity-55"
+          >
+            {recordFormat}
+          </button>
+        </div>
 
         <button
           type="button"

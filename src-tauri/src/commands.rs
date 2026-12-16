@@ -25,7 +25,7 @@ use crate::media::{
 };
 use crate::settings::{
     AppSettings, IslandPosition, SettingsStore, normalize_capture_shortcut,
-    normalize_download_connections, normalize_island_theme, normalize_theme,
+    normalize_download_connections, normalize_island_theme, normalize_language, normalize_theme,
 };
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
@@ -41,6 +41,7 @@ use crate::{
 };
 
 pub const APP_THEME_CHANGED_EVENT: &str = "app:theme-changed";
+pub const APP_LANGUAGE_CHANGED_EVENT: &str = "app:language-changed";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1267,6 +1268,94 @@ pub async fn pin_capture_to_screen(
     })
     .await
     .map_err(|err| format!("pin capture task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn decode_capture_qr(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    rgba_base64: String,
+) -> Result<CaptureActionResult, String> {
+    capture::decode_capture_qr(&app, width, height, rgba_base64).await
+}
+
+#[tauri::command]
+pub fn copy_capture_color(
+    app: AppHandle,
+    text: String,
+    hex: String,
+) -> Result<CaptureActionResult, String> {
+    capture::copy_capture_color(&app, &text, &hex)
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return Err("Only HTTP(S) URLs can be opened externally".to_string());
+    }
+    platform::open_external_url(trimmed)
+}
+
+#[tauri::command]
+pub async fn start_region_recording(
+    app: AppHandle,
+    rel_x: i32,
+    rel_y: i32,
+    width: u32,
+    height: u32,
+    format: String,
+) -> Result<capture::recorder::RecordingStatus, String> {
+    let fmt = capture::recorder::RecordingFormat::parse(&format);
+    tokio::task::spawn_blocking(move || {
+        capture::start_region_recording(&app, rel_x, rel_y, width, height, fmt)
+    })
+    .await
+    .map_err(|err| format!("screen recording task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn stop_screen_recording(app: AppHandle) -> capture::recorder::RecordingStatus {
+    capture::recorder::stop_recording(&app)
+}
+
+#[tauri::command]
+pub fn get_recording_status(
+    recorder: State<'_, capture::recorder::ScreenRecorderState>,
+) -> capture::recorder::RecordingStatus {
+    recorder.current_status()
+}
+
+#[tauri::command]
+pub fn get_privacy_snapshot() -> crate::hud::PrivacySnapshot {
+    crate::hud::get_privacy_snapshot()
+}
+
+#[tauri::command]
+pub fn toggle_mic_mute(app: AppHandle) -> Result<crate::hud::PrivacySnapshot, String> {
+    crate::hud::toggle_mic_mute(&app)
+}
+
+#[tauri::command]
+pub fn set_app_language(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    language: String,
+) -> Result<AppSettings, String> {
+    let normalized = normalize_language(&language);
+    let updated = settings.update(|s| s.language = normalized.to_string())?;
+    let _ = app.emit(APP_LANGUAGE_CHANGED_EVENT, normalized);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_onboarding_completed(
+    settings: State<'_, SettingsStore>,
+    completed: bool,
+) -> Result<AppSettings, String> {
+    settings.update(|s| s.onboarding_completed = completed)
 }
 
 #[tauri::command]

@@ -1,15 +1,26 @@
 import {
   Camera,
   DownloadSimple,
+  Microphone,
+  MicrophoneSlash,
   Package,
   Paperclip,
   PushPin,
   PushPinSlash,
   Sparkle,
+  Stop,
   Timer,
+  VideoCamera,
 } from "@phosphor-icons/react";
 
-import type { DashboardTab, SystemGlance, SystemStatus } from "../../lib/tauri";
+import { useI18n } from "../../lib/i18n";
+import type {
+  DashboardTab,
+  PrivacySnapshot,
+  RecordingStatus,
+  SystemGlance,
+  SystemStatus,
+} from "../../lib/tauri";
 import { KestrelMark } from "../KestrelMark";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
 
@@ -18,11 +29,15 @@ interface IslandIdleCardProps {
   dateLabel: string;
   status: SystemStatus | null;
   glance: SystemGlance | null;
+  privacy?: PrivacySnapshot | null;
+  recording?: RecordingStatus | null;
   pinned: boolean;
   shelfCount: number;
   boosting: boolean;
   onBoost: () => void;
   onCaptureScreen: () => void;
+  onToggleMicMute?: () => void;
+  onStopRecording?: () => void;
   onOpenShelf: () => void;
   onOpenFocus: () => void;
   focusActiveLabel?: string | null;
@@ -35,17 +50,29 @@ export function IslandIdleCard({
   dateLabel,
   status,
   glance,
+  privacy = null,
+  recording = null,
   pinned,
   shelfCount,
   boosting,
   onBoost,
   onCaptureScreen,
+  onToggleMicMute,
+  onStopRecording,
   onOpenShelf,
   onOpenFocus,
   focusActiveLabel,
   onTogglePin,
   onOpenDashboard,
 }: IslandIdleCardProps) {
+  const { t } = useI18n();
+  const camActive = (privacy?.camActiveApps.length ?? 0) > 0;
+  const micActive = (privacy?.micActiveApps.length ?? 0) > 0;
+  const micMuted = Boolean(privacy?.micMuted);
+  const privacyApp =
+    privacy?.camActiveApps[0] ?? privacy?.micActiveApps[0] ?? null;
+  const isRecording =
+    recording?.state === "recording" || recording?.state === "finalizing";
   return (
     <>
       {/* Clean, breathable single-line header */}
@@ -72,7 +99,68 @@ export function IslandIdleCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {status?.platform === "linux-mock" && (
+          {isRecording && onStopRecording && (
+            <button
+              type="button"
+              data-testid="island-card-stop-rec-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onStopRecording();
+              }}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-rose-500 px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
+            >
+              <Stop className="h-3 w-3" weight="fill" />
+              <span className="tabular-nums">
+                {recording?.state === "finalizing"
+                  ? "Saving..."
+                  : `${Math.floor((recording?.elapsedSec ?? 0) / 60)
+                      .toString()
+                      .padStart(2, "0")}:${((recording?.elapsedSec ?? 0) % 60)
+                      .toString()
+                      .padStart(2, "0")}`}
+              </span>
+            </button>
+          )}
+          {onToggleMicMute && (
+            <button
+              type="button"
+              data-testid="island-mic-mute-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleMicMute();
+              }}
+              aria-label={micMuted ? "Unmute microphone" : "Mute microphone"}
+              title={
+                privacyApp
+                  ? `${privacyApp} using ${camActive && micActive ? "Cam & Mic" : camActive ? "Camera" : "Mic"} — click to ${micMuted ? "unmute" : "mute"} mic`
+                  : micMuted
+                    ? "Microphone muted — click to unmute"
+                    : "Click to mute microphone globally"
+              }
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors ${
+                micMuted
+                  ? "border-rose-400/45 bg-rose-500/20 text-rose-300"
+                  : camActive
+                    ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-300"
+                    : micActive
+                      ? "border-amber-400/45 bg-amber-500/15 text-amber-300"
+                      : "border-island-chip-border bg-island-chip text-island-ink-muted hover:border-island-border hover:text-island-ink"
+              }`}
+            >
+              {camActive && <VideoCamera className="h-3 w-3" weight="fill" />}
+              {micMuted ? (
+                <MicrophoneSlash className="h-3.5 w-3.5" weight="fill" />
+              ) : (
+                <Microphone className="h-3.5 w-3.5" weight="duotone" />
+              )}
+              {privacyApp && (
+                <span className="max-w-16 truncate text-[10.5px] font-semibold">
+                  {privacyApp}
+                </span>
+              )}
+            </button>
+          )}
+          {status?.platform === "linux-mock" && !privacyApp && !isRecording && (
             <span className="rounded-full border border-island-sunset/35 bg-island-sunset-soft px-2 py-0.5 text-[11px] font-medium text-island-sunset">
               Mock
             </span>
@@ -116,7 +204,7 @@ export function IslandIdleCard({
           className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Camera className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
-          <span className="truncate">Capture</span>
+          <span className="truncate">{t("island.capture")}</span>
         </button>
 
         <button
@@ -130,7 +218,7 @@ export function IslandIdleCard({
           className="flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2 text-[11.5px] font-medium text-island-ink-secondary transition-colors hover:border-island-sky/50 hover:bg-island-sky-soft hover:text-island-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-island-sky"
         >
           <Paperclip className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
-          <span className="truncate">Shelf</span>
+          <span className="truncate">{t("island.shelf")}</span>
           {shelfCount > 0 && (
             <span className="rounded-full bg-island-sky-soft px-1 text-[11px] font-semibold tabular-nums text-island-sky">
               {shelfCount}
@@ -157,7 +245,7 @@ export function IslandIdleCard({
             weight="duotone"
           />
           <span className="truncate tabular-nums">
-            {focusActiveLabel ?? "Focus"}
+            {focusActiveLabel ?? t("island.focus")}
           </span>
         </button>
 
@@ -175,7 +263,7 @@ export function IslandIdleCard({
             className="h-3.5 w-3.5 shrink-0 text-island-sunset"
             weight="duotone"
           />
-          <span className="truncate">Cleaner</span>
+          <span className="truncate">{t("island.cleaner")}</span>
         </button>
       </div>
 
@@ -194,10 +282,10 @@ export function IslandIdleCard({
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[12.5px] font-medium text-island-ink">
-              Downloads
+              {t("island.downloads")}
             </span>
             <span className="block truncate text-[11px] text-island-ink-muted">
-              Queue &amp; links
+              {t("island.downloadsSub")}
             </span>
           </span>
         </button>
@@ -215,10 +303,10 @@ export function IslandIdleCard({
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[12.5px] font-medium text-island-ink">
-              Uninstaller
+              {t("island.uninstaller")}
             </span>
             <span className="block truncate text-[11px] text-island-ink-muted">
-              Deep clean
+              {t("island.uninstallerSub")}
             </span>
           </span>
         </button>

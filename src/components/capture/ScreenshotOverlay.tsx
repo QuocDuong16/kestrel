@@ -8,7 +8,9 @@ import {
 
 import {
   cancelScreenCapture,
+  copyCaptureColor,
   copyCaptureToClipboard,
+  decodeCaptureQr,
   getActiveCaptureFrame,
   getCaptureFrameBytes,
   ocrCaptureRegion,
@@ -17,10 +19,13 @@ import {
   saveCapturePng,
   saveCapturePngAs,
   sendCaptureToShelf,
+  startRegionRecording,
   type CaptureFrameMeta,
+  type RecordingFormat,
 } from "../../lib/tauri";
 import { CaptureContextMenu } from "./CaptureContextMenu";
 import { CaptureToolbar } from "./CaptureToolbar";
+import { EyedropperLoupe, type SampledPixelPatch } from "./EyedropperLoupe";
 import {
   clampSelection,
   drawAnnotations,
@@ -163,12 +168,16 @@ export function ScreenshotOverlay() {
   );
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | null>(null);
   const [busyAction, setBusyAction] = useState<
-    "copy" | "save" | "save-as" | "shelf" | "ocr" | "pin" | null
+    "copy" | "save" | "save-as" | "shelf" | "ocr" | "pin" | "qr" | "record" | null
   >(null);
+  const [recordFormat, setRecordFormat] = useState<RecordingFormat>("mp4");
+  const [eyedropperSample, setEyedropperSample] =
+    useState<SampledPixelPatch | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [imageReady, setImageReady] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const samplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -246,7 +255,8 @@ export function ScreenshotOverlay() {
     ctx.clearRect(0, 0, vw, vh);
 
     const hasSel = sel !== null && sel.w >= 2 && sel.h >= 2;
-    ctx.fillStyle = "rgba(10, 11, 22, 0.48)";
+    ctx.fillStyle =
+      tool === "eyedropper" ? "rgba(10, 11, 22, 0.08)" : "rgba(10, 11, 22, 0.48)";
 
     if (!hasSel) {
       ctx.fillRect(0, 0, vw, vh);
@@ -638,6 +648,101 @@ export function ScreenshotOverlay() {
     }
   }, [buildExport, flushPendingTextForExport, frameMeta, selection, viewport]);
 
+  const handleDecodeQr = useCallback(async () => {
+    const extra = flushPendingTextForExport();
+    const exported = buildExport(extra);
+    if (!exported) return;
+    setBusyAction("qr");
+    setErrorBanner(null);
+    try {
+      await decodeCaptureQr(
+        exported.width,
+        exported.height,
+        exported.rgbaBase64,
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+      setBusyAction(null);
+    }
+  }, [buildExport, flushPendingTextForExport]);
+
+  const handleStartRecord = useCallback(async () => {
+    const sel = liveSelectionRef.current ?? selection;
+    if (!sel) return;
+    setBusyAction("record");
+    setErrorBanner(null);
+    try {
+      const nativeW = frameMeta?.width ?? viewport.w;
+      const nativeH = frameMeta?.height ?? viewport.h;
+      const scaleX = viewport.w > 0 ? nativeW / viewport.w : 1;
+      const scaleY = viewport.h > 0 ? nativeH / viewport.h : 1;
+      const relX = Math.round(sel.x * scaleX);
+      const relY = Math.round(sel.y * scaleY);
+      const recW = Math.max(16, Math.round(sel.w * scaleX));
+      const recH = Math.max(16, Math.round(sel.h * scaleY));
+      await startRegionRecording(relX, relY, recW, recH, recordFormat);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      setErrorBanner(raw.replace(/^FFMPEG_MISSING:\s*/i, ""));
+      setBusyAction(null);
+    }
+  }, [frameMeta, recordFormat, selection, viewport]);
+
+  const samplePixelAt = useCallback(
+    (clientX: number, clientY: number): SampledPixelPatch | null => {
+      const img = imageRef.current;
+      if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+      const vw = Math.max(1, viewportRef.current.w);
+      const vh = Math.max(1, viewportRef.current.h);
+      const imgX = Math.max(
+        0,
+        Math.min(img.naturalWidth - 1, Math.floor((clientX * img.naturalWidth) / vw)),
+      );
+      const imgY = Math.max(
+        0,
+        Math.min(img.naturalHeight - 1, Math.floor((clientY * img.naturalHeight) / vh)),
+      );
+
+      let sampler = samplerCanvasRef.current;
+      if (!sampler) {
+        sampler = document.createElement("canvas");
+        sampler.width = 11;
+        sampler.height = 11;
+        samplerCanvasRef.current = sampler;
+      }
+      const sctx = sampler.getContext("2d", { willReadFrequently: true });
+      if (!sctx) return null;
+
+      sctx.clearRect(0, 0, 11, 11);
+      sctx.imageSmoothingEnabled = false;
+      sctx.drawImage(img, imgX - 5, imgY - 5, 11, 11, 0, 0, 11, 11);
+      const patch = sctx.getImageData(0, 0, 11, 11).data;
+      const centerIdx = (5 * 11 + 5) * 4;
+      const r = patch[centerIdx] ?? 0;
+      const g = patch[centerIdx + 1] ?? 0;
+      const b = patch[centerIdx + 2] ?? 0;
+      const hex = `#${[r, g, b]
+        .map((c) => c.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase()}`;
+      const rgb = `rgb(${r}, ${g}, ${b})`;
+      return { x: clientX, y: clientY, r, g, b, hex, rgb, patch };
+    },
+    [],
+  );
+
+  const handleCommitEyedropper = useCallback(
+    async (sample: SampledPixelPatch, asRgb: boolean) => {
+      const value = asRgb ? sample.rgb : sample.hex;
+      try {
+        await copyCaptureColor(value, sample.hex);
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
   const handleCancel = useCallback(() => {
     void cancelScreenCapture();
   }, []);
@@ -763,9 +868,20 @@ export function ScreenshotOverlay() {
         handleRedo();
         return;
       }
+      if (event.key === "Enter" && activeTool === "eyedropper" && eyedropperSample) {
+        event.preventDefault();
+        void handleCommitEyedropper(eyedropperSample, event.shiftKey);
+        return;
+      }
       if (event.key === "Enter" && selection) {
         event.preventDefault();
         void handleCopy();
+        return;
+      }
+
+      if (!mod && lower === "i") {
+        event.preventDefault();
+        setActiveTool((prev) => (prev === "eyedropper" ? "select" : "eyedropper"));
         return;
       }
 
@@ -773,6 +889,16 @@ export function ScreenshotOverlay() {
         if (lower === "o") {
           event.preventDefault();
           void handleOcr();
+          return;
+        }
+        if (lower === "q") {
+          event.preventDefault();
+          void handleDecodeQr();
+          return;
+        }
+        if (lower === "g") {
+          event.preventDefault();
+          void handleStartRecord();
           return;
         }
         const toolMap: Record<string, CaptureTool> = {
@@ -783,6 +909,7 @@ export function ScreenshotOverlay() {
           h: "highlight",
           b: "blur",
           t: "text",
+          i: "eyedropper",
         };
         if (toolMap[lower]) {
           event.preventDefault();
@@ -794,15 +921,20 @@ export function ScreenshotOverlay() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    activeTool,
     commitPendingText,
     contextMenu,
+    eyedropperSample,
     handleCancel,
+    handleCommitEyedropper,
     handleCopy,
+    handleDecodeQr,
     handleOcr,
     handlePin,
     handleRedo,
     handleSave,
     handleSaveAs,
+    handleStartRecord,
     handleUndo,
     pendingText,
     selection,
@@ -820,6 +952,14 @@ export function ScreenshotOverlay() {
 
     if (pendingText) {
       commitPendingText(true);
+      return;
+    }
+
+    if (activeTool === "eyedropper") {
+      const sample = samplePixelAt(pt.x, pt.y) ?? eyedropperSample;
+      if (sample) {
+        void handleCommitEyedropper(sample, event.shiftKey);
+      }
       return;
     }
 
@@ -898,6 +1038,15 @@ export function ScreenshotOverlay() {
 
   const handleMouseMove = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     const pt = { x: event.clientX, y: event.clientY };
+
+    if (activeTool === "eyedropper") {
+      const sampled = samplePixelAt(pt.x, pt.y);
+      if (sampled) {
+        setEyedropperSample(sampled);
+      }
+      return;
+    }
+
     const session = dragRef.current;
 
     if (!session) {
@@ -1050,11 +1199,32 @@ export function ScreenshotOverlay() {
           data-testid="capture-hint-pill"
           className="pointer-events-none fixed top-5 left-1/2 z-20 -translate-x-1/2 rounded-full border border-[#2E314A] bg-[#131422]/94 px-4 py-1.5 text-xs font-medium text-[#E9E8F8] shadow-xl backdrop-blur-xl"
         >
-          Drag to select ·{" "}
-          <span className="text-[#8DB9F0]">Ctrl+A</span> full screen ·{" "}
-          <span className="text-[#E9E8F8]">Right-click</span> menu ·{" "}
-          <span className="text-[#F5B69E]">Esc</span> exit
+          {activeTool === "eyedropper" ? (
+            <>
+              <span className="text-amber-300">Color Picker (8× Loupe)</span> · Click to copy{" "}
+              <span className="text-[#8DB9F0]">#HEX</span> · Shift+Click{" "}
+              <span className="text-[#8DB9F0]">RGB</span> ·{" "}
+              <span className="text-[#F5B69E]">I / Esc</span> back
+            </>
+          ) : (
+            <>
+              Drag to select ·{" "}
+              <span className="text-amber-300">I</span> color picker ·{" "}
+              <span className="text-[#8DB9F0]">Ctrl+A</span> full screen ·{" "}
+              <span className="text-[#E9E8F8]">Right-click</span> menu ·{" "}
+              <span className="text-[#F5B69E]">Esc</span> exit
+            </>
+          )}
         </div>
+      )}
+
+      {/* Pixel-perfect 8× Eyedropper Magnifier Loupe */}
+      {activeTool === "eyedropper" && eyedropperSample && (
+        <EyedropperLoupe
+          sample={eyedropperSample}
+          viewportWidth={viewport.w}
+          viewportHeight={viewport.h}
+        />
       )}
 
       {/* Selection W × H badge (imperatively positioned at 144fps during drag) */}
@@ -1155,6 +1325,7 @@ export function ScreenshotOverlay() {
           activeTool={activeTool}
           activeColor={activeColor}
           activeStrokeWidth={strokeWidth}
+          recordFormat={recordFormat}
           canUndo={annotations.length > 0}
           canRedo={redoStack.length > 0}
           busyAction={busyAction}
@@ -1164,6 +1335,9 @@ export function ScreenshotOverlay() {
             setStrokeWidth(w);
             setFontSize(fs);
           }}
+          onToggleRecordFormat={() =>
+            setRecordFormat((prev) => (prev === "mp4" ? "gif" : "mp4"))
+          }
           onUndo={handleUndo}
           onRedo={handleRedo}
           onCopy={() => {
@@ -1180,6 +1354,12 @@ export function ScreenshotOverlay() {
           }}
           onOcr={() => {
             void handleOcr();
+          }}
+          onQr={() => {
+            void handleDecodeQr();
+          }}
+          onRecord={() => {
+            void handleStartRecord();
           }}
           onPin={() => {
             void handlePin();
@@ -1217,6 +1397,18 @@ export function ScreenshotOverlay() {
           onOcr={() => {
             setContextMenu(null);
             void handleOcr();
+          }}
+          onQr={() => {
+            setContextMenu(null);
+            void handleDecodeQr();
+          }}
+          onRecord={() => {
+            setContextMenu(null);
+            void handleStartRecord();
+          }}
+          onPickColor={() => {
+            setContextMenu(null);
+            setActiveTool("eyedropper");
           }}
           onPin={() => {
             setContextMenu(null);

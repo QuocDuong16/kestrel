@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import { formatSpeed } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
   closeCurrentWindow,
   isCurrentWindowMaximized,
@@ -55,6 +56,7 @@ export function TitleBar({
   onCheckForUpdates,
   onOpenShortcuts,
 }: TitleBarProps) {
+  const { t } = useI18n();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -139,7 +141,7 @@ export function TitleBar({
               }`}
             />
             <span className="hidden text-ink-muted lg:inline">
-              Bridge listening at
+              {t("titlebar.bridge")}
             </span>
             <span className="text-ink-muted lg:hidden">Bridge</span>
             <span className="font-mono text-[11px] text-ink tabular-nums">
@@ -157,7 +159,7 @@ export function TitleBar({
               {downloads.activeCount > 0
                 ? formatSpeed(downloads.totalSpeedBytesPerSec)
                 : downloads.aria2Ready
-                  ? "Native ready"
+                  ? t("titlebar.nativeReady")
                   : "standby"}
             </span>
             <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-status-ready-soft px-1 font-mono text-[11px] font-semibold text-status-ready">
@@ -180,10 +182,10 @@ export function TitleBar({
           {checkingUpdate ? (
             <>
               <CircleNotch className="h-3 w-3 animate-spin" />
-              <span>Checking...</span>
+              <span>{t("titlebar.checking")}</span>
             </>
           ) : (
-            <span>Check for Updates</span>
+            <span>{t("titlebar.checkUpdates")}</span>
           )}
         </button>
 
@@ -192,7 +194,7 @@ export function TitleBar({
           data-testid="titlebar-shortcuts-btn"
           onClick={onOpenShortcuts}
           aria-label="Keyboard Shortcuts"
-          title="Keyboard Shortcuts (?)"
+          title={t("titlebar.shortcuts")}
           className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
         >
           <Keyboard className="h-3.5 w-3.5" weight="duotone" />

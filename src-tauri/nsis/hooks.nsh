@@ -34,7 +34,9 @@
 
     ; If Kestrel itself installed Tesseract 5 via Settings, invoke its silent uninstaller too.
     ${If} ${FileExists} "$LOCALAPPDATA\kestrel\bin\tesseract_managed.marker"
-      ${If} ${FileExists} "$PROGRAMFILES64\Tesseract-OCR\uninstall.exe"
+      ${If} ${FileExists} "$PROGRAMFILES64\Tesseract-OCR\tesseract-uninstall.exe"
+        ExecShell "runas" "$PROGRAMFILES64\Tesseract-OCR\tesseract-uninstall.exe" "/S"
+      ${ElseIf} ${FileExists} "$PROGRAMFILES64\Tesseract-OCR\uninstall.exe"
         ExecShell "runas" "$PROGRAMFILES64\Tesseract-OCR\uninstall.exe" "/S"
       ${EndIf}
     ${EndIf}
