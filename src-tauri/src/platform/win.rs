@@ -25,15 +25,18 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
     GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, RegisterClassW, SW_HIDE,
-    SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, RegisterClassW,
+    SC_KEYMENU, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_CANCELMODE, WM_NCDESTROY,
+    WM_SYSCOMMAND, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{HSTRING, w};
 
@@ -43,6 +46,60 @@ use super::{
 };
 
 static SNAP_GHOST_HWND: AtomicIsize = AtomicIsize::new(0);
+const KESTREL_KEYMENU_SUBCLASS_ID: usize = 0x4B53_4B4D;
+
+unsafe extern "system" fn suppress_keymenu_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    uid_subclass: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    if msg == WM_SYSCOMMAND && (wparam.0 & 0xFFF0) == SC_KEYMENU as usize {
+        // Frameless Kestrel windows have no Win32 menu bar; swallowing SC_KEYMENU prevents a
+        // lone Alt / Alt+S / Alt+K hotkey from trapping Kestrel's UI thread in DefWindowProcW's
+        // synchronous modal menu loop until the user clicks the mouse once.
+        return LRESULT(0);
+    }
+    if msg == WM_NCDESTROY {
+        // SAFETY: Unregister this subclass cleanly during window destruction.
+        unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(suppress_keymenu_subclass_proc), uid_subclass);
+        }
+    }
+    // SAFETY: Forward all other messages unchanged along tao/wry's subclass chain.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// Installs a ComCtl32 subclass on `window` that suppresses Win32 `WM_SYSCOMMAND (SC_KEYMENU)`
+/// modal menu loops on frameless windows. Must be called on the UI/main thread owning `window`.
+pub fn suppress_sys_keymenu(window: &WebviewWindow) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `hwnd` is a valid top-level window handle owned by Tauri on the UI thread.
+        unsafe {
+            let _ = SetWindowSubclass(
+                hwnd,
+                Some(suppress_keymenu_subclass_proc),
+                KESTREL_KEYMENU_SUBCLASS_ID,
+                0,
+            );
+        }
+    }
+}
+
+/// Asynchronously posts `WM_CANCELMODE` to `window` to break out of any active Win32 modal
+/// menu/capture loop before spawning a new overlay window. Safe to call from any thread.
+pub fn cancel_active_menu_loop(window: &WebviewWindow) {
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        // SAFETY: `PostMessageW` is thread-safe and `hwnd` belongs to a live Tauri window.
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
 
 unsafe extern "system" fn snap_ghost_wnd_proc(
     hwnd: HWND,

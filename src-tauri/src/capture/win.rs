@@ -8,7 +8,10 @@ use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::Foundation::{
     COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Dwm::{
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmFlush, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CAPTUREBLT, CreateCompatibleDC,
     CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, FillRect,
@@ -243,6 +246,8 @@ pub fn write_image_to_clipboard(
 
 /// Sets the borderless `screenshot` overlay bounds across the full Virtual Screen while keeping
 /// it hidden so WebView2 can decode and paint the frozen frame before any pixel appears on screen.
+/// Also disables Windows 11 DWM open/close zoom+fade animations and rounded corners so entering
+/// and exiting Capture Mode snaps instantaneously in a single frame.
 pub fn prepare_capture_overlay_bounds(
     window: &WebviewWindow,
     virtual_x: i32,
@@ -252,8 +257,22 @@ pub fn prepare_capture_overlay_bounds(
 ) {
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
+        let disable_transitions: u32 = 1;
+        let corner_pref = DWMWCP_DONOTROUND;
         // SAFETY: `hwnd` is a valid top-level WebviewWindow handle owned by Tauri.
         unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                std::ptr::from_ref(&disable_transitions).cast(),
+                size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                std::ptr::from_ref(&corner_pref).cast(),
+                size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            );
             let _ = SetWindowPos(
                 hwnd,
                 None,

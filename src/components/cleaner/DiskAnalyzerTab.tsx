@@ -1404,21 +1404,41 @@ export function DiskAnalyzerTab({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2 font-medium text-ink">
                       <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-accent" />
-                      {dupProgress?.detail ||
-                        tx(
-                          "Comparing same-size files via 3-stage SHA-256...",
-                          "Đang đối chiếu các tệp cùng kích thước bằng SHA-256 3 tầng...",
-                        )}
+                      {dupProgress?.phase === "partial"
+                        ? tx(
+                            `Fast 3-point sampling (${dupProgress.hashedFiles.toLocaleString()} / ${dupProgress.totalCandidates.toLocaleString()} files)...`,
+                            `Đang lấy mẫu nhanh 3 điểm (${dupProgress.hashedFiles.toLocaleString()} / ${dupProgress.totalCandidates.toLocaleString()} tệp)...`,
+                          )
+                        : dupProgress?.phase === "verifying"
+                          ? tx(
+                              `Verifying full SHA-256 (${dupProgress.hashedFiles.toLocaleString()} / ${dupProgress.totalCandidates.toLocaleString()} files)...`,
+                              `Đang xác minh SHA-256 toàn tệp (${dupProgress.hashedFiles.toLocaleString()} / ${dupProgress.totalCandidates.toLocaleString()} tệp)...`,
+                            )
+                          : tx(
+                              "Grouping same-size files from $MFT...",
+                              "Đang gom nhóm tệp cùng kích thước từ $MFT...",
+                            )}
                     </span>
-                    <span className="font-mono font-semibold text-sky-text">
-                      {dupProgress ? `${dupProgress.percent}%` : "..."}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-sky-text tabular-nums">
+                        {dupProgress ? `${dupProgress.percent}%` : "..."}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="dup-cancel-btn"
+                        onClick={onCancelScan}
+                        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-panel px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                      >
+                        <X className="h-3 w-3" weight="bold" />
+                        <span>{tx("Cancel", "Hủy")}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-recessed">
                     <div
                       className="h-full rounded-full bg-sky-accent transition-all duration-200"
                       style={{
-                        width: `${Math.max(10, dupProgress?.percent ?? 20)}%`,
+                        width: `${Math.max(10, dupProgress?.percent ?? 15)}%`,
                       }}
                     />
                   </div>

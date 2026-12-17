@@ -246,7 +246,7 @@ impl DiskAnalyzerState {
         mut on_progress: F,
     ) -> Result<DuplicateScanResult, String>
     where
-        F: FnMut(DuplicateProgressEvent),
+        F: FnMut(DuplicateProgressEvent) + Send,
     {
         let cancel_flag = self.begin_scan_cancel_token();
         // Clone arena snapshot out of the mutex so hashing never blocks UI folder queries!

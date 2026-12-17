@@ -75,6 +75,14 @@ export function installWebviewHardening(
     const key = event.key;
     const lower = key.toLowerCase();
 
+    // Prevent bare Left-Alt taps from activating Chromium/WebView2's hidden menu bar
+    // (which otherwise traps global Alt+S / Alt+K hotkeys when Dashboard is focused).
+    // Leave AltGr (`ctrlKey && altKey` or `AltGraph`) untouched for international keyboards.
+    if (key === "Alt" && !event.ctrlKey) {
+      event.preventDefault();
+      return;
+    }
+
     // Always block browser-only chrome shortcuts that have no desktop meaning here.
     if (
       (mod && (lower === "p" || lower === "u" || lower === "j")) ||

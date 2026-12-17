@@ -258,7 +258,7 @@ export function CleanerView({
   const [diskDupScanning, setDiskDupScanning] = useState(false);
   const [diskDupProgress, setDiskDupProgress] =
     useState<DuplicateProgressEvent | null>(null);
-  const [diskDupMinMb, setDiskDupMinMb] = useState<number>(1);
+  const [diskDupMinMb, setDiskDupMinMb] = useState<number>(10);
   const [diskViewMode, setDiskViewMode] = useState<DiskViewMode>("tree");
   const [diskSortBy, setDiskSortBy] = useState<DiskSortKey>("size");
   const [diskScanning, setDiskScanning] = useState(false);

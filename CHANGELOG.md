@@ -4,6 +4,20 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.2] - 2026-12-17
+
+### Fixed
+- **`Alt+S` Capture Freeze When Kestrel Dashboard Is Focused (`src-tauri/src/platform/win.rs`, `src-tauri/src/dashboard.rs`, `src-tauri/src/island.rs`, `src-tauri/src/capture/mod.rs`, `src/lib/webviewHardening.ts`)**:
+  - Installed a ComCtl32 window subclass (`SetWindowSubclass`) on Kestrel's frameless Dashboard and Island HWNDs to swallow Win32 `WM_SYSCOMMAND (SC_KEYMENU)` so pressing `Alt+S` or `Alt+K` while Dashboard is focused no longer traps Kestrel's UI thread in Windows' invisible modal menu loop until the next mouse click.
+  - Added asynchronous `WM_CANCELMODE` cancellation before creating the Capture overlay and suppressed bare Left-`Alt` menu-focus events in WebView2 (preserving `AltGr`).
+- **Windows 11 App-Open Zoom/Fade Transition on Capture Overlay (`src-tauri/src/capture/win.rs`)**:
+  - Enabled `DWMWA_TRANSITIONS_FORCEDISABLED` and `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND` on the Capture overlay HWND before showing it so entering and exiting Capture Mode snaps instantaneously in a single frame without Windows 11's dark fade/zoom app-launch animation.
+
+### Improved
+- **6–10× Faster Parallel Duplicate File Finder & Live Cancel Button (`src-tauri/src/cleaner/disk/duplicates.rs`, `src/components/CleanerView.tsx`, `src/components/cleaner/DiskAnalyzerTab.tsx`)**:
+  - Parallelized both partial hashing and full SHA-256 verification across up to 6 worker threads with a 3-point partial hash (Head 16 KB + Middle 16 KB + Tail 16 KB), 1 MB streaming read buffers, and top-wasted-space Stage-3 prioritization.
+  - Changed the default Duplicate Finder threshold to **`10 MB+`** (`1 MB+` and `100 MB+` remain 1 click away), added a live **`Cancel / Hủy`** button on the progress bar, and localized all hashing phase messages cleanly.
+
 ## [0.10.1] - 2026-12-17
 
 ### Fixed

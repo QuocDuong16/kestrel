@@ -74,6 +74,13 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
         .build()
         .map_err(|err| format!("failed to build lazy dashboard window: {err}"))?;
 
+    // Suppress Win32 SC_KEYMENU modal loops on the frameless Dashboard HWND so global Alt+*
+    // hotkeys (Alt+S, Alt+K) pressed while Dashboard is focused never freeze Kestrel's UI thread.
+    let win_for_subclass = window.clone();
+    let _ = app.run_on_main_thread(move || {
+        platform::suppress_sys_keymenu(&win_for_subclass);
+    });
+
     // Do not call `prevent_close()` on CloseRequested: letting the window destroy itself
     // completely tears down the WebView2 process and returns its RAM to the OS.
     let app_for_destroy = app.clone();

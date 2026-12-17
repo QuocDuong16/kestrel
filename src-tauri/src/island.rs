@@ -551,6 +551,7 @@ pub fn initialize_island(
     state.set_island_position(initial_position);
 
     platform::configure_island_window(&window)?;
+    platform::suppress_sys_keymenu(&window);
     crate::island_drop::install_island_drop_target(app, &window);
     position_island_window(&window, IslandMode::Idle, state.island_position())?;
 

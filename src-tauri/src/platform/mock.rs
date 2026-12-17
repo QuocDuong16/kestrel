@@ -24,6 +24,12 @@ pub fn configure_island_window(window: &WebviewWindow) -> Result<(), String> {
 /// Non-Windows stub for re-asserting `HWND_TOPMOST` without stealing focus.
 pub fn ensure_island_topmost(_window: &WebviewWindow) {}
 
+/// Non-Windows stub for suppressing Win32 `WM_SYSCOMMAND (SC_KEYMENU)` modal loops.
+pub fn suppress_sys_keymenu(_window: &WebviewWindow) {}
+
+/// Non-Windows stub for posting Win32 `WM_CANCELMODE` to break active modal menu loops.
+pub fn cancel_active_menu_loop(_window: &WebviewWindow) {}
+
 /// Non-Windows stub for foreground fullscreen detection.
 pub fn is_foreground_fullscreen(_own_window: &WebviewWindow) -> bool {
     MOCK_FULLSCREEN.load(Ordering::Relaxed)

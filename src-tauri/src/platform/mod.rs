@@ -8,17 +8,17 @@ mod win;
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
-    bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
-    execute_power_action, hide_snap_ghost_overlay, is_foreground_fullscreen,
+    bring_window_to_front, cancel_active_menu_loop, configure_island_window, cursor_position,
+    ensure_island_topmost, execute_power_action, hide_snap_ghost_overlay, is_foreground_fullscreen,
     is_left_mouse_button_down, open_external_url, open_file_default, open_in_file_manager,
-    platform_name, show_snap_ghost_overlay, trim_kestrel_process_tree,
+    platform_name, show_snap_ghost_overlay, suppress_sys_keymenu, trim_kestrel_process_tree,
 };
 #[cfg(target_os = "windows")]
 pub use win::{
-    bring_window_to_front, configure_island_window, cursor_position, ensure_island_topmost,
-    execute_power_action, hide_snap_ghost_overlay, is_foreground_fullscreen,
+    bring_window_to_front, cancel_active_menu_loop, configure_island_window, cursor_position,
+    ensure_island_topmost, execute_power_action, hide_snap_ghost_overlay, is_foreground_fullscreen,
     is_left_mouse_button_down, open_external_url, open_file_default, open_in_file_manager,
-    platform_name, show_snap_ghost_overlay, trim_kestrel_process_tree,
+    platform_name, show_snap_ghost_overlay, suppress_sys_keymenu, trim_kestrel_process_tree,
 };
 
 /// Shared lean Chromium/WebView2 browser flags applied identically to every Kestrel window

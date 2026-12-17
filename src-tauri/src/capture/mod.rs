@@ -167,6 +167,12 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         return Ok(meta);
     }
 
+    // Break out of any active Win32 modal menu/capture loop on Dashboard/Island (e.g. if Alt+S
+    // was pressed while Kestrel Dashboard had focus) BEFORE invoking run_on_main_thread / build().
+    if let Some(dash_win) = app.get_webview_window(crate::dashboard::DASHBOARD_LABEL) {
+        crate::platform::cancel_active_menu_loop(&dash_win);
+    }
+
     let state = app.state::<AppState>();
     let island_was_visible = state.is_island_visible();
     // Suppress all background Island watchers (fullscreen topmost re-assert, cursor watcher,
