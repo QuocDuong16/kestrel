@@ -735,13 +735,16 @@ impl DiskArena {
     }
 
     /// Instant file search across the entire scanned drive/folder (WizTree "File View").
-    /// Supports glob wildcards (`*.mp4`, `*cache*`) or plain case-insensitive substring match.
+    /// Supports glob wildcards (`*.mp4`, `*cache*`), size floor, category, extension,
+    /// and modified-age cutoff (`older_than_days`).
+    #[allow(clippy::too_many_arguments)]
     pub fn search_files(
         &self,
         query: &str,
         min_bytes: u64,
         category_filter: Option<FileCategory>,
         extension_filter: Option<&str>,
+        max_modified_before_secs: Option<i64>,
         limit: usize,
     ) -> Vec<DiskNodeItem> {
         let trimmed_query = query.trim().to_ascii_lowercase();
@@ -765,6 +768,11 @@ impl DiskArena {
                 continue;
             }
             if node.allocated < min_bytes && node.logical < min_bytes {
+                continue;
+            }
+            if let Some(cutoff) = max_modified_before_secs
+                && (node.modified <= 0 || node.modified > cutoff)
+            {
                 continue;
             }
             if let Some(cat) = category_filter
@@ -815,6 +823,46 @@ impl DiskArena {
             .into_iter()
             .filter_map(|(nid, _)| self.to_node_item(nid, root_alloc))
             .collect()
+    }
+
+    /// Exports a UTF-8 with BOM CSV report (Excel-friendly for Vietnamese paths) of either the
+    /// children of `folder_id` (up to 10,000 rows) or the top largest files across the scan.
+    pub fn export_csv(&self, folder_id: Option<u32>, max_rows: usize) -> String {
+        let mut out = String::with_capacity(64 * 1024);
+        // UTF-8 BOM so Microsoft Excel auto-detects UTF-8 Vietnamese filenames cleanly.
+        out.push('\u{FEFF}');
+        out.push_str(
+            "Name,Full Path,Type,Allocated Bytes,Logical Bytes,Files,Folders,Modified Unix\r\n",
+        );
+
+        let cap = max_rows.clamp(10, 10_000);
+        let rows: Vec<DiskNodeItem> = if let Some(fid) = folder_id {
+            self.get_children_page(fid, "size", true, 0, cap)
+                .map(|p| p.items)
+                .unwrap_or_default()
+        } else {
+            self.search_files("", 0, None, None, None, cap)
+        };
+
+        for item in rows {
+            out.push_str(&csv_escape(&item.name));
+            out.push(',');
+            out.push_str(&csv_escape(&item.full_path));
+            out.push(',');
+            out.push_str(if item.is_dir { "Folder" } else { "File" });
+            out.push(',');
+            out.push_str(&item.allocated_bytes.to_string());
+            out.push(',');
+            out.push_str(&item.logical_bytes.to_string());
+            out.push(',');
+            out.push_str(&item.file_count.to_string());
+            out.push(',');
+            out.push_str(&item.folder_count.to_string());
+            out.push(',');
+            out.push_str(&item.modified_epoch_secs.to_string());
+            out.push_str("\r\n");
+        }
+        out
     }
 
     /// Marks any arena nodes matching `trashed_paths` as deleted and rolls back their size
@@ -1197,6 +1245,14 @@ fn worst_aspect(max_area: f64, min_area: f64, sum_area: f64, side: f64) -> f64 {
     ((w2 * max_area) / s2).max(s2 / (w2 * min_area))
 }
 
+fn csv_escape(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
 fn normalize_path_key(raw: &str) -> String {
     raw.trim()
         .replace('/', "\\")
@@ -1435,9 +1491,13 @@ mod tests {
         assert!(wildcard_match("*.mp4", "demo.mp4"));
         assert!(!wildcard_match("*.mp4", "demo.mkv"));
 
-        let vids = arena.search_files("*.mp4", 0, Some(FileCategory::Video), None, 20);
+        let vids = arena.search_files("*.mp4", 0, Some(FileCategory::Video), None, None, 20);
         assert_eq!(vids.len(), 1);
         assert_eq!(vids[0].name, "demo.mp4");
+
+        let csv = arena.export_csv(Some(arena.root_id), 100);
+        assert!(csv.starts_with('\u{FEFF}'));
+        assert!(csv.contains("Users"));
 
         // Binary snapshot round-trip
         let tmp = std::env::temp_dir().join(format!("kestrel-kdsk-{}.bin", Uuid::new_v4()));

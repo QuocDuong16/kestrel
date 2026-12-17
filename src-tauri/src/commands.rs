@@ -1519,6 +1519,7 @@ pub fn search_disk_files(
     min_bytes: Option<u64>,
     category: Option<String>,
     extension: Option<String>,
+    older_than_days: Option<u32>,
     limit: Option<usize>,
 ) -> Result<Vec<crate::cleaner::disk::types::DiskNodeItem>, String> {
     disk_state.search_files(
@@ -1526,8 +1527,61 @@ pub fn search_disk_files(
         min_bytes.unwrap_or(0),
         category.as_deref(),
         extension.as_deref(),
+        older_than_days,
         limit.unwrap_or(200),
     )
+}
+
+#[tauri::command]
+pub async fn find_disk_duplicates(
+    app: AppHandle,
+    min_bytes: Option<u64>,
+    max_groups: Option<usize>,
+) -> Result<crate::cleaner::disk::types::DuplicateScanResult, String> {
+    let app_for_task = app.clone();
+    let min_b = min_bytes.unwrap_or(1_048_576);
+    let max_g = max_groups.unwrap_or(150);
+    tokio::task::spawn_blocking(move || {
+        let state = app_for_task.state::<crate::cleaner::disk::DiskAnalyzerState>();
+        state.find_duplicates(min_b, max_g, |evt| {
+            let _ = app_for_task.emit(crate::cleaner::disk::types::DISK_DUP_PROGRESS_EVENT, &evt);
+        })
+    })
+    .await
+    .map_err(|err| format!("duplicate scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn export_disk_csv(
+    app: AppHandle,
+    folder_id: Option<u32>,
+) -> Result<Option<String>, String> {
+    let csv = app
+        .state::<crate::cleaner::disk::DiskAnalyzerState>()
+        .export_csv(folder_id, 5_000)?;
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export Kestrel Disk Report (CSV)")
+        .set_file_name("kestrel-disk-report.csv")
+        .add_filter("CSV Spreadsheet", &["csv"])
+        .save_file(move |file_path| {
+            let _ = tx.send(file_path);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| "CSV save dialog closed unexpectedly".to_string())?;
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let dest = fp
+        .into_path()
+        .map_err(|err| format!("invalid export path: {err}"))?;
+    std::fs::write(&dest, csv.as_bytes())
+        .map_err(|err| format!("Failed to write CSV report: {err}"))?;
+    Ok(Some(dest.display().to_string()))
 }
 
 #[tauri::command]

@@ -28,6 +28,8 @@ import {
   endRunningApp,
   executeDeepCleanup,
   executeHealthOptimize,
+  exportDiskCsv,
+  findDiskDuplicates,
   getDiskChildren,
   getDiskTreemap,
   getLastHealthReport,
@@ -37,6 +39,7 @@ import {
   listDiskVolumes,
   listRunningApps,
   onDeepCleanProgress,
+  onDiskDupProgress,
   onDiskProgress,
   onHealthProgress,
   openWindowsSecurity,
@@ -64,6 +67,8 @@ import {
   type DiskTrashResult,
   type DriveSpaceInfo,
   type DriveVolumeInfo,
+  type DuplicateProgressEvent,
+  type DuplicateScanResult,
   type EmptyRecycleBinResult,
   type EndProcessResult,
   type FileCategory,
@@ -230,21 +235,36 @@ export function CleanerView({
   const [diskCurrentNodeId, setDiskCurrentNodeId] = useState<number>(0);
   const [diskChildrenPage, setDiskChildrenPage] =
     useState<DiskChildrenPage | null>(null);
+  const [diskInlineChildren, setDiskInlineChildren] = useState<
+    Record<number, DiskNodeItem[]>
+  >({});
+  const [diskExpandingNodeId, setDiskExpandingNodeId] = useState<number | null>(
+    null,
+  );
   const [diskTreemapRects, setDiskTreemapRects] = useState<TreemapRect[]>([]);
   const [diskSearchResults, setDiskSearchResults] = useState<DiskNodeItem[]>(
     [],
   );
   const [diskSearchQuery, setDiskSearchQuery] = useState<string>("");
   const [diskSearchMinMb, setDiskSearchMinMb] = useState<number>(0);
+  const [diskSearchOlderDays, setDiskSearchOlderDays] = useState<number>(0);
   const [diskSearchCategory, setDiskSearchCategory] =
     useState<FileCategory | null>(null);
   const [diskSearchExtension, setDiskSearchExtension] = useState<string | null>(
     null,
   );
+  const [diskDupResult, setDiskDupResult] =
+    useState<DuplicateScanResult | null>(null);
+  const [diskDupScanning, setDiskDupScanning] = useState(false);
+  const [diskDupProgress, setDiskDupProgress] =
+    useState<DuplicateProgressEvent | null>(null);
+  const [diskDupMinMb, setDiskDupMinMb] = useState<number>(1);
   const [diskViewMode, setDiskViewMode] = useState<DiskViewMode>("tree");
   const [diskSortBy, setDiskSortBy] = useState<DiskSortKey>("size");
   const [diskScanning, setDiskScanning] = useState(false);
   const [diskTrashing, setDiskTrashing] = useState(false);
+  const [diskExportingCsv, setDiskExportingCsv] = useState(false);
+  const [diskCsvNote, setDiskCsvNote] = useState<string | null>(null);
   const [diskProgress, setDiskProgress] =
     useState<DiskScanProgressEvent | null>(null);
   const [diskTrashResult, setDiskTrashResult] =
@@ -364,11 +384,21 @@ export function CleanerView({
       unlistenDisk = fn;
     });
 
+    let unlistenDup: (() => void) | null = null;
+    void onDiskDupProgress((evt) => {
+      if (active) {
+        setDiskDupProgress(evt);
+      }
+    }).then((fn) => {
+      unlistenDup = fn;
+    });
+
     return () => {
       active = false;
       if (unlistenProgress) unlistenProgress();
       if (unlistenHealth) unlistenHealth();
       if (unlistenDisk) unlistenDisk();
+      if (unlistenDup) unlistenDup();
     };
   }, []);
 
@@ -662,6 +692,7 @@ export function CleanerView({
         ]);
         setDiskCurrentNodeId(nodeId);
         setDiskChildrenPage(page);
+        setDiskInlineChildren({});
         setDiskTreemapRects(rects);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -670,15 +701,47 @@ export function CleanerView({
     [diskSortBy],
   );
 
+  const handleToggleExpandInline = useCallback(
+    async (nodeId: number) => {
+      if (diskInlineChildren[nodeId]) {
+        setDiskInlineChildren((prev) => {
+          const next = { ...prev };
+          delete next[nodeId];
+          return next;
+        });
+        return;
+      }
+      setDiskExpandingNodeId(nodeId);
+      try {
+        const page = await getDiskChildren(
+          nodeId,
+          diskSortBy,
+          diskSortBy !== "name",
+          0,
+          100,
+        );
+        setDiskInlineChildren((prev) => ({ ...prev, [nodeId]: page.items }));
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDiskExpandingNodeId((cur) => (cur === nodeId ? null : cur));
+      }
+    },
+    [diskInlineChildren, diskSortBy],
+  );
+
   const runDiskFileSearch = useCallback(
     async (opts?: {
       query?: string;
       minMb?: number;
+      olderDays?: number;
       category?: FileCategory | null;
       extension?: string | null;
     }) => {
       const q = opts?.query !== undefined ? opts.query : diskSearchQuery;
       const mb = opts?.minMb !== undefined ? opts.minMb : diskSearchMinMb;
+      const days =
+        opts?.olderDays !== undefined ? opts.olderDays : diskSearchOlderDays;
       const cat =
         opts?.category !== undefined ? opts.category : diskSearchCategory;
       const ext =
@@ -689,6 +752,7 @@ export function CleanerView({
           minBytes: mb * 1024 * 1024,
           category: cat,
           extension: ext,
+          olderThanDays: days > 0 ? days : undefined,
           limit: 200,
         });
         setDiskSearchResults(rows);
@@ -696,8 +760,52 @@ export function CleanerView({
         // Ignore transient search errors when no scan is active.
       }
     },
-    [diskSearchCategory, diskSearchExtension, diskSearchMinMb, diskSearchQuery],
+    [
+      diskSearchCategory,
+      diskSearchExtension,
+      diskSearchMinMb,
+      diskSearchOlderDays,
+      diskSearchQuery,
+    ],
   );
+
+  const handleScanDiskDuplicates = useCallback(
+    async (minMbOverride?: number) => {
+      const mb = minMbOverride ?? diskDupMinMb;
+      setDiskDupScanning(true);
+      setDiskDupProgress(null);
+      setErrorMsg(null);
+      try {
+        const res = await findDiskDuplicates(mb * 1024 * 1024, 150);
+        setDiskDupResult(res);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.toLowerCase().includes("cancel")) {
+          setErrorMsg(msg);
+        }
+      } finally {
+        setDiskDupScanning(false);
+        setDiskDupProgress(null);
+      }
+    },
+    [diskDupMinMb],
+  );
+
+  const handleExportDiskCsv = useCallback(async () => {
+    setDiskExportingCsv(true);
+    setErrorMsg(null);
+    try {
+      const folderId = diskViewMode === "tree" ? diskCurrentNodeId : null;
+      const savedPath = await exportDiskCsv(folderId);
+      if (savedPath) {
+        setDiskCsvNote(savedPath);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDiskExportingCsv(false);
+    }
+  }, [diskCurrentNodeId, diskViewMode]);
 
   const handleRunDiskScan = useCallback(
     async (targetOverride?: string) => {
@@ -706,19 +814,29 @@ export function CleanerView({
       setDiskScanning(true);
       setDiskProgress(null);
       setDiskTrashResult(null);
+      setDiskDupResult(null);
+      setDiskInlineChildren({});
       setErrorMsg(null);
       try {
         const summary = await scanDiskSpace(target, true);
         setDiskSummary(summary);
         setDiskCurrentNodeId(summary.rootNodeId);
         const [page, rects, topFiles] = await Promise.all([
-          getDiskChildren(summary.rootNodeId, diskSortBy, diskSortBy !== "name", 0, 200),
+          getDiskChildren(
+            summary.rootNodeId,
+            diskSortBy,
+            diskSortBy !== "name",
+            0,
+            200,
+          ),
           getDiskTreemap(summary.rootNodeId, 240),
           searchDiskFiles({
             query: diskSearchQuery,
             minBytes: diskSearchMinMb * 1024 * 1024,
             category: diskSearchCategory,
             extension: diskSearchExtension,
+            olderThanDays:
+              diskSearchOlderDays > 0 ? diskSearchOlderDays : undefined,
             limit: 200,
           }),
         ]);
@@ -740,6 +858,7 @@ export function CleanerView({
       diskSearchCategory,
       diskSearchExtension,
       diskSearchMinMb,
+      diskSearchOlderDays,
       diskSearchQuery,
       diskSortBy,
       diskTarget,
@@ -781,6 +900,7 @@ export function CleanerView({
         await Promise.all([
           loadDiskFolder(diskCurrentNodeId),
           runDiskFileSearch(),
+          diskViewMode === "duplicates" ? handleScanDiskDuplicates() : Promise.resolve(),
           refreshHealth(),
         ]);
       } catch (err) {
@@ -789,7 +909,14 @@ export function CleanerView({
         setDiskTrashing(false);
       }
     },
-    [diskCurrentNodeId, loadDiskFolder, refreshHealth, runDiskFileSearch],
+    [
+      diskCurrentNodeId,
+      diskViewMode,
+      handleScanDiskDuplicates,
+      loadDiskFolder,
+      refreshHealth,
+      runDiskFileSearch,
+    ],
   );
 
   const handleClearDiskCache = useCallback(async () => {
@@ -800,8 +927,10 @@ export function CleanerView({
     }
     setDiskSummary(null);
     setDiskChildrenPage(null);
+    setDiskInlineChildren({});
     setDiskTreemapRects([]);
     setDiskSearchResults([]);
+    setDiskDupResult(null);
     setDiskTrashResult(null);
   }, []);
 
@@ -1348,16 +1477,25 @@ export function CleanerView({
           selectedTarget={diskTarget}
           summary={diskSummary}
           childrenPage={diskChildrenPage}
+          inlineChildrenMap={diskInlineChildren}
+          expandingNodeId={diskExpandingNodeId}
           treemapRects={diskTreemapRects}
           searchResults={diskSearchResults}
           searchQuery={diskSearchQuery}
           searchMinMb={diskSearchMinMb}
+          searchOlderDays={diskSearchOlderDays}
           searchCategory={diskSearchCategory}
           searchExtension={diskSearchExtension}
+          dupResult={diskDupResult}
+          dupScanning={diskDupScanning}
+          dupProgress={diskDupProgress}
+          dupMinMb={diskDupMinMb}
           viewMode={diskViewMode}
           sortBy={diskSortBy}
           scanning={diskScanning}
           trashing={diskTrashing}
+          exportingCsv={diskExportingCsv}
+          csvExportNote={diskCsvNote}
           progress={diskProgress}
           trashResult={diskTrashResult}
           recycleBin={recycleBin}
@@ -1369,6 +1507,13 @@ export function CleanerView({
             setDiskViewMode(mode);
             if (mode === "files" && diskSummary) {
               void runDiskFileSearch();
+            } else if (
+              mode === "duplicates" &&
+              diskSummary &&
+              !diskDupResult &&
+              !diskDupScanning
+            ) {
+              void handleScanDiskDuplicates();
             }
           }}
           onChangeSortBy={(sort) => {
@@ -1378,6 +1523,7 @@ export function CleanerView({
             }
           }}
           onNavigateFolder={(nodeId) => void loadDiskFolder(nodeId)}
+          onToggleExpandInline={(nodeId) => void handleToggleExpandInline(nodeId)}
           onSearchQueryChange={(q) => {
             setDiskSearchQuery(q);
             if (diskSummary) {
@@ -1388,6 +1534,12 @@ export function CleanerView({
             setDiskSearchMinMb(mb);
             if (diskSummary) {
               void runDiskFileSearch({ minMb: mb });
+            }
+          }}
+          onSearchOlderDaysChange={(days) => {
+            setDiskSearchOlderDays(days);
+            if (diskSummary) {
+              void runDiskFileSearch({ olderDays: days });
             }
           }}
           onFilterByCategory={(cat) => {
@@ -1402,6 +1554,10 @@ export function CleanerView({
               void runDiskFileSearch({ extension: ext });
             }
           }}
+          onChangeDupMinMb={(mb) => setDiskDupMinMb(mb)}
+          onScanDuplicates={(mb) => void handleScanDiskDuplicates(mb)}
+          onExportCsv={() => void handleExportDiskCsv()}
+          onDismissCsvNote={() => setDiskCsvNote(null)}
           onRevealPath={(path) => void handleRevealPath(path)}
           onTrashPaths={(paths) => void handleTrashDiskPaths(paths)}
           onDismissTrashResult={() => setDiskTrashResult(null)}

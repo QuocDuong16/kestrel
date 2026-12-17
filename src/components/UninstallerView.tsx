@@ -36,6 +36,7 @@ import {
 } from "../lib/tauri";
 import { BrokenShortcutsPanel } from "./BrokenShortcutsPanel";
 import { AppListPanel } from "./uninstaller/AppListPanel";
+import { BatchUninstallPanel } from "./uninstaller/BatchUninstallPanel";
 import {
   AppContextMenu,
   ResumePendingBanner,
@@ -50,6 +51,7 @@ import { WizardUninstallScanStep } from "./uninstaller/WizardUninstallScanStep";
 import {
   SUBTLE_BTN_CLASS,
   computeClampedMenuPosition,
+  isKnownStoreBloatware,
   mergeCleanupReports,
   minKbForSizeFilter,
   type AppMenuState,
@@ -87,6 +89,12 @@ export function UninstallerView({
 
   const [stage, setStage] = useState<WorkflowStage>({ kind: "list" });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bloatwareOnly, setBloatwareOnly] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const batchStopRef = useRef(false);
   const initialTargetRef = useRef(initialUninstallTarget);
   const onConsumedInitialTargetRef = useRef(onConsumedInitialTarget);
 
@@ -131,6 +139,8 @@ export function UninstallerView({
       setSearchQuery("");
       setPublisherFilter("all");
       setSizeFilter("all");
+      setBloatwareOnly(false);
+      setBatchSelectedIds(new Set());
       setError(null);
       if (nextTab === "store" && !storeLoaded && !loadingStore) {
         void loadStoreAppsList();
@@ -235,11 +245,22 @@ export function UninstallerView({
     return [...unique].sort((a, b) => a.localeCompare(b));
   }, [activeApps]);
 
+  const bloatwareCount = useMemo(
+    () =>
+      subTab === "store"
+        ? storeApps.filter((a) => isKnownStoreBloatware(a)).length
+        : 0,
+    [storeApps, subTab],
+  );
+
   const filteredApps = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const minKb = minKbForSizeFilter(sizeFilter);
 
     const matched = activeApps.filter((app) => {
+      if (bloatwareOnly && subTab === "store" && !isKnownStoreBloatware(app)) {
+        return false;
+      }
       if (app.estimatedSizeKb < minKb) return false;
       if (
         publisherFilter !== "all" &&
@@ -265,7 +286,148 @@ export function UninstallerView({
     return [...matched].sort((a, b) =>
       a.displayName.localeCompare(b.displayName),
     );
-  }, [activeApps, publisherFilter, searchQuery, sizeFilter, sortOrder]);
+  }, [
+    activeApps,
+    bloatwareOnly,
+    publisherFilter,
+    searchQuery,
+    sizeFilter,
+    sortOrder,
+    subTab,
+  ]);
+
+  const handleToggleBatchSelect = useCallback((appId: string) => {
+    setBatchSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(appId)) next.delete(appId);
+      else next.add(appId);
+      return next;
+    });
+  }, []);
+
+  const handleSelectAllBloatware = useCallback(() => {
+    const bloatIds = storeApps
+      .filter((a) => isKnownStoreBloatware(a))
+      .map((a) => a.id);
+    if (bloatIds.length === 0) return;
+    setBatchMode(true);
+    setBatchSelectedIds(new Set(bloatIds));
+  }, [storeApps]);
+
+  const handleOpenBatchUninstall = useCallback(() => {
+    const chosen = activeApps.filter((a) => batchSelectedIds.has(a.id));
+    if (chosen.length === 0) return;
+    batchStopRef.current = false;
+    setError(null);
+    setStage({
+      kind: "batch-uninstall",
+      apps: chosen,
+      createRestorePoint: true,
+      running: false,
+      finished: false,
+      stopRequested: false,
+      currentIndex: 0,
+      restorePointNote: null,
+      results: chosen.map((a) => ({
+        appId: a.id,
+        displayName: a.displayName,
+        status: "pending",
+      })),
+    });
+  }, [activeApps, batchSelectedIds]);
+
+  const handleStartBatchExecution = useCallback(async () => {
+    if (stage.kind !== "batch-uninstall" || stage.running) return;
+    const queue = stage.apps;
+    const wantRestore = stage.createRestorePoint;
+    batchStopRef.current = false;
+
+    setStage((prev) =>
+      prev.kind === "batch-uninstall"
+        ? { ...prev, running: true, finished: false, stopRequested: false }
+        : prev,
+    );
+
+    if (wantRestore) {
+      try {
+        const rp = await createPreUninstallRestorePoint(
+          `Batch Uninstall (${queue.length} apps)`,
+        );
+        setStage((prev) =>
+          prev.kind === "batch-uninstall"
+            ? { ...prev, restorePointNote: rp.note }
+            : prev,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setStage((prev) =>
+          prev.kind === "batch-uninstall"
+            ? { ...prev, restorePointNote: msg }
+            : prev,
+        );
+      }
+    }
+
+    for (let i = 0; i < queue.length; i += 1) {
+      const app = queue[i];
+      if (batchStopRef.current) {
+        setStage((prev) => {
+          if (prev.kind !== "batch-uninstall") return prev;
+          const results = prev.results.map((r, idx) =>
+            idx >= i && r.status === "pending"
+              ? { ...r, status: "skipped" as const }
+              : r,
+          );
+          return { ...prev, results };
+        });
+        break;
+      }
+
+      setStage((prev) => {
+        if (prev.kind !== "batch-uninstall") return prev;
+        const results = prev.results.map((r, idx) =>
+          idx === i ? { ...r, status: "running" as const } : r,
+        );
+        return { ...prev, currentIndex: i, results };
+      });
+
+      try {
+        const res = await runNativeUninstaller(app);
+        setStage((prev) => {
+          if (prev.kind !== "batch-uninstall") return prev;
+          const results = prev.results.map((r, idx) =>
+            idx === i
+              ? {
+                  ...r,
+                  status: res.succeeded ? ("done" as const) : ("failed" as const),
+                  message: res.message,
+                }
+              : r,
+          );
+          return { ...prev, results };
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setStage((prev) => {
+          if (prev.kind !== "batch-uninstall") return prev;
+          const results = prev.results.map((r, idx) =>
+            idx === i
+              ? { ...r, status: "failed" as const, message: msg }
+              : r,
+          );
+          return { ...prev, results };
+        });
+      }
+    }
+
+    setStage((prev) =>
+      prev.kind === "batch-uninstall"
+        ? { ...prev, running: false, finished: true }
+        : prev,
+    );
+    setBatchSelectedIds(new Set());
+    void loadAppsAndSessions();
+  }, [loadAppsAndSessions, stage]);
 
   const handleOpenAppMenu = useCallback(
     (event: MouseEvent, app: InstalledApp) => {
@@ -964,14 +1126,57 @@ export function UninstallerView({
           publisherFilter={publisherFilter}
           sizeFilter={sizeFilter}
           sortOrder={sortOrder}
+          bloatwareOnly={bloatwareOnly}
+          bloatwareCount={bloatwareCount}
+          batchMode={batchMode}
+          batchSelectedIds={batchSelectedIds}
           onSearchChange={setSearchQuery}
           onPublisherChange={setPublisherFilter}
           onSizeChange={setSizeFilter}
           onSortChange={setSortOrder}
+          onToggleBloatwareOnly={() => setBloatwareOnly((prev) => !prev)}
+          onToggleBatchMode={() => {
+            setBatchMode((prev) => {
+              if (prev) setBatchSelectedIds(new Set());
+              return !prev;
+            });
+          }}
+          onToggleBatchSelect={handleToggleBatchSelect}
+          onSelectAllBloatware={handleSelectAllBloatware}
+          onClearBatchSelect={() => setBatchSelectedIds(new Set())}
+          onStartBatchUninstall={handleOpenBatchUninstall}
           onStartWizard={(app) => {
             void handleStartWizard(app);
           }}
           onOpenAppMenu={handleOpenAppMenu}
+        />
+      )}
+
+      {stage.kind === "batch-uninstall" && (
+        <BatchUninstallPanel
+          apps={stage.apps}
+          createRestorePoint={stage.createRestorePoint}
+          running={stage.running}
+          finished={stage.finished}
+          stopRequested={stage.stopRequested}
+          currentIndex={stage.currentIndex}
+          restorePointNote={stage.restorePointNote}
+          results={stage.results}
+          onToggleRestorePoint={(checked) =>
+            setStage({ ...stage, createRestorePoint: checked })
+          }
+          onStart={() => {
+            void handleStartBatchExecution();
+          }}
+          onRequestStop={() => {
+            batchStopRef.current = true;
+            setStage({ ...stage, stopRequested: true });
+          }}
+          onBack={() => {
+            setBatchMode(false);
+            setBatchSelectedIds(new Set());
+            setStage({ kind: "list" });
+          }}
         />
       )}
 

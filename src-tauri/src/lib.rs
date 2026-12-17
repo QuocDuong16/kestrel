@@ -248,6 +248,8 @@ pub fn run() {
             commands::get_disk_children,
             commands::get_disk_treemap,
             commands::search_disk_files,
+            commands::find_disk_duplicates,
+            commands::export_disk_csv,
             commands::trash_disk_paths,
             commands::clear_disk_scan_cache,
             commands::get_recycle_bin_info,

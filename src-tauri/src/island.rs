@@ -30,13 +30,13 @@ pub const COLLAPSED_WINDOW_HEIGHT: f64 = 58.0;
 pub const ACTIVE_WINDOW_WIDTH: f64 = 292.0;
 pub const ACTIVE_WINDOW_HEIGHT: f64 = 62.0;
 
-/// Compact vertical Side Notch footprint when docked to Left/Right monitor edge (~42x128px + shadow).
-pub const SIDE_COLLAPSED_WINDOW_WIDTH: f64 = 64.0;
-pub const SIDE_COLLAPSED_WINDOW_HEIGHT: f64 = 150.0;
+/// Compact vertical Side Notch footprint when docked to Left/Right monitor edge (~42x128px + clean shadow fade room).
+pub const SIDE_COLLAPSED_WINDOW_WIDTH: f64 = 74.0;
+pub const SIDE_COLLAPSED_WINDOW_HEIGHT: f64 = 162.0;
 
-/// Active vertical Side Notch footprint when docked to Left/Right monitor edge (~46x156px + shadow).
-pub const SIDE_ACTIVE_WINDOW_WIDTH: f64 = 68.0;
-pub const SIDE_ACTIVE_WINDOW_HEIGHT: f64 = 178.0;
+/// Active vertical Side Notch footprint when docked to Left/Right monitor edge (~46x156px + clean shadow fade room).
+pub const SIDE_ACTIVE_WINDOW_WIDTH: f64 = 78.0;
+pub const SIDE_ACTIVE_WINDOW_HEIGHT: f64 = 190.0;
 
 /// Expanded transparent window footprint giving the ~428x228px spring card room for overshoot + shadow.
 pub const EXPANDED_WINDOW_WIDTH: f64 = 464.0;

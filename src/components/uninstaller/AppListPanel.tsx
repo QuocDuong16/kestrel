@@ -1,4 +1,11 @@
-import { CircleNotch, DotsThreeVertical, MagnifyingGlass } from "@phosphor-icons/react";
+import {
+  CheckSquare,
+  CircleNotch,
+  DotsThreeVertical,
+  MagnifyingGlass,
+  Sparkle,
+  Trash,
+} from "@phosphor-icons/react";
 import type { MouseEvent } from "react";
 
 import { formatBytes } from "../../lib/format";
@@ -8,6 +15,7 @@ import { AppIconBadge } from "./UninstallerShared";
 import {
   SELECT_CLASS,
   formatInstallDate,
+  isKnownStoreBloatware,
   type SizeFilter,
   type SortOrder,
   type UninstallerSubTab,
@@ -22,10 +30,20 @@ interface AppListPanelProps {
   publisherFilter: string;
   sizeFilter: SizeFilter;
   sortOrder: SortOrder;
+  bloatwareOnly: boolean;
+  bloatwareCount: number;
+  batchMode: boolean;
+  batchSelectedIds: Set<string>;
   onSearchChange: (value: string) => void;
   onPublisherChange: (value: string) => void;
   onSizeChange: (value: SizeFilter) => void;
   onSortChange: (value: SortOrder) => void;
+  onToggleBloatwareOnly: () => void;
+  onToggleBatchMode: () => void;
+  onToggleBatchSelect: (appId: string) => void;
+  onSelectAllBloatware: () => void;
+  onClearBatchSelect: () => void;
+  onStartBatchUninstall: () => void;
   onStartWizard: (app: InstalledApp) => void;
   onOpenAppMenu: (event: MouseEvent, app: InstalledApp) => void;
 }
@@ -39,10 +57,20 @@ export function AppListPanel({
   publisherFilter,
   sizeFilter,
   sortOrder,
+  bloatwareOnly,
+  bloatwareCount,
+  batchMode,
+  batchSelectedIds,
   onSearchChange,
   onPublisherChange,
   onSizeChange,
   onSortChange,
+  onToggleBloatwareOnly,
+  onToggleBatchMode,
+  onToggleBatchSelect,
+  onSelectAllBloatware,
+  onClearBatchSelect,
+  onStartBatchUninstall,
   onStartWizard,
   onOpenAppMenu,
 }: AppListPanelProps) {
@@ -125,30 +153,111 @@ export function AppListPanel({
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11px] text-ink-muted">
-        <span className="tabular-nums">
-          {subTab === "store"
-            ? tx(
-                `${filteredApps.length} Microsoft Store ${filteredApps.length === 1 ? "application" : "applications"}`,
-                `${filteredApps.length} ứng dụng Microsoft Store`,
-              )
-            : tx(
-                `${filteredApps.length} installed ${filteredApps.length === 1 ? "application" : "applications"}`,
-                `${filteredApps.length} ứng dụng đã cài đặt`,
-              )}
-        </span>
-        <span>
-          {subTab === "store"
-            ? tx(
-                "Core Windows & runtime packages safely hidden · Remove-AppxPackage + leftover sweep",
-                "Tự ẩn các gói lõi Windows · Gỡ AppxPackage + quét tệp thừa",
-              )
-            : tx(
-                "4-step uninstall wizard · Right-click row for advanced actions",
-                "Quy trình gỡ 4 bước · Chuột phải vào dòng để xem thao tác nâng cao",
-              )}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11px] text-ink-muted">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="tabular-nums">
+            {subTab === "store"
+              ? tx(
+                  `${filteredApps.length} Microsoft Store ${filteredApps.length === 1 ? "application" : "applications"}`,
+                  `${filteredApps.length} ứng dụng Microsoft Store`,
+                )
+              : tx(
+                  `${filteredApps.length} installed ${filteredApps.length === 1 ? "application" : "applications"}`,
+                  `${filteredApps.length} ứng dụng đã cài đặt`,
+                )}
+          </span>
+          {subTab === "store" && bloatwareCount > 0 && (
+            <button
+              type="button"
+              data-testid="store-bloatware-filter-btn"
+              onClick={onToggleBloatwareOnly}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                bloatwareOnly
+                  ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
+                  : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+              }`}
+            >
+              <Sparkle className="h-3 w-3" />
+              <span>
+                {tx(
+                  `Bloatware (${bloatwareCount})`,
+                  `Bloatware (${bloatwareCount})`,
+                )}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {subTab === "store" && bloatwareCount > 0 && (
+            <button
+              type="button"
+              data-testid="store-select-bloatware-btn"
+              onClick={onSelectAllBloatware}
+              className="cursor-pointer rounded-md border border-border-subtle bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+            >
+              {tx("Select Bloatware", "Chọn hết Bloatware")}
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="uninstaller-batch-toggle-btn"
+            onClick={onToggleBatchMode}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+              batchMode
+                ? "border-sky-accent bg-sky-soft text-sky-text"
+                : "border-border-subtle bg-subtle text-ink-secondary hover:border-border-strong hover:text-ink"
+            }`}
+          >
+            <CheckSquare className="h-3 w-3" />
+            <span>
+              {batchMode
+                ? tx("Exit Batch Mode", "Thoát chọn nhiều")
+                : tx("Batch Uninstall", "Gỡ hàng loạt")}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {batchMode && (
+        <div
+          data-testid="uninstaller-batch-bar"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-accent/30 bg-sky-soft/40 px-4 py-2 text-xs"
+        >
+          <span className="font-medium text-ink">
+            {tx(
+              `${batchSelectedIds.size} app(s) selected for batch uninstall`,
+              `Đã chọn ${batchSelectedIds.size} ứng dụng để gỡ hàng loạt`,
+            )}
+          </span>
+          <div className="flex items-center gap-2">
+            {batchSelectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={onClearBatchSelect}
+                className="cursor-pointer rounded-md px-2 py-1 text-[11px] text-ink-secondary hover:bg-panel hover:text-ink"
+              >
+                {tx("Clear", "Bỏ chọn")}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="uninstaller-batch-run-btn"
+              disabled={batchSelectedIds.size === 0}
+              onClick={onStartBatchUninstall}
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-status-error px-3 text-[11.5px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
+            >
+              <Trash className="h-3.5 w-3.5" weight="bold" />
+              <span>
+                {tx(
+                  `Uninstall Selected (${batchSelectedIds.size})`,
+                  `Gỡ đã chọn (${batchSelectedIds.size})`,
+                )}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex flex-1 flex-col items-center justify-center py-16 text-xs text-ink-muted">
@@ -184,13 +293,30 @@ export function AppListPanel({
         >
           {filteredApps.map((app) => {
             const dateLabel = formatInstallDate(app.installDate);
+            const bloat = isKnownStoreBloatware(app);
+            const checked = batchSelectedIds.has(app.id);
             return (
               <li
                 key={app.id}
                 onContextMenu={(event) => onOpenAppMenu(event, app)}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover"
+                onClick={
+                  batchMode ? () => onToggleBatchSelect(app.id) : undefined
+                }
+                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                  batchMode ? "cursor-pointer" : ""
+                } ${checked ? "bg-sky-soft/45" : "hover:bg-row-hover"}`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3">
+                  {batchMode && (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => onToggleBatchSelect(app.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`Select ${app.displayName}`}
+                      className="h-4 w-4 shrink-0 cursor-pointer rounded border-border-strong accent-sky-accent"
+                    />
+                  )}
                   <AppIconBadge app={app} />
 
                   <div className="min-w-0 flex-1">
@@ -198,6 +324,11 @@ export function AppListPanel({
                       <span className="truncate text-[13px] font-medium text-ink">
                         {app.displayName}
                       </span>
+                      {bloat && (
+                        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
+                          Bloatware
+                        </span>
+                      )}
                       {app.displayVersion && (
                         <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
                           v{app.displayVersion}

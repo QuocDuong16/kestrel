@@ -6,6 +6,7 @@ const themeToggleBtn = document.getElementById("theme-toggle-btn");
 const themeIconMoon = document.getElementById("theme-icon-moon");
 const themeIconSun = document.getElementById("theme-icon-sun");
 const enabledToggle = document.getElementById("enabled-toggle");
+const floatingVideoToggle = document.getElementById("floating-video-toggle");
 const allDownloadsToggle = document.getElementById("all-downloads-toggle");
 const knownTypesToggle = document.getElementById("known-types-toggle");
 const minSizeInput = document.getElementById("min-size-input");
@@ -237,6 +238,7 @@ async function saveSettings(override = {}) {
 
   const next = {
     enabled: enabledToggle.checked,
+    floatingVideoButton: floatingVideoToggle.checked,
     interceptAllDownloads: allDownloadsToggle.checked,
     alwaysInterceptKnownTypes: knownTypesToggle.checked,
     minSizeMb: Math.max(0, Number(minSizeInput.value) || 0),
@@ -272,6 +274,7 @@ async function init() {
   applyPopupTheme(initialTheme);
 
   enabledToggle.checked = Boolean(settings.enabled);
+  floatingVideoToggle.checked = settings.floatingVideoButton !== false;
   allDownloadsToggle.checked = Boolean(settings.interceptAllDownloads);
   knownTypesToggle.checked = Boolean(settings.alwaysInterceptKnownTypes);
   minSizeInput.value = String(settings.minSizeMb);
@@ -312,6 +315,17 @@ enabledToggle.addEventListener("change", () => {
       enabledToggle.checked
         ? "Auto-interception enabled."
         : "Auto-interception paused.",
+      "ok",
+    ),
+  );
+});
+
+floatingVideoToggle.addEventListener("change", () => {
+  void saveSettings().then(() =>
+    setFeedback(
+      floatingVideoToggle.checked
+        ? "Floating video download button enabled on web pages."
+        : "Floating video button hidden (streams still available in popup).",
       "ok",
     ),
   );

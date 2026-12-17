@@ -1,4 +1,5 @@
 pub mod arena;
+pub mod duplicates;
 #[cfg(any(target_os = "windows", test))]
 pub mod mft_parser;
 #[cfg(target_os = "windows")]
@@ -20,7 +21,8 @@ use arena::DiskArena;
 use safety::is_disk_path_protected;
 use types::{
     DiskChildrenPage, DiskNodeItem, DiskScanProgressEvent, DiskScanSummary, DiskTrashResult,
-    DriveVolumeInfo, EmptyRecycleBinResult, FileCategory, RecycleBinInfo, TreemapRect,
+    DriveVolumeInfo, DuplicateProgressEvent, DuplicateScanResult, EmptyRecycleBinResult,
+    FileCategory, RecycleBinInfo, TreemapRect,
 };
 
 #[cfg(target_os = "windows")]
@@ -205,6 +207,7 @@ impl DiskAnalyzerState {
         min_bytes: u64,
         category: Option<&str>,
         extension: Option<&str>,
+        older_than_days: Option<u32>,
         limit: usize,
     ) -> Result<Vec<DiskNodeItem>, String> {
         let guard = self
@@ -215,7 +218,68 @@ impl DiskAnalyzerState {
             .as_ref()
             .ok_or_else(|| "No active disk scan loaded.".to_string())?;
         let cat_filter = category.and_then(FileCategory::parse_filter);
-        Ok(arena.search_files(query, min_bytes, cat_filter, extension, limit))
+        let cutoff_secs = older_than_days.filter(|&d| d > 0).map(|days| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            now.saturating_sub(i64::from(days) * 86_400)
+        });
+        Ok(arena.search_files(query, min_bytes, cat_filter, extension, cutoff_secs, limit))
+    }
+
+    pub fn export_csv(&self, folder_id: Option<u32>, max_rows: usize) -> Result<String, String> {
+        let guard = self
+            .arena
+            .lock()
+            .map_err(|_| "DiskAnalyzer state lock poisoned".to_string())?;
+        let arena = guard
+            .as_ref()
+            .ok_or_else(|| "No active disk scan loaded.".to_string())?;
+        Ok(arena.export_csv(folder_id, max_rows))
+    }
+
+    pub fn find_duplicates<F>(
+        &self,
+        min_bytes: u64,
+        max_groups: usize,
+        mut on_progress: F,
+    ) -> Result<DuplicateScanResult, String>
+    where
+        F: FnMut(DuplicateProgressEvent),
+    {
+        let cancel_flag = self.begin_scan_cancel_token();
+        // Clone arena snapshot out of the mutex so hashing never blocks UI folder queries!
+        let arena_clone = {
+            let guard = self
+                .arena
+                .lock()
+                .map_err(|_| "DiskAnalyzer state lock poisoned".to_string())?;
+            guard
+                .as_ref()
+                .cloned()
+                .ok_or_else(|| "Run a Disk Analyzer scan first to find duplicates.".to_string())?
+        };
+
+        #[cfg(not(target_os = "windows"))]
+        if is_windows_drive_root(&arena_clone.root_path) {
+            on_progress(DuplicateProgressEvent {
+                phase: "done".to_string(),
+                hashed_files: 4,
+                total_candidates: 4,
+                percent: 100,
+                detail: "Duplicate scan complete".to_string(),
+            });
+            return Ok(mock::find_mock_duplicates(&arena_clone, min_bytes));
+        }
+
+        duplicates::find_duplicates_in_arena(
+            &arena_clone,
+            min_bytes,
+            max_groups,
+            &cancel_flag,
+            &mut on_progress,
+        )
     }
 
     /// Moves selected non-protected items to the OS Recycle Bin and updates the in-memory tree

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const DISK_PROGRESS_EVENT: &str = "disk:progress";
+pub const DISK_DUP_PROGRESS_EVENT: &str = "disk:dup-progress";
 
 /// High-level semantic category for color-coding Treemap blocks and filtering File View.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -251,4 +252,50 @@ pub struct DiskTrashResult {
     pub failed_paths: Vec<String>,
     pub freed_bytes: u64,
     pub updated_summary: Option<DiskScanSummary>,
+}
+
+/// One copy inside an exact-hash duplicate file group.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateFileItem {
+    pub node_id: u32,
+    pub name: String,
+    pub full_path: String,
+    pub modified_epoch_secs: i64,
+    pub recommended_keep: bool,
+}
+
+/// Group of 2+ byte-identical files verified by SHA-256.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    pub hash: String,
+    pub size_bytes: u64,
+    pub wasted_bytes: u64,
+    pub extension: String,
+    pub category: FileCategory,
+    pub files: Vec<DuplicateFileItem>,
+}
+
+/// Summary & grouped results from the 3-stage `$MFT` Duplicate File Finder.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateScanResult {
+    pub elapsed_ms: u64,
+    pub min_bytes: u64,
+    pub total_groups: usize,
+    pub total_duplicate_files: usize,
+    pub total_wasted_bytes: u64,
+    pub groups: Vec<DuplicateGroup>,
+}
+
+/// Live progress emitted on `disk:dup-progress` while hashing duplicate candidates.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateProgressEvent {
+    pub phase: String,
+    pub hashed_files: usize,
+    pub total_candidates: usize,
+    pub percent: u8,
+    pub detail: String,
 }

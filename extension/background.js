@@ -165,12 +165,29 @@ function updateTabStreamBadge(tabId) {
   }
 }
 
+function notifyTabStreams(tabId, streams) {
+  if (!chrome.tabs?.sendMessage || typeof tabId !== "number" || tabId < 0) {
+    return;
+  }
+  try {
+    void chrome.tabs
+      .sendMessage(tabId, {
+        type: "kestrel:tab-streams-updated",
+        streams: Array.isArray(streams) ? streams : [],
+      })
+      ?.catch(() => {});
+  } catch {
+    // Ignore tabs where content script cannot run (chrome://, PDF viewer, etc.).
+  }
+}
+
 function recordDetectedStream(stream) {
   const existing = tabStreams.get(stream.tabId) || [];
   const merged = mergeTabStreams(existing, stream, 10);
   tabStreams.set(stream.tabId, merged);
   persistTabStreamsMap();
   updateTabStreamBadge(stream.tabId);
+  notifyTabStreams(stream.tabId, merged);
 }
 
 function clearStreamsForTab(tabId) {
@@ -179,6 +196,7 @@ function clearStreamsForTab(tabId) {
     persistTabStreamsMap();
   }
   updateTabStreamBadge(tabId);
+  notifyTabStreams(tabId, []);
 }
 
 async function recordLastStatus(text) {
@@ -283,11 +301,62 @@ async function isKestrelRunning(serverUrl) {
   }
 }
 
-async function buildCookieHeader(targetUrl) {
+function sameRegistrableBase(urlA, urlB) {
   try {
-    const cookies = await chrome.cookies.getAll({ url: targetUrl });
-    if (!cookies || cookies.length === 0) return undefined;
-    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const a = new URL(urlA).hostname.toLowerCase().split(".").slice(-2).join(".");
+    const b = new URL(urlB).hostname.toLowerCase().split(".").slice(-2).join(".");
+    return Boolean(a && b && a === b);
+  } catch {
+    return false;
+  }
+}
+
+async function collectCookiesForUrl(url) {
+  if (!isHttpUrl(url)) return [];
+  const byName = new Map();
+  const addList = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const c of list) {
+      if (c?.name && !byName.has(c.name)) {
+        byName.set(c.name, c.value ?? "");
+      }
+    }
+  };
+  try {
+    addList(await chrome.cookies.getAll({ url }));
+  } catch {
+    // Ignore restricted URLs.
+  }
+  // Include Chrome CHIPS partitioned cookies when supported.
+  try {
+    addList(await chrome.cookies.getAll({ url, partitionKey: {} }));
+  } catch {
+    // Older Chromium without partitionKey filter.
+  }
+  return Array.from(byName.entries());
+}
+
+async function buildCookieHeader(targetUrl, fallbackPageUrl) {
+  try {
+    const merged = new Map();
+    for (const [k, v] of await collectCookiesForUrl(targetUrl)) {
+      merged.set(k, v);
+    }
+    if (
+      fallbackPageUrl &&
+      isHttpUrl(fallbackPageUrl) &&
+      (merged.size === 0 || sameRegistrableBase(targetUrl, fallbackPageUrl))
+    ) {
+      for (const [k, v] of await collectCookiesForUrl(fallbackPageUrl)) {
+        if (!merged.has(k)) {
+          merged.set(k, v);
+        }
+      }
+    }
+    if (merged.size === 0) return undefined;
+    return Array.from(merged.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
   } catch {
     return undefined;
   }
@@ -452,10 +521,10 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       }
     }
 
-    const cookies = await buildCookieHeader(downloadUrl);
     const referer =
       item.referrer ||
       (decision.resolvedFromBlob ? extractOrigin(rawUrl) || undefined : undefined);
+    const cookies = await buildCookieHeader(downloadUrl, referer);
 
     const result = await handoffToKestrel(
       settings,
@@ -520,11 +589,21 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   return true;
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "kestrel:refresh-badge") {
     void hydrateSettings()
       .then(() => refreshConnectionBadge())
       .then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (message?.type === "kestrel:get-my-tab-streams") {
+    void (async () => {
+      await loadTabStreamsMap();
+      const tabId = typeof sender?.tab?.id === "number" ? sender.tab.id : -1;
+      const streams = tabId >= 0 ? tabStreams.get(tabId) || [] : [];
+      sendResponse({ ok: true, streams });
+    })();
     return true;
   }
 
@@ -562,9 +641,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({ ok: false, error: "Kestrel desktop app is not running." });
         return;
       }
-      const cookies =
-        (await buildCookieHeader(stream.url)) ||
-        (isHttpUrl(message.pageUrl) ? await buildCookieHeader(message.pageUrl) : undefined);
+      const cookies = await buildCookieHeader(
+        stream.url,
+        isHttpUrl(message.pageUrl) ? message.pageUrl : undefined,
+      );
       const filename = buildSniffedStreamFilename(stream, message.tabTitle);
       const res = await handoffToKestrel(
         settings,

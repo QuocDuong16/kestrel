@@ -4,7 +4,10 @@
 use std::sync::{Mutex, OnceLock};
 
 use super::arena::DiskArena;
-use super::types::{DriveVolumeInfo, EmptyRecycleBinResult, RecycleBinInfo};
+use super::types::{
+    DriveVolumeInfo, DuplicateFileItem, DuplicateGroup, DuplicateScanResult, EmptyRecycleBinResult,
+    FileCategory, RecycleBinInfo,
+};
 
 static MOCK_RECYCLE_BIN: OnceLock<Mutex<RecycleBinInfo>> = OnceLock::new();
 
@@ -314,4 +317,81 @@ pub fn build_mock_drive_arena(scan_id: String, root_path: &str) -> DiskArena {
 
     arena.finalize();
     arena
+}
+
+pub fn find_mock_duplicates(arena: &DiskArena, min_bytes: u64) -> DuplicateScanResult {
+    let mut groups = Vec::new();
+    let iso_1 = "C:\\Users\\Dev\\Downloads\\ubuntu-26.04.1-desktop-amd64.iso";
+    let iso_2 = "C:\\Users\\Dev\\Videos\\ubuntu-26.04.1-desktop-amd64 (copy).iso";
+    let vid_1 = "C:\\Users\\Dev\\Videos\\stream-highlight-09.mp4";
+    let vid_2 = "C:\\Users\\Dev\\Downloads\\stream-highlight-09-backup.mp4";
+
+    if 6_040_000_000 >= min_bytes {
+        let still_exists = !arena
+            .search_files("ubuntu-26.04.1", 0, None, None, None, 5)
+            .is_empty();
+        if still_exists {
+            groups.push(DuplicateGroup {
+                hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                    .to_string(),
+                size_bytes: 6_040_000_000,
+                wasted_bytes: 6_040_000_000,
+                extension: "iso".to_string(),
+                category: FileCategory::DiskImage,
+                files: vec![
+                    DuplicateFileItem {
+                        node_id: 1001,
+                        name: "ubuntu-26.04.1-desktop-amd64.iso".to_string(),
+                        full_path: iso_1.to_string(),
+                        modified_epoch_secs: 1_775_996_400,
+                        recommended_keep: true,
+                    },
+                    DuplicateFileItem {
+                        node_id: 1002,
+                        name: "ubuntu-26.04.1-desktop-amd64 (copy).iso".to_string(),
+                        full_path: iso_2.to_string(),
+                        modified_epoch_secs: 1_775_900_000,
+                        recommended_keep: false,
+                    },
+                ],
+            });
+        }
+    }
+
+    if 4_180_000_000 >= min_bytes {
+        groups.push(DuplicateGroup {
+            hash: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4".to_string(),
+            size_bytes: 4_180_000_000,
+            wasted_bytes: 4_180_000_000,
+            extension: "mp4".to_string(),
+            category: FileCategory::Video,
+            files: vec![
+                DuplicateFileItem {
+                    node_id: 1003,
+                    name: "stream-highlight-09.mp4".to_string(),
+                    full_path: vid_1.to_string(),
+                    modified_epoch_secs: 1_775_910_000,
+                    recommended_keep: true,
+                },
+                DuplicateFileItem {
+                    node_id: 1004,
+                    name: "stream-highlight-09-backup.mp4".to_string(),
+                    full_path: vid_2.to_string(),
+                    modified_epoch_secs: 1_775_820_000,
+                    recommended_keep: false,
+                },
+            ],
+        });
+    }
+
+    let total_wasted_bytes = groups.iter().map(|g| g.wasted_bytes).sum();
+    let total_duplicate_files = groups.iter().map(|g| g.files.len().saturating_sub(1)).sum();
+    DuplicateScanResult {
+        elapsed_ms: 420,
+        min_bytes,
+        total_groups: groups.len(),
+        total_duplicate_files,
+        total_wasted_bytes,
+        groups,
+    }
 }

@@ -3360,6 +3360,40 @@ export interface DiskTrashResult {
   updatedSummary: DiskScanSummary | null;
 }
 
+export interface DuplicateFileItem {
+  nodeId: number;
+  name: string;
+  fullPath: string;
+  modifiedEpochSecs: number;
+  recommendedKeep: boolean;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  sizeBytes: number;
+  wastedBytes: number;
+  extension: string;
+  category: FileCategory;
+  files: DuplicateFileItem[];
+}
+
+export interface DuplicateScanResult {
+  elapsedMs: number;
+  minBytes: number;
+  totalGroups: number;
+  totalDuplicateFiles: number;
+  totalWastedBytes: number;
+  groups: DuplicateGroup[];
+}
+
+export interface DuplicateProgressEvent {
+  phase: string;
+  hashedFiles: number;
+  totalCandidates: number;
+  percent: number;
+  detail: string;
+}
+
 const PREVIEW_VOLUMES: DriveVolumeInfo[] = [
   {
     rootPath: "C:\\",
@@ -3711,15 +3745,21 @@ export async function searchDiskFiles(options: {
   minBytes?: number;
   category?: string | null;
   extension?: string | null;
+  olderThanDays?: number;
   limit?: number;
 }): Promise<DiskNodeItem[]> {
   if (!isTauriRuntime()) {
     const q = (options.query ?? "").trim().toLowerCase();
     const minBytes = options.minBytes ?? 0;
     const extReq = options.extension?.replace(/^\./, "").toLowerCase() ?? "";
+    const cutoffSecs =
+      options.olderThanDays && options.olderThanDays > 0
+        ? Math.floor(Date.now() / 1000) - options.olderThanDays * 86_400
+        : null;
     return previewDiskNodes.filter((n) => {
       if (n.isDir || previewDeletedPaths.has(n.fullPath)) return false;
       if (n.allocatedBytes < minBytes) return false;
+      if (cutoffSecs !== null && n.modifiedEpochSecs > cutoffSecs) return false;
       if (options.category && n.category !== options.category) return false;
       if (extReq && n.extension !== extReq) return false;
       if (q) {
@@ -3739,8 +3779,87 @@ export async function searchDiskFiles(options: {
     minBytes: options.minBytes ?? 0,
     category: options.category ?? null,
     extension: options.extension ?? null,
+    olderThanDays:
+      options.olderThanDays && options.olderThanDays > 0
+        ? options.olderThanDays
+        : null,
     limit: options.limit ?? 200,
   });
+}
+
+export async function findDiskDuplicates(
+  minBytes = 1_048_576,
+  maxGroups = 150,
+): Promise<DuplicateScanResult> {
+  if (!isTauriRuntime()) {
+    const groups: DuplicateGroup[] = [];
+    if (6_040_000_000 >= minBytes) {
+      const p1 = "C:\\Users\\Dev\\Downloads\\ubuntu-26.04.1-desktop-amd64.iso";
+      const p2 = "C:\\Users\\Dev\\Videos\\ubuntu-26.04.1-desktop-amd64 (copy).iso";
+      if (!previewDeletedPaths.has(p2)) {
+        groups.push({
+          hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          sizeBytes: 6_040_000_000,
+          wastedBytes: 6_040_000_000,
+          extension: "iso",
+          category: "disk_image",
+          files: [
+            {
+              nodeId: 10,
+              name: "ubuntu-26.04.1-desktop-amd64.iso",
+              fullPath: p1,
+              modifiedEpochSecs: 1_775_996_400,
+              recommendedKeep: true,
+            },
+            {
+              nodeId: 99,
+              name: "ubuntu-26.04.1-desktop-amd64 (copy).iso",
+              fullPath: p2,
+              modifiedEpochSecs: 1_775_900_000,
+              recommendedKeep: false,
+            },
+          ],
+        });
+      }
+    }
+    const totalWastedBytes = groups.reduce((s, g) => s + g.wastedBytes, 0);
+    const totalDuplicateFiles = groups.reduce(
+      (s, g) => s + Math.max(0, g.files.length - 1),
+      0,
+    );
+    return {
+      elapsedMs: 320,
+      minBytes,
+      totalGroups: groups.length,
+      totalDuplicateFiles,
+      totalWastedBytes,
+      groups,
+    };
+  }
+  return invoke<DuplicateScanResult>("find_disk_duplicates", {
+    minBytes,
+    maxGroups,
+  });
+}
+
+export async function onDiskDupProgress(
+  handler: (event: DuplicateProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DuplicateProgressEvent>("disk:dup-progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function exportDiskCsv(
+  folderId: number | null,
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return "kestrel-disk-report.csv";
+  }
+  return invoke<string | null>("export_disk_csv", { folderId });
 }
 
 export async function trashDiskPaths(paths: string[]): Promise<DiskTrashResult> {

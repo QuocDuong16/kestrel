@@ -69,7 +69,65 @@ export type WorkflowStage =
       kind: "done";
       app: InstalledApp;
       report: CleanupReport;
+    }
+  | {
+      kind: "batch-uninstall";
+      apps: InstalledApp[];
+      createRestorePoint: boolean;
+      running: boolean;
+      finished: boolean;
+      stopRequested: boolean;
+      currentIndex: number;
+      restorePointNote: string | null;
+      results: {
+        appId: string;
+        displayName: string;
+        status: "pending" | "running" | "done" | "failed" | "skipped";
+        message?: string;
+      }[];
     };
+
+/** Well-known pre-installed Windows 10/11 Store bloatware package prefixes / display names. */
+const STORE_BLOATWARE_PATTERNS = [
+  "clipchamp",
+  "bingnews",
+  "bingweather",
+  "bingfinance",
+  "bingsports",
+  "microsoftsolitairecollection",
+  "zunevideo",
+  "zunemusic",
+  "gethelp",
+  "getstarted",
+  "windowsfeedbackhub",
+  "microsoft.people",
+  "windowsmaps",
+  "mixedreality.portal",
+  "skypeapp",
+  "microsoft.todos",
+  "powerautomatedesktop",
+  "549981c3f5f10", // Cortana
+  "copilot",
+  "candycrush",
+  "bubblewitch",
+  "disney",
+  "tiktok",
+  "linkedinforwindows",
+  "xboxgamingoverlay",
+  "xboxspeechtotextoverlay",
+  "gamingapp",
+  "microsoft.yourphone",
+  "microsoft.gamingservices",
+];
+
+/** Returns `true` if a Microsoft Store / Appx package matches known pre-installed bloatware. */
+export function isKnownStoreBloatware(app: InstalledApp): boolean {
+  if (app.hive !== "appx" && !app.packageFullName) {
+    return false;
+  }
+  const haystack = `${app.packageFullName ?? ""} ${app.packageFamilyName ?? ""} ${app.displayName}`.toLowerCase();
+  return STORE_BLOATWARE_PATTERNS.some((pat) => haystack.includes(pat));
+}
 
 export const SCAN_MODE_OPTIONS: {
   id: ScanMode;

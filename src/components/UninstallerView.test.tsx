@@ -431,4 +431,103 @@ describe("UninstallerView", () => {
       await screen.findByText(/4EA42A62D9304AC4784BF2238110110F/),
     ).toBeInTheDocument();
   });
+
+  it("tags Microsoft Store bloatware and executes sequential Batch Uninstall", async () => {
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue(SAMPLE_APPS);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "listStoreApps").mockResolvedValue([
+      {
+        id: "store-clipchamp",
+        displayName: "Microsoft Clipchamp",
+        publisher: "Microsoft Corporation",
+        displayVersion: "3.1.0",
+        installLocation: "C:\\Program Files\\WindowsApps\\Clipchamp.Clipchamp",
+        uninstallString: "powershell -Command Remove-AppxPackage",
+        quietUninstallString: null,
+        estimatedSizeKb: 245_000,
+        installDate: null,
+        registryKeyPath: "APPX\\Clipchamp.Clipchamp",
+        hive: "appx",
+        architecture: "x64",
+        packageFullName: "Clipchamp.Clipchamp_3.1.0_x64__yxz26nhyzhsrt",
+        packageFamilyName: "Clipchamp.Clipchamp_yxz26nhyzhsrt",
+      },
+      {
+        id: "store-bingnews",
+        displayName: "Microsoft News",
+        publisher: "Microsoft Corporation",
+        displayVersion: "4.55.0",
+        installLocation: "C:\\Program Files\\WindowsApps\\Microsoft.BingNews",
+        uninstallString: "powershell -Command Remove-AppxPackage",
+        quietUninstallString: null,
+        estimatedSizeKb: 82_000,
+        installDate: null,
+        registryKeyPath: "APPX\\Microsoft.BingNews",
+        hive: "appx",
+        architecture: "x64",
+        packageFullName: "Microsoft.BingNews_4.55.0_x64__8wekyb3d8bbwe",
+        packageFamilyName: "Microsoft.BingNews_8wekyb3d8bbwe",
+      },
+      {
+        id: "store-whatsapp",
+        displayName: "WhatsApp",
+        publisher: "WhatsApp Inc.",
+        displayVersion: "2.24.0",
+        installLocation: "C:\\Program Files\\WindowsApps\\WhatsApp",
+        uninstallString: "powershell -Command Remove-AppxPackage",
+        quietUninstallString: null,
+        estimatedSizeKb: 160_000,
+        installDate: null,
+        registryKeyPath: "APPX\\WhatsApp",
+        hive: "appx",
+        architecture: "x64",
+        packageFullName: "5319275A.WhatsAppDesktop_2.24.0_x64__cv1g1gvanyjgm",
+        packageFamilyName: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm",
+      },
+    ]);
+    const rpSpy = vi
+      .spyOn(tauriBridge, "createPreUninstallRestorePoint")
+      .mockResolvedValue({
+        created: true,
+        note: "Restore point created before batch uninstall.",
+      });
+    const nativeSpy = vi
+      .spyOn(tauriBridge, "runNativeUninstaller")
+      .mockImplementation(async (app) => ({
+        appId: app.id,
+        launchedCommand: "Remove-AppxPackage",
+        exitCode: 0,
+        succeeded: true,
+        message: `Removed ${app.displayName}`,
+      }));
+
+    render(<UninstallerView />);
+    expect(await screen.findByText("Discord")).toBeInTheDocument();
+
+    // Switch to Store Apps tab
+    fireEvent.click(screen.getByRole("tab", { name: /store apps/i }));
+    expect(await screen.findByText("Microsoft Clipchamp")).toBeInTheDocument();
+    expect(screen.getByTestId("store-bloatware-filter-btn")).toHaveTextContent(
+      /Bloatware \(2\)/i,
+    );
+
+    // Select all bloatware in 1 click -> opens Batch Mode with 2 apps selected
+    fireEvent.click(screen.getByTestId("store-select-bloatware-btn"));
+    expect(screen.getByTestId("uninstaller-batch-bar")).toHaveTextContent(
+      /2 app\(s\) selected/i,
+    );
+
+    // Launch Batch Uninstall panel and confirm
+    fireEvent.click(screen.getByTestId("uninstaller-batch-run-btn"));
+    expect(await screen.findByTestId("batch-uninstall-panel")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("batch-start-confirm-btn"));
+
+    await waitFor(() => {
+      expect(rpSpy).toHaveBeenCalledTimes(1);
+      expect(nativeSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByText(/Batch Uninstall Complete \(2\/2\)/i),
+    ).toBeInTheDocument();
+  });
 });

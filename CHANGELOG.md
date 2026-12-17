@@ -4,20 +4,31 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] (Target: 0.10.0)
+## [0.10.0] - 2026-12-17
 
 ### Added
 - **WizTree-Speed NTFS `$MFT` Disk Space Analyzer (`src-tauri/src/cleaner/disk/*`, `DiskAnalyzerTab.tsx`, `DiskTreemapCanvas.tsx`, `CleanerView.tsx`)**:
   - Upgraded the **Large Files** sub-tab into a full **Disk Analyzer** powered by a pure-Rust, zero-third-party **NTFS Master File Table (`$MFT`)** streaming engine (`FSCTL_GET_NTFS_VOLUME_DATA`, `FSCTL_GET_RETRIEVAL_POINTERS` + Record 0 Data Runs fallback, USA fixup verification, 4Kn NVMe sector alignment, Resident/Sparse/Compressed sizing, Extension MFT record merging, and WinSxS hardlink deduplication).
   - Runs the raw `$MFT` reader in a short-lived UAC elevated worker (`--elevated-disk-scan`) transferring a compact `KDSK` binary snapshot back to Kestrel, with automatic fallback to a multi-threaded parallel folder scanner when UAC is declined, when scanning FAT32/exFAT/network volumes, or when analyzing a custom folder.
-  - Features **3 synchronized views**: **Tree & Cushion Treemap** (lazy-loaded folder tree with `%` bars, breadcrumbs, HiDPI `<canvas>` Bruls-Huizing-van Wijk Squarified Cushion Treemap with hover tooltips, click-to-highlight, double-click zoom, and custom Kestrel right-click menu), **Top Files & Instant Search** (`*.mp4`, `*.iso`, size/category/extension filters, batch Recycle Bin move), and **File Types** (category + top-extension breakdown).
+  - Features **4 synchronized views**: **Inline Expandable Tree (`▸`) & Cushion Treemap** (simultaneous multi-folder inline expansion, `%` bars, breadcrumbs, HiDPI `<canvas>` Bruls-Huizing-van Wijk Squarified Cushion Treemap with hover tooltips, click-to-highlight, double-click zoom, and custom Kestrel right-click menu), **Top Files & Instant Search** (`*.mp4`, `*.iso`, size/category/extension/**modified-age** filters `> 30d / > 6m / > 1y`, batch Recycle Bin move), **File Types** (category + top-extension breakdown), and **3-Stage `$MFT` + SHA-256 Duplicate File Finder** (`src-tauri/src/cleaner/disk/duplicates.rs` — groups exact-size files in milliseconds, filters via 32 KB head+tail partial SHA-256, verifies 100% byte identity with full SHA-256, marks canonical copy `Keep`, and moves extra copies to Recycle Bin).
+  - Adds **Export CSV** (`export_disk_csv`, UTF-8 with BOM for clean Vietnamese Excel import).
   - Enforces a hardcoded system safety blocklist (`C:\Windows`, `System32`, `WinSxS`, `Program Files`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, `$Recycle.Bin`, `System Volume Information`, `[NTFS Metadata]`) and automatically releases the in-memory `DiskArena` back to the OS whenever the Dashboard window is destroyed (`WindowEvent::Destroyed`).
+- **Windows Store Bloatware Filter & Sequential Batch Uninstall (`AppListPanel.tsx`, `BatchUninstallPanel.tsx`, `UninstallerView.tsx`, `uninstaller/types.ts`)**:
+  - Tags well-known pre-installed Microsoft Store bloatware packages (Clipchamp, Bing News/Weather/Finance, Solitaire, Xbox Overlay, Cortana, Copilot, etc.) with a **`Bloatware`** badge, a 1-click **`Bloatware (N)`** filter chip, and a **`Select Bloatware`** action while keeping core Windows/Store packages safely hidden.
+  - Added **Batch Uninstall Mode** across both **Desktop Apps** and **Store Apps** with optional pre-batch System Restore Point, sequential execution with live per-app status (`Queued / Uninstalling / Removed / Failed`), and safe **Stop Queue** control.
+- **Chrome Extension Floating IDM-Style Video Sniffer Pill & Partitioned Cookie Forwarding (`extension/content.js`, `extension/background.js`, `extension/manifest.json`, `extension/popup.html`, `extension/popup.js`)**:
+  - Added an isolated **Shadow DOM** floating **`Kestrel · Download video`** pill that docks near active `<video>` players (auto-hiding in fullscreen, with per-page `×` dismiss and a popup toggle) whenever `.mp4`, `.webm`, HLS `.m3u8`, or DASH `.mpd` streams are detected on a tab — 1-click hands off directly to Kestrel's Native Rust engine or `yt-dlp`/FFmpeg muxer.
+  - Upgraded `buildCookieHeader()` to include Chrome CHIPS partitioned cookies (`partitionKey: {}`) and merge same-registrable-domain parent-page session cookies for authenticated CDN downloads without persisting cookies to history.
 - **Empty Recycle Bin with Confirmation Modal (`EmptyRecycleBinModal.tsx`, `CleanerView.tsx`, `cleaner/win.rs`)**:
   - Displays live Recycle Bin size & item count (`SHQueryRecycleBinW`) on both the **Cleaner** System Drive strip and the **Disk Analyzer** toolbar.
   - Opens a dedicated confirmation modal showing exact item count, total bytes, and an explicit irreversible-deletion warning before calling `SHEmptyRecycleBinW`, then refreshes drive free space immediately.
 - **Process Management Tab & Dynamic Island 1-Click RAM Jump (`src-tauri/src/cleaner/processes.rs`, `ProcessesTab.tsx`, `SystemGlanceStrip.tsx`, `dashboard.rs`)**:
   - Added a Microsoft PC Manager-style **Processes / Tiến trình** sub-tab inside **Cleaner** grouping multi-process apps by executable with real `.exe` icons, PE `FileDescription`/`ProductName` labels, Task-Manager-accurate `PrivateWorkingSetSize` RAM totals, search filter, Open File Location, graceful 2-phase `WM_CLOSE` → `TerminateProcess` closing, hardcoded Windows & Kestrel process-tree protection, and 0% background CPU (polls every 3s only while the tab is open).
   - Made the **`RAM xx%`** indicator on Dynamic Island's `SystemGlanceStrip` clickable to jump straight to Dashboard → **Cleaner → Processes** (`cleaner:processes`).
+
+### Fixed
+- **Rectangular Shadow Halo Around Edge-Docked Side Notch (`src/index.css`, `src/components/Island.tsx`, `src-tauri/src/island.rs`)**:
+  - Replaced the oversized `38px`-blur outer box-shadow (which clipped sharply against the compact Side Notch transparent window bounds over light backgrounds) with a tight fade-in-bounds elevation shadow (`--island-side-shadow` & `--island-shadow`), gave Side Notch windows extra transparent shadow fade margin (`74×162` / `78×190`), and removed redundant outer `backdrop-blur-xl` on the transparent WebView2 host.
 
 ## [0.9.2] - 2026-12-16
 

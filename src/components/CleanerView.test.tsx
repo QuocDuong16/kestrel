@@ -193,15 +193,36 @@ describe("CleanerView", () => {
     expect(await screen.findByText("NTFS $MFT")).toBeInTheDocument();
     expect(screen.getByTestId("disk-treemap-container")).toBeInTheDocument();
 
-    // Switch to Top Files mode and verify preview ISO appears
-    fireEvent.click(screen.getByTestId("disk-mode-files"));
+    // Inline expand "Users" folder (node 1) via chevron ▸ without leaving root view
+    fireEvent.click(screen.getByTestId("disk-expand-1"));
     expect(
       await screen.findByText("ubuntu-26.04.1-desktop-amd64.iso"),
     ).toBeInTheDocument();
 
+    // Export CSV report
+    fireEvent.click(screen.getByTestId("disk-export-csv-btn"));
+    expect(
+      await screen.findByText(/Exported CSV: kestrel-disk-report\.csv/i),
+    ).toBeInTheDocument();
+
+    // Switch to Top Files mode & test age filter
+    fireEvent.click(screen.getByTestId("disk-mode-files"));
+    expect(
+      await screen.findByText("ubuntu-26.04.1-desktop-amd64.iso"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("disk-age-filter-30"));
+
     // Switch to File Types breakdown
     fireEvent.click(screen.getByTestId("disk-mode-types"));
     expect(await screen.findByText(".vhdx")).toBeInTheDocument();
+
+    // Switch to Duplicates view -> runs 3-stage $MFT + SHA-256 finder
+    fireEvent.click(screen.getByTestId("disk-mode-duplicates"));
+    expect(
+      await screen.findByText("ubuntu-26.04.1-desktop-amd64 (copy).iso"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("dup-select-extras-btn"));
+    expect(screen.getByTestId("dup-trash-selected-btn")).not.toBeDisabled();
   });
 
   it("shows In-Use Apps banner for running apps and executes Close & Clean", async () => {

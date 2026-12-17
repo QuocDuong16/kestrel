@@ -1752,14 +1752,16 @@ export function Island() {
             setPinned(true);
           }
         }}
-        className={`relative overflow-hidden border bg-island-bg text-island-ink backdrop-blur-xl will-change-[width,height,border-radius] transition-colors ${
+        className={`relative overflow-hidden border bg-island-bg text-island-ink will-change-[width,height,border-radius] transition-colors ${
           dragActive || fileDragActive || activeIntercept !== null || draggingWindow
             ? "border-island-sky ring-2 ring-island-sky/35"
             : "border-island-border"
         }`}
         style={{
           transform: "translateZ(0)",
-          boxShadow: "var(--island-shadow)",
+          boxShadow: isSideNotch
+            ? "var(--island-side-shadow)"
+            : "var(--island-shadow)",
         }}
       >
         <div

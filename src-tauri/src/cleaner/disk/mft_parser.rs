@@ -771,7 +771,7 @@ mod tests {
         // Allocated = 200 MB (counted ONCE despite 2 hardlinks!) + 4,194,304 ($MFT metadata)
         assert_eq!(summary.total_allocated_bytes, 200_000_000 + 4_194_304);
         // Should prefer Win32 long name over DOS 8.3 alias
-        let hits = arena.search_files("BigGameAssets*", 0, None, None, 10);
+        let hits = arena.search_files("BigGameAssets*", 0, None, None, None, 10);
         assert_eq!(hits.len(), 2);
         assert_eq!(hits.iter().filter(|h| !h.is_hardlink_dup).count(), 1);
         assert_eq!(hits.iter().filter(|h| h.is_hardlink_dup).count(), 1);

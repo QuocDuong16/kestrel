@@ -1,5 +1,6 @@
 export const DEFAULT_SETTINGS = {
   enabled: true,
+  floatingVideoButton: true,
   minSizeMb: 1,
   interceptUnknownSize: true,
   alwaysInterceptKnownTypes: true,
