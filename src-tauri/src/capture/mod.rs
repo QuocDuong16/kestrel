@@ -160,12 +160,11 @@ fn close_screenshot_window_and_restore(app: &AppHandle) {
 /// Captures a frozen Virtual Screen frame (~20ms) and opens the lazy full-screen `screenshot`
 /// overlay WebView. Must run off the main UI thread (use `start_screen_capture_async` from tray/hotkeys).
 pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String> {
-    if let Some(existing) = app.get_webview_window(SCREENSHOT_WINDOW_LABEL) {
-        let _ = existing.show();
-        let _ = existing.set_focus();
-        if let Some(meta) = app.state::<CaptureSessionState>().current_meta() {
-            return Ok(meta);
-        }
+    if app.get_webview_window(SCREENSHOT_WINDOW_LABEL).is_some()
+        && let Some(meta) = app.state::<CaptureSessionState>().current_meta()
+    {
+        reveal_capture_overlay(app);
+        return Ok(meta);
     }
 
     let state = app.state::<AppState>();
@@ -312,12 +311,12 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         raw.height,
     );
 
-    // Safety net: if the frontend hasn't signaled reveal within 3 seconds, reveal anyway so the
+    // Safety net: if the frontend hasn't signaled reveal within 1.2s, reveal anyway so the
     // overlay can never remain invisibly stuck.
     let app_for_fallback = app.clone();
     let expected_frame_id = meta.id.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
         let still_same_frame = app_for_fallback
             .state::<CaptureSessionState>()
             .current_meta()
@@ -343,6 +342,8 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
 
 /// Reveals the hidden `screenshot` overlay once React has decoded and painted the frozen frame
 /// onto the HTML5 `<canvas>`, eliminating the black WebView2 startup flash completely.
+/// Dispatches onto the main UI thread so Win32 `AttachThreadInput` + `SetActiveWindow` +
+/// `SetFocus` execute on the thread that owns the overlay HWND.
 pub fn reveal_capture_overlay(app: &AppHandle) {
     let Some(window) = app.get_webview_window(SCREENSHOT_WINDOW_LABEL) else {
         return;
@@ -350,22 +351,24 @@ pub fn reveal_capture_overlay(app: &AppHandle) {
     let Some(meta) = app.state::<CaptureSessionState>().current_meta() else {
         return;
     };
-    #[cfg(target_os = "windows")]
-    win::reveal_capture_overlay_window(
-        &window,
-        meta.virtual_x,
-        meta.virtual_y,
-        meta.width,
-        meta.height,
-    );
-    #[cfg(not(target_os = "windows"))]
-    mock::reveal_capture_overlay_window(
-        &window,
-        meta.virtual_x,
-        meta.virtual_y,
-        meta.width,
-        meta.height,
-    );
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "windows")]
+        win::reveal_capture_overlay_window(
+            &window,
+            meta.virtual_x,
+            meta.virtual_y,
+            meta.width,
+            meta.height,
+        );
+        #[cfg(not(target_os = "windows"))]
+        mock::reveal_capture_overlay_window(
+            &window,
+            meta.virtual_x,
+            meta.virtual_y,
+            meta.width,
+            meta.height,
+        );
+    });
 }
 
 /// Spawns `start_screen_capture` off the main UI thread so global hotkeys and tray callbacks

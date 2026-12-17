@@ -14,6 +14,7 @@ import type { InstalledApp } from "../../lib/tauri";
 import { AppIconBadge } from "./UninstallerShared";
 import {
   SELECT_CLASS,
+  formatDisplayAppName,
   formatInstallDate,
   isKnownStoreBloatware,
   type SizeFilter,
@@ -77,80 +78,60 @@ export function AppListPanel({
   const { tx } = useI18n();
   return (
     <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
-      <div className="grid grid-cols-1 gap-3 border-b border-border-subtle p-4 md:grid-cols-12">
-        <div className="md:col-span-5">
-          <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
-            {tx("Application", "Ứng dụng")}
-          </label>
-          <div className="flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
-            <MagnifyingGlass className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder={tx(
-                "Search installed apps or publisher...",
-                "Tìm tên ứng dụng hoặc nhà phát hành...",
-              )}
-              aria-label="Filter installed applications"
-              className="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-ink-muted focus:outline-none"
-            />
-          </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-3.5 py-2.5">
+        <div className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 transition-colors focus-within:border-sky-accent">
+          <MagnifyingGlass className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder={tx(
+              "Search installed apps or publisher...",
+              "Tìm tên ứng dụng hoặc nhà phát hành...",
+            )}
+            aria-label="Filter installed applications"
+            className="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-ink-muted focus:outline-none"
+          />
         </div>
 
-        <div className="md:col-span-3">
-          <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
-            {tx("Publisher", "Nhà phát hành")}
-          </label>
-          <select
-            aria-label="Filter by publisher"
-            value={publisherFilter}
-            onChange={(event) => onPublisherChange(event.target.value)}
-            className={SELECT_CLASS}
-          >
-            <option value="all">{tx("All publishers", "Tất cả nhà phát hành")}</option>
-            {publishers.map((pub) => (
-              <option key={pub} value={pub}>
-                {pub}
-              </option>
-            ))}
-          </select>
-        </div>
+        <select
+          aria-label="Filter by publisher"
+          value={publisherFilter}
+          onChange={(event) => onPublisherChange(event.target.value)}
+          className={`${SELECT_CLASS} !w-44 shrink-0`}
+        >
+          <option value="all">{tx("All publishers", "Tất cả nhà phát hành")}</option>
+          {publishers.map((pub) => (
+            <option key={pub} value={pub}>
+              {pub}
+            </option>
+          ))}
+        </select>
 
-        <div className="md:col-span-2">
-          <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
-            {tx("Minimum size", "Dung lượng tối thiểu")}
-          </label>
-          <select
-            aria-label="Filter by size"
-            value={sizeFilter}
-            onChange={(event) =>
-              onSizeChange(event.target.value as SizeFilter)
-            }
-            className={SELECT_CLASS}
-          >
-            <option value="all">{tx("All sizes", "Mọi dung lượng")}</option>
-            <option value="50mb">&gt; 50 MB</option>
-            <option value="200mb">&gt; 200 MB</option>
-            <option value="500mb">&gt; 500 MB</option>
-          </select>
-        </div>
+        <select
+          aria-label="Filter by size"
+          value={sizeFilter}
+          onChange={(event) =>
+            onSizeChange(event.target.value as SizeFilter)
+          }
+          className={`${SELECT_CLASS} !w-36 shrink-0`}
+        >
+          <option value="all">{tx("All sizes", "Mọi dung lượng")}</option>
+          <option value="50mb">&gt; 50 MB</option>
+          <option value="200mb">&gt; 200 MB</option>
+          <option value="500mb">&gt; 500 MB</option>
+        </select>
 
-        <div className="md:col-span-2">
-          <label className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
-            {tx("Sort", "Sắp xếp")}
-          </label>
-          <select
-            aria-label="Sort applications"
-            value={sortOrder}
-            onChange={(event) => onSortChange(event.target.value as SortOrder)}
-            className={SELECT_CLASS}
-          >
-            <option value="name">{tx("Name A–Z", "Tên A–Z")}</option>
-            <option value="size-desc">{tx("Largest first", "Nặng nhất trước")}</option>
-            <option value="date-desc">{tx("Newest installed", "Mới cài gần nhất")}</option>
-          </select>
-        </div>
+        <select
+          aria-label="Sort applications"
+          value={sortOrder}
+          onChange={(event) => onSortChange(event.target.value as SortOrder)}
+          className={`${SELECT_CLASS} !w-40 shrink-0`}
+        >
+          <option value="name">{tx("Name A–Z", "Tên A–Z")}</option>
+          <option value="size-desc">{tx("Largest first", "Nặng nhất trước")}</option>
+          <option value="date-desc">{tx("Newest installed", "Mới cài gần nhất")}</option>
+        </select>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11px] text-ink-muted">
@@ -295,6 +276,7 @@ export function AppListPanel({
             const dateLabel = formatInstallDate(app.installDate);
             const bloat = isKnownStoreBloatware(app);
             const checked = batchSelectedIds.has(app.id);
+            const prettyName = formatDisplayAppName(app);
             return (
               <li
                 key={app.id}
@@ -302,7 +284,7 @@ export function AppListPanel({
                 onClick={
                   batchMode ? () => onToggleBatchSelect(app.id) : undefined
                 }
-                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                className={`flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
                   batchMode ? "cursor-pointer" : ""
                 } ${checked ? "bg-sky-soft/45" : "hover:bg-row-hover"}`}
               >
@@ -321,8 +303,15 @@ export function AppListPanel({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-ink">
-                        {app.displayName}
+                      <span
+                        className="truncate text-[13px] font-medium text-ink"
+                        title={
+                          prettyName !== app.displayName
+                            ? app.displayName
+                            : undefined
+                        }
+                      >
+                        {prettyName}
                       </span>
                       {bloat && (
                         <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
@@ -340,28 +329,31 @@ export function AppListPanel({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-muted">
-                      <span>
+                    <div className="mt-0.5 flex items-center gap-x-2 overflow-hidden text-[11.5px] text-ink-muted">
+                      <span className="shrink-0">
                         {app.publisher ?? tx("Unknown publisher", "Không rõ nhà phát hành")}
                       </span>
                       {app.estimatedSizeKb > 0 && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-medium text-ink-secondary tabular-nums">
+                          <span className="shrink-0" aria-hidden="true">·</span>
+                          <span className="shrink-0 font-medium text-ink-secondary tabular-nums">
                             {formatBytes(app.estimatedSizeKb * 1024)}
                           </span>
                         </>
                       )}
                       {dateLabel && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{dateLabel}</span>
+                          <span className="shrink-0" aria-hidden="true">·</span>
+                          <span className="shrink-0 tabular-nums">{dateLabel}</span>
                         </>
                       )}
                       {app.installLocation && (
                         <>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate font-mono text-[11px]">
+                          <span className="shrink-0" aria-hidden="true">·</span>
+                          <span
+                            className="min-w-0 truncate font-mono text-[11px] text-ink-muted/80"
+                            title={app.installLocation}
+                          >
                             {app.installLocation}
                           </span>
                         </>

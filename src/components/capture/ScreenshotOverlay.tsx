@@ -178,6 +178,7 @@ export function ScreenshotOverlay() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [imageReady, setImageReady] = useState(false);
 
+  const overlayRootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const samplerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -371,11 +372,17 @@ export function ScreenshotOverlay() {
     paintOverlay();
     if (imageReady && !revealedRef.current) {
       revealedRef.current = true;
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          void revealCaptureOverlay();
+      // Chromium/WebView2 throttles `requestAnimationFrame` on hidden (`visible: false`) windows,
+      // so using nested rAF here would stall until Rust's fallback timer or a manual click.
+      // Reveal on a short macrotask right after React commits + synchronous `paintOverlay()`,
+      // then focus the overlay container so drag/Esc/shortcuts work on the very first input.
+      window.setTimeout(() => {
+        paintOverlay();
+        void revealCaptureOverlay().then(() => {
+          window.focus();
+          overlayRootRef.current?.focus({ preventScroll: true });
         });
-      });
+      }, 16);
     }
   }, [activeTool, annotations, frameMeta, imageReady, paintOverlay, selection, viewport]);
 
@@ -389,10 +396,17 @@ export function ScreenshotOverlay() {
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => {
-        if (!active) return;
-        imageRef.current = img;
-        setFrameSrc(src);
-        setImageReady(true);
+        const finalize = () => {
+          if (!active) return;
+          imageRef.current = img;
+          setFrameSrc(src);
+          setImageReady(true);
+        };
+        if (typeof img.decode === "function") {
+          void img.decode().catch(() => undefined).finally(finalize);
+        } else {
+          finalize();
+        }
       };
       img.onerror = () => {
         if (!active) return;
@@ -1166,9 +1180,11 @@ export function ScreenshotOverlay() {
 
   return (
     <div
+      ref={overlayRootRef}
+      tabIndex={-1}
       data-testid="screenshot-overlay"
       onContextMenu={handleContextMenu}
-      className="fixed inset-0 h-screen w-screen overflow-hidden select-none bg-[#0C0D16]"
+      className="fixed inset-0 h-screen w-screen overflow-hidden select-none bg-[#0C0D16] outline-none"
     >
       {/* Layer 1: Static GPU-composited frozen desktop screenshot (painted ONCE, 0 redraws!) */}
       {frameSrc && (

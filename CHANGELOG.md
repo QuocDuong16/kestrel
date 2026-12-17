@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] - 2026-12-17
+
+### Fixed
+- **Instant `Alt+S` Capture Mode Activation & Foreground Focus (`src-tauri/src/capture/win.rs`, `src-tauri/src/capture/mod.rs`, `src/components/capture/ScreenshotOverlay.tsx`)**:
+  - Replaced the hidden-window nested `requestAnimationFrame` reveal trigger (which Chromium/WebView2 throttles while `visible: false`) with immediate `img.decode()` + synchronous canvas paint + short macrotask reveal and automatic DOM container focus.
+  - Dispatched `reveal_capture_overlay` onto the main UI thread with Win32 `AttachThreadInput` + `SetWindowPos(HWND_TOPMOST)` + `ShowWindow` + `BringWindowToTop` + `SetForegroundWindow` + `SetActiveWindow` + `SetFocus`, eliminating the wasted activation click previously required before dragging or pressing `Esc` / `I` / `Q`.
+- **NTFS `$BadClus` Sparse Virtual Stream Inflation (`src-tauri/src/cleaner/disk/mft_parser.rs`)**:
+  - Skipped NTFS MFT Record 8 (`$BadClus`) and named virtual streams (`name_len > 0`) on core NTFS metafiles (`target_id < 16`) so `$BadClus:$Bad`'s virtual volume-sized sparse extent (e.g. `180 GB`) no longer distorts Disk Analyzer totals or Treemap proportions.
+
+### Improved
+- **Disk Analyzer & Full-Dashboard UI Polish (`DiskAnalyzerTab.tsx`, `CleanerView.tsx`, `UninstallerView.tsx`, `AppListPanel.tsx`, `BrokenShortcutsPanel.tsx`, `DownloadsView.tsx`, `SettingsView.tsx`)**:
+  - Redesigned **Disk Analyzer** into a compact single-row volume `<select>` control bar, slim mode/telemetry strip, and integrated Breadcrumb/Sort/Split-View (`Columns` / `Rows`) Tree & Treemap workbench with auto-scroll-to-top and explicit folder-zoom buttons.
+  - Widened Dashboard workbenches (`Cleaner`, `Uninstaller`, `Downloads`) from `max-w-5xl` to **`max-w-[1440px]`** (and `Settings` to `max-w-4xl`) so maximized monitors use screen width cleanly instead of leaving wide empty side margins.
+  - Collapsed the **Uninstaller** stacked filter header into a single-row inline bar, aligned the Refresh button with the 3-tab bar, humanized single-token PascalCase Microsoft Store package names (e.g. `BingNews` → `Bing News`, `MicrosoftPCManager` → `Microsoft PC Manager`), kept long `WindowsApps` install paths single-line truncated, and replaced the cavernous **Broken Shortcuts** empty panel with a balanced card featuring audit summary chips.
+
 ## [0.10.0] - 2026-12-17
 
 ### Added

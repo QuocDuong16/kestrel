@@ -23,21 +23,22 @@ use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
 };
 use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, VK_CONTROL, VK_ESCAPE,
+    GetKeyState, ReleaseCapture, SetActiveWindow, SetFocus, VK_CONTROL, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HTCAPTION,
-    HWND_TOPMOST, IDC_SIZEALL, LWA_ALPHA, LWA_COLORKEY, LoadCursorW, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_POPUP, WS_VISIBLE,
+    GWLP_USERDATA, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HTCAPTION, HWND_TOPMOST, IDC_SIZEALL, LWA_ALPHA,
+    LWA_COLORKEY, LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -267,7 +268,9 @@ pub fn prepare_capture_overlay_bounds(
 }
 
 /// Reveals the already-painted `screenshot` overlay window across the full Virtual Screen
-/// with zero black-screen flash, bringing it topmost with keyboard focus.
+/// with zero black-screen flash, bypassing Windows' background foreground lock via
+/// `AttachThreadInput` so the very first click/drag or shortcut (`Esc`, `I`, `Q`) registers
+/// immediately without a wasted activation click. Must be called on the UI/main thread.
 pub fn reveal_capture_overlay_window(
     window: &WebviewWindow,
     virtual_x: i32,
@@ -277,8 +280,19 @@ pub fn reveal_capture_overlay_window(
 ) {
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
-        // SAFETY: `hwnd` is a valid top-level WebviewWindow handle owned by Tauri.
+        // SAFETY: `hwnd` is a valid top-level WebviewWindow handle owned by Tauri on the UI thread.
         unsafe {
+            let fg_hwnd = GetForegroundWindow();
+            let current_tid = GetCurrentThreadId();
+            let fg_tid = if !fg_hwnd.0.is_null() {
+                GetWindowThreadProcessId(fg_hwnd, None)
+            } else {
+                0
+            };
+            let attached = fg_tid != 0
+                && fg_tid != current_tid
+                && AttachThreadInput(fg_tid, current_tid, true).as_bool();
+
             let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOPMOST),
@@ -291,6 +305,12 @@ pub fn reveal_capture_overlay_window(
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
+            let _ = SetActiveWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+
+            if attached {
+                let _ = AttachThreadInput(fg_tid, current_tid, false);
+            }
         }
     }
     let _ = window.set_focus();

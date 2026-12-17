@@ -120,6 +120,38 @@ const STORE_BLOATWARE_PATTERNS = [
   "microsoft.gamingservices",
 ];
 
+const PRESERVED_CAMEL_BRANDS = new Set([
+  "whatsapp",
+  "onedrive",
+  "onenote",
+  "powershell",
+  "github",
+  "youtube",
+  "tiktok",
+  "linkedin",
+  "icloud",
+  "itunes",
+  "openai",
+  "chatgpt",
+  "clipchamp",
+]);
+
+/** Humanizes single-token PascalCase Microsoft Store package names for readability. */
+export function formatDisplayAppName(app: InstalledApp): string {
+  const raw = app.displayName.trim();
+  if (
+    (app.hive !== "appx" && !app.packageFullName) ||
+    raw.includes(" ") ||
+    raw.length < 5 ||
+    PRESERVED_CAMEL_BRANDS.has(raw.toLowerCase())
+  ) {
+    return raw;
+  }
+  return raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+}
+
 /** Returns `true` if a Microsoft Store / Appx package matches known pre-installed bloatware. */
 export function isKnownStoreBloatware(app: InstalledApp): boolean {
   if (app.hive !== "appx" && !app.packageFullName) {

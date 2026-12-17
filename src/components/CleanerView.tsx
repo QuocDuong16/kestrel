@@ -1075,10 +1075,10 @@ export function CleanerView({
   return (
     <section
       aria-labelledby="cleaner-heading"
-      className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4"
+      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-3"
     >
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-2.5">
         <div>
           <h2
             id="cleaner-heading"
@@ -1116,7 +1116,7 @@ export function CleanerView({
 
       {/* Unified Live Health Strip: RAM + System Drive C: in one hairline-divided panel */}
       <div className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel md:grid-cols-2 md:divide-x md:divide-y-0">
-        <div className="px-4 py-3">
+        <div className="px-4 py-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <Memory className="h-4 w-4 text-sky-text" weight="duotone" />
@@ -1148,7 +1148,7 @@ export function CleanerView({
           </div>
         </div>
 
-        <div className="px-4 py-3">
+        <div className="px-4 py-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <HardDrive className="h-4 w-4 text-sky-text" weight="duotone" />

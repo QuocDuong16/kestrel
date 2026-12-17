@@ -214,9 +214,9 @@ export function SettingsView({
   return (
     <section
       aria-labelledby="settings-heading"
-      className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5"
+      className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4"
     >
-      <header className="border-b border-border-subtle pb-4">
+      <header className="border-b border-border-subtle pb-3">
         <h2
           id="settings-heading"
           className="text-base font-semibold tracking-tight text-ink"

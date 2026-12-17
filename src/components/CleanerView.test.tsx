@@ -187,7 +187,7 @@ describe("CleanerView", () => {
 
     // Switch to Disk Analyzer tab and run NTFS $MFT scan
     fireEvent.click(screen.getByTestId("cleaner-tab-disk"));
-    expect(await screen.findByTestId("disk-volume-C")).toBeInTheDocument();
+    expect(await screen.findByTestId("disk-volume-select")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("disk-scan-now-btn"));
 
     expect(await screen.findByText("NTFS $MFT")).toBeInTheDocument();

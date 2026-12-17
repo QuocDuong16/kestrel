@@ -1,10 +1,12 @@
 import {
   ArrowLeft,
+  ArrowRight,
   CaretDown,
   CaretRight,
   ChartPieSlice,
   CheckCircle,
   CircleNotch,
+  Columns,
   CopySimple,
   DownloadSimple,
   File,
@@ -15,12 +17,13 @@ import {
   ListBullets,
   LockSimple,
   MagnifyingGlass,
+  Rows,
   SquaresFour,
   Trash,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -196,12 +199,22 @@ export function DiskAnalyzerTab({
   const { tx } = useI18n();
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [showTreemap, setShowTreemap] = useState(true);
+  const [splitLayout, setSplitLayout] = useState<"stack" | "side">("stack");
   const [selectedFilePaths, setSelectedFilePaths] = useState<Set<string>>(
     () => new Set(),
   );
   const [selectedDupPaths, setSelectedDupPaths] = useState<Set<string>>(
     () => new Set(),
   );
+  const treeListRef = useRef<HTMLUListElement | null>(null);
+
+  // Always reset tree scroll to top when switching folders or sort order so the heaviest items are immediately visible.
+  const currentParentId = childrenPage?.parent.id ?? null;
+  useEffect(() => {
+    if (treeListRef.current) {
+      treeListRef.current.scrollTop = 0;
+    }
+  }, [currentParentId, sortBy]);
 
   const selectedSearchBytes = useMemo(
     () =>
@@ -283,6 +296,11 @@ export function DiskAnalyzerTab({
   const breadcrumbs = childrenPage?.breadcrumbs ?? [];
   const parentCrumb =
     breadcrumbs.length >= 2 ? breadcrumbs[breadcrumbs.length - 2] : null;
+  const isCustomFolder =
+    Boolean(selectedTarget) &&
+    !volumes.some(
+      (v) => v.rootPath.toLowerCase() === selectedTarget.toLowerCase(),
+    );
 
   const renderTreeRows = (items: DiskNodeItem[], depth: number) =>
     items.map((item) => {
@@ -293,7 +311,7 @@ export function DiskAnalyzerTab({
       const expandedKids = inlineChildrenMap[item.id];
       const isExpanded = Array.isArray(expandedKids);
       const isExpanding = expandingNodeId === item.id;
-      const indentPx = Math.min(depth, 4) * 18;
+      const indentPx = Math.min(depth, 4) * 16;
 
       return (
         <Fragment key={`${depth}-${item.id}`}>
@@ -305,8 +323,8 @@ export function DiskAnalyzerTab({
                 onNavigateFolder(item.id);
               }
             }}
-            className={`grid cursor-pointer grid-cols-[minmax(0,1fr)_120px_96px_68px_72px] items-center gap-2 px-3.5 py-2 text-xs transition-colors ${
-              isSelected ? "bg-sky-soft/60" : "hover:bg-row-hover"
+            className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_104px_86px_58px_86px] items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+              isSelected ? "bg-sky-soft/65" : "hover:bg-row-hover"
             }`}
           >
             <div
@@ -375,7 +393,7 @@ export function DiskAnalyzerTab({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-recessed">
                 <div
                   className="h-full rounded-full"
@@ -385,12 +403,12 @@ export function DiskAnalyzerTab({
                   }}
                 />
               </div>
-              <span className="w-10 text-right font-mono text-[11px] tabular-nums text-ink-secondary">
+              <span className="w-9 text-right font-mono text-[10.5px] tabular-nums text-ink-secondary">
                 {item.percentOfParent.toFixed(1)}%
               </span>
             </div>
 
-            <span className="text-right font-mono font-semibold tabular-nums text-ink">
+            <span className="text-right font-mono text-[11.5px] font-semibold tabular-nums text-ink">
               {formatBytes(item.allocatedBytes)}
             </span>
 
@@ -399,6 +417,20 @@ export function DiskAnalyzerTab({
             </span>
 
             <div className="flex items-center justify-end gap-1">
+              {item.isDir && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedNodeId(null);
+                    onNavigateFolder(item.id);
+                  }}
+                  title={tx("Open folder in view & map", "Mở sâu thư mục này")}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-sky-accent hover:border-sky-accent/50"
+                >
+                  <ArrowRight className="h-3 w-3" weight="bold" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -425,7 +457,7 @@ export function DiskAnalyzerTab({
                       )
                     : tx("Move to Recycle Bin", "Chuyển vào Thùng rác")
                 }
-                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-status-error hover:bg-status-error-soft disabled:cursor-not-allowed disabled:opacity-35"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-status-error hover:bg-status-error-soft disabled:cursor-not-allowed disabled:opacity-30"
               >
                 <Trash className="h-3.5 w-3.5" />
               </button>
@@ -439,145 +471,150 @@ export function DiskAnalyzerTab({
     });
 
   return (
-    <div className="flex flex-col gap-3.5" data-testid="disk-analyzer-tab">
-      {/* Volume selector & scan controls */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-panel p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {volumes.map((vol) => {
-              const active =
-                selectedTarget.toLowerCase() === vol.rootPath.toLowerCase();
-              return (
-                <button
-                  key={vol.rootPath}
-                  type="button"
-                  data-testid={`disk-volume-${vol.driveLetter.replace(":", "")}`}
-                  disabled={scanning}
-                  onClick={() => onSelectTarget(vol.rootPath)}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors disabled:opacity-50 ${
-                    active
-                      ? "border-sky-accent bg-sky-soft text-sky-text"
-                      : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                  }`}
-                >
-                  <HardDrive className="h-3.5 w-3.5 shrink-0" weight="duotone" />
-                  <span className="font-semibold text-ink">
-                    {vol.driveLetter}
-                  </span>
-                  {vol.label && (
-                    <span className="max-w-28 truncate text-[11px] opacity-80">
-                      {vol.label}
-                    </span>
-                  )}
-                  <span className="rounded bg-panel/80 px-1 py-0.5 font-mono text-[10px] text-ink-muted">
-                    {vol.filesystem || "DISK"}
-                  </span>
-                  <span className="font-mono text-[10.5px] tabular-nums opacity-85">
-                    {Math.round(vol.usedPercent)}%
-                  </span>
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
+    <div className="flex flex-col gap-2.5" data-testid="disk-analyzer-tab">
+      {/* Unified compact 1-row control bar (scales cleanly for 1..12 drives!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-panel px-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="relative flex items-center">
+            <HardDrive
+              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-sky-accent"
+              weight="duotone"
+            />
+            <select
+              data-testid="disk-volume-select"
+              aria-label={tx("Select drive to analyze", "Chọn ổ đĩa để phân tích")}
               disabled={scanning}
-              onClick={onPickFolder}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-recessed px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-sky-accent hover:text-ink disabled:opacity-50"
+              value={isCustomFolder ? "__custom__" : selectedTarget}
+              onChange={(e) => {
+                if (e.target.value !== "__custom__") {
+                  onSelectTarget(e.target.value);
+                }
+              }}
+              className="h-8 max-w-xs cursor-pointer rounded-lg border border-border-subtle bg-recessed pr-7 pl-8 text-xs font-medium text-ink outline-none transition-colors hover:border-border-strong focus:border-sky-accent disabled:opacity-50"
             >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>{tx("Choose Folder...", "Chọn thư mục...")}</span>
-            </button>
+              {volumes.map((vol) => (
+                <option key={vol.rootPath} value={vol.rootPath}>
+                  {vol.driveLetter}
+                  {vol.label ? ` ${vol.label}` : ""} ·{" "}
+                  {vol.filesystem || "DISK"} · {Math.round(vol.usedPercent)}% (
+                  {formatBytes(vol.usedBytes)} / {formatBytes(vol.totalBytes)})
+                </option>
+              ))}
+              {isCustomFolder && (
+                <option value="__custom__">
+                  {tx("Folder:", "Thư mục:")} {selectedTarget}
+                </option>
+              )}
+            </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={onPickFolder}
+            title={tx("Analyze a specific folder", "Chọn 1 thư mục cụ thể để phân tích")}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>{tx("Folder...", "Thư mục...")}</span>
+          </button>
+
+          {scanning ? (
             <button
               type="button"
-              data-testid="disk-empty-recycle-bin-btn"
-              onClick={onOpenEmptyRecycleBin}
-              disabled={scanning || trashing}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+              onClick={onCancelScan}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-status-error/40 bg-status-error-soft px-3 text-xs font-semibold text-status-error transition-opacity hover:opacity-90"
             >
-              <Trash className="h-3.5 w-3.5 text-ink-secondary" />
+              <X className="h-3.5 w-3.5" />
+              <span>{tx("Cancel", "Hủy")}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="disk-scan-now-btn"
+              onClick={() => onScan()}
+              disabled={!selectedTarget || trashing}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+            >
+              <Lightning className="h-3.5 w-3.5" weight="fill" />
               <span>
-                {recycleBin.sizeBytes > 0
-                  ? tx(
-                      `Recycle Bin (${formatBytes(recycleBin.sizeBytes)})`,
-                      `Thùng rác (${formatBytes(recycleBin.sizeBytes)})`,
-                    )
-                  : tx("Recycle Bin (Empty)", "Thùng rác (Trống)")}
+                {summary &&
+                summary.rootPath.toLowerCase() === selectedTarget.toLowerCase()
+                  ? tx("Rescan", "Quét lại")
+                  : tx("Analyze", "Phân tích")}
               </span>
             </button>
-
-            {scanning ? (
-              <button
-                type="button"
-                onClick={onCancelScan}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-status-error/40 bg-status-error-soft px-3 text-xs font-semibold text-status-error transition-opacity hover:opacity-90"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>{tx("Cancel", "Hủy quét")}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="disk-scan-now-btn"
-                onClick={() => onScan()}
-                disabled={!selectedTarget || trashing}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
-              >
-                <Lightning className="h-3.5 w-3.5" weight="fill" />
-                <span>
-                  {summary &&
-                  summary.rootPath.toLowerCase() === selectedTarget.toLowerCase()
-                    ? tx("Rescan", "Quét lại")
-                    : tx("Analyze Space", "Phân tích ổ đĩa")}
-                </span>
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
-        {selectedTarget &&
-          !volumes.some(
-            (v) => v.rootPath.toLowerCase() === selectedTarget.toLowerCase(),
-          ) && (
-            <div className="flex items-center gap-2 rounded-lg bg-recessed px-2.5 py-1.5 font-mono text-[11px] text-ink-secondary">
-              <Folder className="h-3.5 w-3.5 shrink-0 text-sky-accent" />
-              <span className="truncate">{selectedTarget}</span>
-            </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {summary && (
+            <button
+              type="button"
+              data-testid="disk-export-csv-btn"
+              disabled={exportingCsv}
+              onClick={onExportCsv}
+              title={tx(
+                "Export report as Excel-ready CSV",
+                "Xuất báo cáo CSV mở bằng Excel",
+              )}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50"
+            >
+              <DownloadSimple className="h-3.5 w-3.5" />
+              <span>{tx("CSV", "Xuất CSV")}</span>
+            </button>
           )}
 
-        {scanning && (
-          <div className="flex flex-col gap-1.5 rounded-lg border border-sky-accent/30 bg-sky-soft/40 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 font-medium text-ink">
-                <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-accent" />
-                <span>
-                  {progress?.detail ||
-                    tx(
-                      "Scanning NTFS $MFT volume metadata...",
-                      "Đang đọc bảng NTFS $MFT siêu tốc...",
-                    )}
-                </span>
-              </div>
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-sky-text">
-                {progress ? `${progress.percent}%` : "..."}
+          <button
+            type="button"
+            data-testid="disk-empty-recycle-bin-btn"
+            onClick={onOpenEmptyRecycleBin}
+            disabled={scanning || trashing}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+          >
+            <Trash className="h-3.5 w-3.5 text-ink-secondary" />
+            <span>
+              {recycleBin.sizeBytes > 0
+                ? tx(
+                    `Recycle Bin (${formatBytes(recycleBin.sizeBytes)})`,
+                    `Thùng rác (${formatBytes(recycleBin.sizeBytes)})`,
+                  )
+                : tx("Recycle Bin", "Thùng rác")}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Live scan progress */}
+      {scanning && (
+        <div className="flex flex-col gap-1.5 rounded-xl border border-sky-accent/30 bg-sky-soft/40 px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-medium text-ink">
+              <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-accent" />
+              <span>
+                {progress?.detail ||
+                  tx(
+                    "Scanning NTFS $MFT volume metadata...",
+                    "Đang đọc bảng NTFS $MFT siêu tốc...",
+                  )}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-recessed">
-              <div
-                className="h-full rounded-full bg-sky-accent transition-all duration-200"
-                style={{ width: `${Math.max(8, progress?.percent ?? 15)}%` }}
-              />
-            </div>
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-sky-text">
+              {progress ? `${progress.percent}%` : "..."}
+            </span>
           </div>
-        )}
-      </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-recessed">
+            <div
+              className="h-full rounded-full bg-sky-accent transition-all duration-200"
+              style={{ width: `${Math.max(8, progress?.percent ?? 15)}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Trash confirmation banner */}
       {trashResult && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-2.5 text-xs text-ink">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-3.5 py-2 text-xs text-ink">
           <div className="flex items-center gap-2 font-medium text-status-ready">
             <CheckCircle className="h-4 w-4 shrink-0" weight="fill" />
             <span>
@@ -616,7 +653,7 @@ export function DiskAnalyzerTab({
 
       {/* CSV export confirmation banner */}
       {csvExportNote && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-accent/35 bg-sky-soft/45 px-4 py-2 text-xs text-ink">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-accent/35 bg-sky-soft/45 px-3.5 py-2 text-xs text-ink">
           <span className="truncate font-medium">
             {tx(`Exported CSV: ${csvExportNote}`, `Đã xuất CSV: ${csvExportNote}`)}
           </span>
@@ -679,51 +716,8 @@ export function DiskAnalyzerTab({
       {/* Main analysis workspace */}
       {summary && (
         <>
-          {/* Summary telemetry strip + 4-Mode View switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1 rounded-md border border-sky-accent/30 bg-sky-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-text">
-                <Lightning className="h-3 w-3" weight="fill" />
-                {summary.engine === "ntfs_mft"
-                  ? "NTFS $MFT"
-                  : tx("Parallel Scan", "Quét song song")}
-              </span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
-                {formatBytes(summary.totalAllocatedBytes)}
-              </span>
-              <span className="text-ink-muted">·</span>
-              <span className="text-ink-secondary tabular-nums">
-                {summary.totalFiles.toLocaleString()} {tx("files", "tệp")} ·{" "}
-                {summary.totalFolders.toLocaleString()} {tx("folders", "thư mục")}
-              </span>
-              <span className="text-ink-muted">·</span>
-              <span className="font-mono text-[11px] text-ink-muted">
-                {(summary.elapsedMs / 1000).toFixed(2)}s
-              </span>
-              <button
-                type="button"
-                data-testid="disk-export-csv-btn"
-                disabled={exportingCsv}
-                onClick={onExportCsv}
-                title={tx("Export report as Excel-ready CSV", "Xuất báo cáo CSV mở bằng Excel")}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50"
-              >
-                <DownloadSimple className="h-3 w-3" />
-                <span>{tx("Export CSV", "Xuất CSV")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClearCache}
-                title={tx(
-                  "Release scan tree from RAM",
-                  "Giải phóng cây quét khỏi RAM",
-                )}
-                className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
-              >
-                {tx("Release RAM", "Giải phóng RAM")}
-              </button>
-            </div>
-
+          {/* Single sleek row: 4 Mode Tabs on left + compact telemetry on right */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
             <div
               role="tablist"
               aria-label={tx("Disk analyzer view", "Chế độ xem phân tích đĩa")}
@@ -790,102 +784,172 @@ export function DiskAnalyzerTab({
                 <span>{tx("Duplicates", "Trùng lặp")}</span>
               </button>
             </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+              <span className="inline-flex items-center gap-1 rounded-md border border-sky-accent/30 bg-sky-soft px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-sky-text">
+                <Lightning className="h-3 w-3" weight="fill" />
+                {summary.engine === "ntfs_mft"
+                  ? "NTFS $MFT"
+                  : tx("Parallel", "Song song")}
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-ink">
+                {formatBytes(summary.totalAllocatedBytes)}
+              </span>
+              <span className="text-ink-muted">·</span>
+              <span className="text-ink-secondary tabular-nums">
+                {summary.totalFiles.toLocaleString()} {tx("files", "tệp")}
+              </span>
+              <span className="text-ink-muted">·</span>
+              <span className="font-mono text-[11px] text-ink-muted">
+                {(summary.elapsedMs / 1000).toFixed(2)}s
+              </span>
+              <button
+                type="button"
+                onClick={onClearCache}
+                title={tx(
+                  "Clear scan & release RAM",
+                  "Đóng kết quả & giải phóng RAM",
+                )}
+                aria-label={tx("Release RAM", "Giải phóng RAM")}
+                className="ml-0.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
-          {/* VIEW 1: INLINE EXPANDABLE TREE + INTERACTIVE TREEMAP */}
+          {/* VIEW 1: INTEGRATED TREE + INTERACTIVE TREEMAP WORKBENCH */}
           {viewMode === "tree" && childrenPage && (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-panel px-3.5 py-2">
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs">
-                  {parentCrumb && (
+            <div
+              className={
+                showTreemap && splitLayout === "side"
+                  ? "grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+                  : "flex flex-col gap-3"
+              }
+            >
+              {/* Folder/File Tree Card with integrated Breadcrumb + Sort header */}
+              <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-recessed/50 px-3 py-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs">
+                    {parentCrumb && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedNodeId(null);
+                          onNavigateFolder(parentCrumb.nodeId);
+                        }}
+                        title={tx("Up one folder", "Lên thư mục cha")}
+                        className="mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-ink-secondary hover:text-ink"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {breadcrumbs.map((crumb, idx) => {
+                      const isLast = idx === breadcrumbs.length - 1;
+                      return (
+                        <div
+                          key={crumb.nodeId}
+                          className="flex shrink-0 items-center gap-1"
+                        >
+                          {idx > 0 && <span className="text-ink-muted">/</span>}
+                          <button
+                            type="button"
+                            disabled={isLast}
+                            onClick={() => {
+                              setSelectedNodeId(null);
+                              onNavigateFolder(crumb.nodeId);
+                            }}
+                            className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[11.5px] transition-colors ${
+                              isLast
+                                ? "font-semibold text-ink"
+                                : "text-ink-secondary hover:bg-subtle hover:text-ink"
+                            }`}
+                          >
+                            {crumb.name}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5 text-xs">
+                    <select
+                      aria-label={tx("Sort items by", "Sắp xếp theo")}
+                      value={sortBy}
+                      onChange={(e) =>
+                        onChangeSortBy(e.target.value as DiskSortKey)
+                      }
+                      className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-panel px-2 text-[11px] text-ink outline-none focus:border-sky-accent"
+                    >
+                      <option value="size">
+                        {tx("Sort: Largest", "Sắp xếp: Dung lượng")}
+                      </option>
+                      <option value="files">
+                        {tx("Sort: Files", "Sắp xếp: Số tệp")}
+                      </option>
+                      <option value="name">
+                        {tx("Sort: Name", "Sắp xếp: Tên")}
+                      </option>
+                      <option value="modified">
+                        {tx("Sort: Modified", "Sắp xếp: Ngày sửa")}
+                      </option>
+                    </select>
+                    {showTreemap && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSplitLayout((prev) =>
+                            prev === "stack" ? "side" : "stack",
+                          )
+                        }
+                        title={
+                          splitLayout === "stack"
+                            ? tx("Side-by-side split view", "Chia 2 cột trái-phải")
+                            : tx("Stacked top-bottom view", "Xếp dọc trên-dưới")
+                        }
+                        className="hidden h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-panel text-ink-secondary transition-colors hover:text-ink lg:inline-flex"
+                      >
+                        {splitLayout === "stack" ? (
+                          <Columns className="h-3.5 w-3.5" />
+                        ) : (
+                          <Rows className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedNodeId(null);
-                        onNavigateFolder(parentCrumb.nodeId);
-                      }}
-                      title={tx("Up one folder", "Lên thư mục cha")}
-                      className="mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-ink-secondary hover:text-ink"
+                      onClick={() => setShowTreemap((prev) => !prev)}
+                      className={`h-7 cursor-pointer rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                        showTreemap
+                          ? "border-sky-accent/40 bg-sky-soft text-sky-text"
+                          : "border-border-subtle bg-panel text-ink-secondary hover:text-ink"
+                      }`}
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" />
+                      {showTreemap
+                        ? tx("Map On", "Bản đồ")
+                        : tx("Show Map", "Hiện bản đồ")}
                     </button>
-                  )}
-                  {breadcrumbs.map((crumb, idx) => {
-                    const isLast = idx === breadcrumbs.length - 1;
-                    return (
-                      <div
-                        key={crumb.nodeId}
-                        className="flex shrink-0 items-center gap-1"
-                      >
-                        {idx > 0 && <span className="text-ink-muted">/</span>}
-                        <button
-                          type="button"
-                          disabled={isLast}
-                          onClick={() => {
-                            setSelectedNodeId(null);
-                            onNavigateFolder(crumb.nodeId);
-                          }}
-                          className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[11.5px] transition-colors ${
-                            isLast
-                              ? "font-semibold text-ink"
-                              : "text-ink-secondary hover:bg-subtle hover:text-ink"
-                          }`}
-                        >
-                          {crumb.name}
-                        </button>
-                      </div>
-                    );
-                  })}
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 text-xs">
-                  <select
-                    aria-label={tx("Sort items by", "Sắp xếp theo")}
-                    value={sortBy}
-                    onChange={(e) =>
-                      onChangeSortBy(e.target.value as DiskSortKey)
-                    }
-                    className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-recessed px-2 text-[11.5px] text-ink outline-none focus:border-sky-accent"
-                  >
-                    <option value="size">
-                      {tx("Sort: Largest", "Sắp xếp: Dung lượng")}
-                    </option>
-                    <option value="files">
-                      {tx("Sort: File Count", "Sắp xếp: Số tệp")}
-                    </option>
-                    <option value="name">
-                      {tx("Sort: Name", "Sắp xếp: Tên")}
-                    </option>
-                    <option value="modified">
-                      {tx("Sort: Modified", "Sắp xếp: Ngày sửa")}
-                    </option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setShowTreemap((prev) => !prev)}
-                    className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink-secondary transition-colors hover:text-ink"
-                  >
-                    {showTreemap
-                      ? tx("Hide Map", "Ẩn bản đồ")
-                      : tx("Show Map", "Hiện bản đồ")}
-                  </button>
-                </div>
-              </div>
-
-              <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel">
-                <div className="grid grid-cols-[minmax(0,1fr)_120px_96px_68px_72px] items-center gap-2 border-b border-border-subtle bg-recessed/70 px-3.5 py-2 text-[11px] font-semibold text-ink-muted">
+                <div className="grid grid-cols-[minmax(0,1fr)_104px_86px_58px_86px] items-center gap-2 border-b border-border-subtle bg-recessed/30 px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
                   <span>{tx("Name", "Tên")}</span>
-                  <span>{tx("% of Folder", "% thư mục")}</span>
-                  <span className="text-right">
-                    {tx("Allocated", "Trên đĩa")}
-                  </span>
+                  <span>{tx("% Share", "% thư mục")}</span>
+                  <span className="text-right">{tx("Size", "Trên đĩa")}</span>
                   <span className="text-right">{tx("Files", "Số tệp")}</span>
                   <span className="text-right">{tx("Actions", "Thao tác")}</span>
                 </div>
 
-                <ul className="max-h-64 divide-y divide-border-subtle overflow-y-auto">
+                <ul
+                  ref={treeListRef}
+                  className={`divide-y divide-border-subtle overflow-y-auto ${
+                    !showTreemap || splitLayout === "side"
+                      ? "h-[410px]"
+                      : "h-[310px]"
+                  }`}
+                >
                   {childrenPage.items.length === 0 ? (
-                    <li className="px-4 py-8 text-center text-xs text-ink-muted">
+                    <li className="px-4 py-10 text-center text-xs text-ink-muted">
                       {tx("This folder is empty.", "Thư mục này trống.")}
                     </li>
                   ) : (
@@ -894,13 +958,27 @@ export function DiskAnalyzerTab({
                 </ul>
               </div>
 
+              {/* Interactive Cushion Treemap */}
               {showTreemap && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-ink-muted">
+                <div className="flex flex-col gap-1.5">
+                  <DiskTreemapCanvas
+                    rects={treemapRects}
+                    selectedNodeId={selectedNodeId}
+                    height={splitLayout === "side" ? 450 : 250}
+                    onSelectRect={handleSelectTreemapRect}
+                    onZoomFolder={handleZoomTreemapRect}
+                    onRevealPath={onRevealPath}
+                    onTrashRect={(rect) => {
+                      if (!rect.protected) {
+                        onTrashPaths([rect.fullPath]);
+                      }
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-ink-muted">
                     <span>
                       {tx(
-                        "Click ▸ to expand inline · Double-click folder to zoom map · Right-click for actions",
-                        "Bấm ▸ để xổ cây tại chỗ · Nhấp đúp thư mục để zoom bản đồ · Chuột phải để thao tác",
+                        "Double-click block to zoom · Right-click for Explorer / Trash",
+                        "Nhấp đúp ô để mở sâu · Chuột phải để mở Explorer / Thùng rác",
                       )}
                     </span>
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -923,19 +1001,6 @@ export function DiskAnalyzerTab({
                       ))}
                     </div>
                   </div>
-                  <DiskTreemapCanvas
-                    rects={treemapRects}
-                    selectedNodeId={selectedNodeId}
-                    height={235}
-                    onSelectRect={handleSelectTreemapRect}
-                    onZoomFolder={handleZoomTreemapRect}
-                    onRevealPath={onRevealPath}
-                    onTrashRect={(rect) => {
-                      if (!rect.protected) {
-                        onTrashPaths([rect.fullPath]);
-                      }
-                    }}
-                  />
                 </div>
               )}
             </div>
@@ -1072,7 +1137,7 @@ export function DiskAnalyzerTab({
                     )}
                   </div>
                 ) : (
-                  <ul className="max-h-96 divide-y divide-border-subtle overflow-y-auto">
+                  <ul className="max-h-[430px] divide-y divide-border-subtle overflow-y-auto">
                     {searchResults.map((file) => {
                       const checked = selectedFilePaths.has(file.fullPath);
                       const swatch = (
@@ -1082,7 +1147,7 @@ export function DiskAnalyzerTab({
                       return (
                         <li
                           key={file.id}
-                          className="flex items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-row-hover"
+                          className="flex items-center justify-between gap-3 px-4 py-2 transition-colors hover:bg-row-hover"
                         >
                           <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
                             <input
@@ -1214,7 +1279,7 @@ export function DiskAnalyzerTab({
                   </span>
                   <span>{tx("Size · Files", "Dung lượng · Số tệp")}</span>
                 </div>
-                <ul className="max-h-80 divide-y divide-border-subtle overflow-y-auto">
+                <ul className="max-h-96 divide-y divide-border-subtle overflow-y-auto">
                   {summary.topExtensions.map((ext) => {
                     const swatch = (
                       CATEGORY_PALETTE[ext.category] ?? CATEGORY_PALETTE.other

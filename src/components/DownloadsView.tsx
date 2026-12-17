@@ -301,7 +301,7 @@ export function DownloadsView({
   return (
     <section
       aria-labelledby="downloads-heading"
-      className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5"
+      className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4"
     >
       {/* Top workbench action strip — unified header + underline URL input + actions */}
       <form
@@ -690,11 +690,14 @@ export function DownloadsView({
 
         {/* Transfer rows */}
         {filteredItems.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-            <p className="text-[13.5px] font-medium text-ink">
+          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-14 text-center">
+            <div className="mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-recessed text-ink-muted">
+              <DownloadSimple className="h-4 w-4" />
+            </div>
+            <p className="text-[13.5px] font-semibold text-ink">
               {tx("No transfers in queue", "Chưa có tệp nào trong hàng đợi")}
             </p>
-            <p className="mt-1 max-w-md text-xs text-ink-muted">
+            <p className="max-w-md text-xs text-ink-muted">
               {tx(
                 "Paste a URL in the command bar above, drop a link onto the Dynamic Island, or connect the Chrome Extension below.",
                 "Dán link vào thanh trên, thả link trực tiếp vào Dynamic Island hoặc kết nối Tiện ích mở rộng Chrome bên dưới.",

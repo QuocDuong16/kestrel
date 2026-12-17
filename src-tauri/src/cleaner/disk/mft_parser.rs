@@ -255,6 +255,13 @@ impl MftStreamAccumulator {
             return;
         }
 
+        // Record 8 (`$BadClus`) has a sparse named `$Bad` stream whose raw `AllocatedSize`
+        // equals the entire NTFS partition size (e.g. 180 GB) even when 0 clusters are bad.
+        // Always skip `$BadClus` so it never pollutes total disk usage or the Treemap.
+        if target_id == 8 {
+            return;
+        }
+
         let entry = self.entries.entry(target_id).or_default();
         if !is_extension {
             entry.in_use = true;
@@ -331,7 +338,13 @@ impl MftStreamAccumulator {
                     }
                 }
             } else if attr_type == ATTR_DATA {
-                // Count unnamed default stream AND any named Alternate Data Streams (e.g. $UsnJrnl:$J).
+                // For NTFS core metafiles (< 16), ignore named virtual/sparse streams
+                // (e.g. `$BadClus:$Bad`, `$Secure:$SDS` duplicates) to avoid inflated totals.
+                if target_id < 16 && name_len > 0 {
+                    off += attr_len;
+                    continue;
+                }
+                // Count unnamed default stream AND any named Alternate Data Streams on normal files.
                 if !non_resident {
                     if off + 20 <= used_size {
                         let res_len = u32::from_le_bytes([
@@ -498,7 +511,7 @@ impl MftStreamAccumulator {
 
             // NTFS core metafiles (`$MFT` = 0, `$LogFile` = 2, `$Bitmap` = 6, etc.)
             if mft_id < 16 {
-                if entry.allocated_bytes == 0 && entry.logical_bytes == 0 {
+                if mft_id == 8 || entry.allocated_bytes == 0 {
                     continue;
                 }
                 let meta_name = best_primary_link(&entry.links)
@@ -713,6 +726,19 @@ mod tests {
         let runs = extract_mft_data_runs_from_record0(&rec0).expect("extract runs");
         assert_eq!(runs[0].lcn, Some(256));
         acc.ingest_record(0, &rec0);
+
+        // Record 8 ($BadClus): NTFS reports virtual AllocatedSize == entire 180 GB drive!
+        // Must be completely ignored so it never inflates drive usage or dominates the Treemap.
+        let mut rec_badclus = build_synthetic_mft_record(
+            MFT_FLAG_IN_USE,
+            0,
+            &[
+                make_filename_attr(MFT_ROOT_RECORD_ID, NS_WIN32, "$BadClus"),
+                make_non_resident_data_attr(180_000_000_000, 180_000_000_000, None, &[0x00]),
+            ],
+        );
+        apply_usa_fixup(&mut rec_badclus, 512).expect("fixup badclus");
+        acc.ingest_record(8, &rec_badclus);
 
         // Dir 40: "Games" under root (5)
         let mut dir_games = build_synthetic_mft_record(

@@ -105,7 +105,9 @@ export function BrokenShortcutsPanel() {
   return (
     <div
       data-testid="broken-shortcuts-panel"
-      className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel"
+      className={`flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel ${
+        items.length > 0 ? "flex-1" : ""
+      }`}
     >
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
@@ -244,9 +246,11 @@ export function BrokenShortcutsPanel() {
             </span>
           </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
-            <CheckCircle className="h-6 w-6 text-status-ready" />
-            <div className="text-sm font-medium text-ink">
+          <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-status-ready-soft text-status-ready">
+              <CheckCircle className="h-5 w-5" weight="fill" />
+            </div>
+            <div className="text-sm font-semibold text-ink">
               {tx("No broken shortcuts found", "Không tìm thấy lối tắt hỏng")}
             </div>
             <p className="max-w-md text-xs text-ink-muted">
@@ -255,6 +259,25 @@ export function BrokenShortcutsPanel() {
                 "Mọi lối tắt trên Desktop, Start Menu và Taskbar đều trỏ tới tệp hoặc thư mục hợp lệ.",
               )}
             </p>
+            {scanResult && (
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                <span className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 text-ink-secondary tabular-nums">
+                  {tx(
+                    `${scanResult.scannedCount} checked`,
+                    `${scanResult.scannedCount} đã kiểm tra`,
+                  )}
+                </span>
+                <span className="rounded-lg border border-status-ready-border bg-status-ready-soft px-2.5 py-1 font-medium text-status-ready tabular-nums">
+                  {tx("0 broken", "0 bị hỏng")}
+                </span>
+                <span className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 text-ink-muted tabular-nums">
+                  {tx(
+                    `${scanResult.skippedCount} system/network skipped`,
+                    `Bỏ qua ${scanResult.skippedCount} mục hệ thống/mạng`,
+                  )}
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           items.map((item: BrokenShortcutItem) => {
