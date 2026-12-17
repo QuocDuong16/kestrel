@@ -1153,6 +1153,14 @@ fn build_deep_cleanup_specs() -> Vec<TargetSpec> {
     specs
 }
 
+pub(crate) fn query_recycle_bin_stats() -> (u64, usize) {
+    query_recycle_bin()
+}
+
+pub(crate) fn empty_recycle_bin_direct() -> Result<(u64, usize), String> {
+    empty_recycle_bin()
+}
+
 fn query_recycle_bin() -> (u64, usize) {
     let mut info = SHQUERYRBINFO {
         cbSize: u32::try_from(std::mem::size_of::<SHQUERYRBINFO>()).unwrap_or(0),

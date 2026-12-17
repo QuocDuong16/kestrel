@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  ChartPieSlice,
   WarningCircle,
   CheckCircle,
   Code,
@@ -9,6 +10,7 @@ import {
   Memory,
   Sparkle,
   Lightning,
+  Trash,
   X,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,18 +18,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatBytes } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import {
+  cancelDiskScan,
   cancelHealthCheck,
   cleanUsageTraces,
+  clearDiskScanCache,
   closeAndCleanTarget,
   closeBrowsersAndCleanTraces,
+  emptyRecycleBinNow,
   endRunningApp,
   executeDeepCleanup,
   executeHealthOptimize,
+  getDiskChildren,
+  getDiskTreemap,
   getLastHealthReport,
+  getRecycleBinInfo,
   getSystemDriveInfo,
   getSystemGlance,
+  listDiskVolumes,
   listRunningApps,
   onDeepCleanProgress,
+  onDiskProgress,
   onHealthProgress,
   openWindowsSecurity,
   pickWorkspaceFolder,
@@ -37,29 +47,45 @@ import {
   scanDeepCleanup,
   scanDeepCleanupElevated,
   scanDevProjects,
-  scanLargeFiles,
+  scanDiskSpace,
+  searchDiskFiles,
   toggleStartupApp,
   trashCleanerPaths,
+  trashDiskPaths,
   type BoostResult,
   type DeepCleanProgressEvent,
   type DeepCleanReport,
   type DeepCleanScanResult,
   type DevProjectArtifact,
+  type DiskChildrenPage,
+  type DiskNodeItem,
+  type DiskScanProgressEvent,
+  type DiskScanSummary,
+  type DiskTrashResult,
   type DriveSpaceInfo,
+  type DriveVolumeInfo,
+  type EmptyRecycleBinResult,
   type EndProcessResult,
+  type FileCategory,
   type HealthCheckReport,
   type HealthOptimizeReport,
   type HealthOptimizeRequest,
   type HealthProgressEvent,
-  type LargeFileItem,
+  type RecycleBinInfo,
   type RunningAppGroup,
   type SystemGlance,
+  type TreemapRect,
   type UsageTraceCleanReport,
 } from "../lib/tauri";
 import { DeepCleanupTab } from "./cleaner/DeepCleanupTab";
 import { DevProjectsTab } from "./cleaner/DevProjectsTab";
+import {
+  DiskAnalyzerTab,
+  type DiskSortKey,
+  type DiskViewMode,
+} from "./cleaner/DiskAnalyzerTab";
+import { EmptyRecycleBinModal } from "./cleaner/EmptyRecycleBinModal";
 import { HealthCheckTab } from "./cleaner/HealthCheckTab";
-import { LargeFilesTab } from "./cleaner/LargeFilesTab";
 import { ProcessesTab } from "./cleaner/ProcessesTab";
 
 export type CleanerSubTab = "health" | "deep" | "processes" | "dev" | "large";
@@ -197,16 +223,42 @@ export function CleanerView({
   );
   const [devReport, setDevReport] = useState<DeepCleanReport | null>(null);
 
-  // Large Files state
-  const [largeMinMb, setLargeMinMb] = useState<number>(200);
-  const [largeFiles, setLargeFiles] = useState<LargeFileItem[]>([]);
-  const [largeScanning, setLargeScanning] = useState(false);
-  const [largeTrashing, setLargeTrashing] = useState(false);
-  const [largeSelectedPaths, setLargeSelectedPaths] = useState<Set<string>>(
-    () => new Set(),
+  // Disk Space Analyzer state (WizTree-grade NTFS $MFT + Treemap + Top Files)
+  const [diskVolumes, setDiskVolumes] = useState<DriveVolumeInfo[]>([]);
+  const [diskTarget, setDiskTarget] = useState<string>("");
+  const [diskSummary, setDiskSummary] = useState<DiskScanSummary | null>(null);
+  const [diskCurrentNodeId, setDiskCurrentNodeId] = useState<number>(0);
+  const [diskChildrenPage, setDiskChildrenPage] =
+    useState<DiskChildrenPage | null>(null);
+  const [diskTreemapRects, setDiskTreemapRects] = useState<TreemapRect[]>([]);
+  const [diskSearchResults, setDiskSearchResults] = useState<DiskNodeItem[]>(
+    [],
   );
-  const [largeReport, setLargeReport] = useState<DeepCleanReport | null>(null);
-  const [largeScannedOnce, setLargeScannedOnce] = useState(false);
+  const [diskSearchQuery, setDiskSearchQuery] = useState<string>("");
+  const [diskSearchMinMb, setDiskSearchMinMb] = useState<number>(0);
+  const [diskSearchCategory, setDiskSearchCategory] =
+    useState<FileCategory | null>(null);
+  const [diskSearchExtension, setDiskSearchExtension] = useState<string | null>(
+    null,
+  );
+  const [diskViewMode, setDiskViewMode] = useState<DiskViewMode>("tree");
+  const [diskSortBy, setDiskSortBy] = useState<DiskSortKey>("size");
+  const [diskScanning, setDiskScanning] = useState(false);
+  const [diskTrashing, setDiskTrashing] = useState(false);
+  const [diskProgress, setDiskProgress] =
+    useState<DiskScanProgressEvent | null>(null);
+  const [diskTrashResult, setDiskTrashResult] =
+    useState<DiskTrashResult | null>(null);
+
+  // Recycle Bin live status & confirmation modal
+  const [recycleBin, setRecycleBin] = useState<RecycleBinInfo>({
+    sizeBytes: 0,
+    itemCount: 0,
+  });
+  const [recycleModalOpen, setRecycleModalOpen] = useState(false);
+  const [emptyingRecycleBin, setEmptyingRecycleBin] = useState(false);
+  const [recycleResult, setRecycleResult] =
+    useState<EmptyRecycleBinResult | null>(null);
 
   // Processes state (PC Manager-style Process Management)
   const [runningApps, setRunningApps] = useState<RunningAppGroup[]>([]);
@@ -218,12 +270,14 @@ export function CleanerView({
     useState<EndProcessResult | null>(null);
 
   const refreshHealth = useCallback(async () => {
-    const [nextGlance, nextDrive] = await Promise.all([
+    const [nextGlance, nextDrive, nextBin] = await Promise.all([
       getSystemGlance().catch(() => null),
       getSystemDriveInfo().catch(() => null),
+      getRecycleBinInfo().catch(() => null),
     ]);
     if (nextGlance) setGlance(nextGlance);
     if (nextDrive) setDriveInfo(nextDrive);
+    if (nextBin) setRecycleBin(nextBin);
   }, []);
 
   const runDeepScan = useCallback(
@@ -260,19 +314,26 @@ export function CleanerView({
     [],
   );
 
-  // Initial load: health bars + cached Health Check report (no surprise UAC until user opens Deep Cleanup).
+  // Initial load: health bars, Recycle Bin occupancy, mounted volumes, and cached Health Check report.
   useEffect(() => {
     let active = true;
     void Promise.all([
       getSystemGlance().catch(() => null),
       getSystemDriveInfo().catch(() => null),
       getLastHealthReport().catch(() => null),
-    ]).then(([g, d, lastHealth]) => {
+      getRecycleBinInfo().catch(() => null),
+      listDiskVolumes().catch(() => []),
+    ]).then(([g, d, lastHealth, bin, vols]) => {
       if (!active) return;
       if (g) setGlance(g);
       if (d) setDriveInfo(d);
       if (lastHealth && !lastHealth.cancelled) {
         setHealthReport(lastHealth);
+      }
+      if (bin) setRecycleBin(bin);
+      if (vols.length > 0) {
+        setDiskVolumes(vols);
+        setDiskTarget((prev) => prev || vols[0].rootPath);
       }
     });
 
@@ -294,10 +355,20 @@ export function CleanerView({
       unlistenHealth = fn;
     });
 
+    let unlistenDisk: (() => void) | null = null;
+    void onDiskProgress((evt) => {
+      if (active) {
+        setDiskProgress(evt);
+      }
+    }).then((fn) => {
+      unlistenDisk = fn;
+    });
+
     return () => {
       active = false;
       if (unlistenProgress) unlistenProgress();
       if (unlistenHealth) unlistenHealth();
+      if (unlistenDisk) unlistenDisk();
     };
   }, []);
 
@@ -580,42 +651,189 @@ export function CleanerView({
     }
   }, [devSelectedPaths, refreshHealth, runDevScan]);
 
-  const runLargeScan = useCallback(
-    async (minMbOverride?: number) => {
-      const threshold = minMbOverride ?? largeMinMb;
-      setLargeScanning(true);
-      setLargeScannedOnce(true);
+  const loadDiskFolder = useCallback(
+    async (nodeId: number, sortOverride?: DiskSortKey) => {
+      const sort = sortOverride ?? diskSortBy;
+      const desc = sort !== "name";
+      try {
+        const [page, rects] = await Promise.all([
+          getDiskChildren(nodeId, sort, desc, 0, 200),
+          getDiskTreemap(nodeId, 240),
+        ]);
+        setDiskCurrentNodeId(nodeId);
+        setDiskChildrenPage(page);
+        setDiskTreemapRects(rects);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [diskSortBy],
+  );
+
+  const runDiskFileSearch = useCallback(
+    async (opts?: {
+      query?: string;
+      minMb?: number;
+      category?: FileCategory | null;
+      extension?: string | null;
+    }) => {
+      const q = opts?.query !== undefined ? opts.query : diskSearchQuery;
+      const mb = opts?.minMb !== undefined ? opts.minMb : diskSearchMinMb;
+      const cat =
+        opts?.category !== undefined ? opts.category : diskSearchCategory;
+      const ext =
+        opts?.extension !== undefined ? opts.extension : diskSearchExtension;
+      try {
+        const rows = await searchDiskFiles({
+          query: q,
+          minBytes: mb * 1024 * 1024,
+          category: cat,
+          extension: ext,
+          limit: 200,
+        });
+        setDiskSearchResults(rows);
+      } catch {
+        // Ignore transient search errors when no scan is active.
+      }
+    },
+    [diskSearchCategory, diskSearchExtension, diskSearchMinMb, diskSearchQuery],
+  );
+
+  const handleRunDiskScan = useCallback(
+    async (targetOverride?: string) => {
+      const target = (targetOverride ?? diskTarget).trim();
+      if (!target) return;
+      setDiskScanning(true);
+      setDiskProgress(null);
+      setDiskTrashResult(null);
       setErrorMsg(null);
       try {
-        const items = await scanLargeFiles(threshold);
-        setLargeFiles(items);
-        setLargeSelectedPaths(new Set());
+        const summary = await scanDiskSpace(target, true);
+        setDiskSummary(summary);
+        setDiskCurrentNodeId(summary.rootNodeId);
+        const [page, rects, topFiles] = await Promise.all([
+          getDiskChildren(summary.rootNodeId, diskSortBy, diskSortBy !== "name", 0, 200),
+          getDiskTreemap(summary.rootNodeId, 240),
+          searchDiskFiles({
+            query: diskSearchQuery,
+            minBytes: diskSearchMinMb * 1024 * 1024,
+            category: diskSearchCategory,
+            extension: diskSearchExtension,
+            limit: 200,
+          }),
+        ]);
+        setDiskChildrenPage(page);
+        setDiskTreemapRects(rects);
+        setDiskSearchResults(topFiles);
+        await refreshHealth();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.toLowerCase().includes("cancel")) {
+          setErrorMsg(msg);
+        }
+      } finally {
+        setDiskScanning(false);
+        setDiskProgress(null);
+      }
+    },
+    [
+      diskSearchCategory,
+      diskSearchExtension,
+      diskSearchMinMb,
+      diskSearchQuery,
+      diskSortBy,
+      diskTarget,
+      refreshHealth,
+    ],
+  );
+
+  const handleCancelDiskScan = useCallback(async () => {
+    try {
+      await cancelDiskScan();
+    } catch {
+      // Best-effort cancellation.
+    }
+  }, []);
+
+  const handlePickDiskFolder = useCallback(async () => {
+    try {
+      const picked = await pickWorkspaceFolder();
+      if (picked) {
+        setDiskTarget(picked);
+        void handleRunDiskScan(picked);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }, [handleRunDiskScan]);
+
+  const handleTrashDiskPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      setDiskTrashing(true);
+      setErrorMsg(null);
+      try {
+        const res = await trashDiskPaths(paths);
+        setDiskTrashResult(res);
+        if (res.updatedSummary) {
+          setDiskSummary(res.updatedSummary);
+        }
+        await Promise.all([
+          loadDiskFolder(diskCurrentNodeId),
+          runDiskFileSearch(),
+          refreshHealth(),
+        ]);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
-        setLargeScanning(false);
+        setDiskTrashing(false);
       }
     },
-    [largeMinMb],
+    [diskCurrentNodeId, loadDiskFolder, refreshHealth, runDiskFileSearch],
   );
 
-  const handleTrashLargeFiles = useCallback(async () => {
-    const paths = Array.from(largeSelectedPaths);
-    if (paths.length === 0) return;
-    setLargeTrashing(true);
+  const handleClearDiskCache = useCallback(async () => {
+    try {
+      await clearDiskScanCache();
+    } catch {
+      // Ignore cache clear failure.
+    }
+    setDiskSummary(null);
+    setDiskChildrenPage(null);
+    setDiskTreemapRects([]);
+    setDiskSearchResults([]);
+    setDiskTrashResult(null);
+  }, []);
+
+  const handleOpenRecycleModal = useCallback(async () => {
+    try {
+      const fresh = await getRecycleBinInfo();
+      setRecycleBin(fresh);
+    } catch {
+      // Keep cached recycle bin counts if refresh fails.
+    }
+    setRecycleModalOpen(true);
+  }, []);
+
+  const handleConfirmEmptyRecycleBin = useCallback(async () => {
+    setEmptyingRecycleBin(true);
     setErrorMsg(null);
     try {
-      const report = await trashCleanerPaths(paths);
-      setLargeReport(report);
-      setLargeSelectedPaths(new Set());
-      await runLargeScan();
+      const res = await emptyRecycleBinNow();
+      setRecycleResult(res);
+      setRecycleBin({ sizeBytes: 0, itemCount: 0 });
+      setRecycleModalOpen(false);
+      const vols = await listDiskVolumes().catch(() => []);
+      if (vols.length > 0) {
+        setDiskVolumes(vols);
+      }
       await refreshHealth();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setLargeTrashing(false);
+      setEmptyingRecycleBin(false);
     }
-  }, [largeSelectedPaths, refreshHealth, runLargeScan]);
+  }, [refreshHealth]);
 
   const refreshProcesses = useCallback(async (silent = false) => {
     if (!silent) {
@@ -706,18 +924,18 @@ export function CleanerView({
       if (next === "deep" && !deepAdminAttemptedRef.current && !deepScanning) {
         deepAdminAttemptedRef.current = true;
         void runDeepScan(true);
-      } else if (next === "large" && !largeScannedOnce && !largeScanning) {
-        void runLargeScan();
+      } else if (next === "large" && diskVolumes.length === 0) {
+        void listDiskVolumes()
+          .then((vols) => {
+            if (vols.length > 0) {
+              setDiskVolumes(vols);
+              setDiskTarget((prev) => prev || vols[0].rootPath);
+            }
+          })
+          .catch(() => {});
       }
     },
-    [
-      deepScanning,
-      largeScannedOnce,
-      largeScanning,
-      onConsumedInitialSubTab,
-      runDeepScan,
-      runLargeScan,
-    ],
+    [deepScanning, diskVolumes.length, onConsumedInitialSubTab, runDeepScan],
   );
 
   const ramPercent = glance ? Math.round(glance.memoryPercent) : 0;
@@ -828,23 +1046,76 @@ export function CleanerView({
               style={{ width: `${Math.min(100, Math.max(2, drivePercent))}%` }}
             />
           </div>
-          <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-ink-muted">
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] tabular-nums text-ink-muted">
             <span>
               {driveInfo
                 ? `${formatBytes(driveInfo.usedBytes)} / ${formatBytes(driveInfo.totalBytes)}`
                 : tx("Measuring disk...", "Đang đo ổ đĩa...")}
             </span>
-            <span className={driveHigh ? "font-medium text-sunset-text" : ""}>
-              {driveInfo
-                ? tx(
-                    `${formatBytes(driveInfo.freeBytes)} free`,
-                    `Còn trống ${formatBytes(driveInfo.freeBytes)}`,
-                  )
-                : ""}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className={driveHigh ? "font-medium text-sunset-text" : ""}>
+                {driveInfo
+                  ? tx(
+                      `${formatBytes(driveInfo.freeBytes)} free`,
+                      `Còn trống ${formatBytes(driveInfo.freeBytes)}`,
+                    )
+                  : ""}
+              </span>
+              <button
+                type="button"
+                data-testid="cleaner-empty-recycle-bin-btn"
+                onClick={() => void handleOpenRecycleModal()}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+              >
+                <Trash className="h-3 w-3" />
+                <span>
+                  {recycleBin.sizeBytes > 0
+                    ? tx(
+                        `Recycle Bin ${formatBytes(recycleBin.sizeBytes)}`,
+                        `Thùng rác ${formatBytes(recycleBin.sizeBytes)}`,
+                      )
+                    : tx("Recycle Bin", "Thùng rác")}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Compact dismissible Recycle Bin emptied banner */}
+      {recycleResult && (
+        <div
+          data-testid="cleaner-recycle-bin-banner"
+          className="flex items-center justify-between gap-3 rounded-lg border border-status-ready-dot/35 bg-status-ready-soft px-3.5 py-2 text-xs text-ink"
+        >
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <CheckCircle
+              className="h-3.5 w-3.5 shrink-0 text-status-ready"
+              weight="fill"
+            />
+            <span className="font-semibold text-status-ready">
+              {tx(
+                `Emptied Recycle Bin — reclaimed ${formatBytes(recycleResult.freedBytes)}`,
+                `Đã dọn sạch Thùng rác — giải phóng ${formatBytes(recycleResult.freedBytes)}`,
+              )}
+            </span>
+            <span className="text-[11px] text-ink-secondary">
+              {tx(
+                `${recycleResult.removedItems.toLocaleString()} item(s) permanently deleted.`,
+                `Đã xóa vĩnh viễn ${recycleResult.removedItems.toLocaleString()} mục.`,
+              )}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setRecycleResult(null)}
+            aria-label={tx("Dismiss", "Đóng")}
+            className="cursor-pointer text-ink-muted hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Compact dismissible Boost result */}
       {boostResult && (
@@ -964,6 +1235,7 @@ export function CleanerView({
         <button
           type="button"
           role="tab"
+          data-testid="cleaner-tab-disk"
           aria-selected={activeSubTab === "large"}
           onClick={() => handleSelectSubTab("large")}
           className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
@@ -972,8 +1244,8 @@ export function CleanerView({
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <HardDrive className="h-3.5 w-3.5 shrink-0" />
-          <span>{tx("Large Files", "Tệp dung lượng lớn")}</span>
+          <ChartPieSlice className="h-3.5 w-3.5 shrink-0" weight="duotone" />
+          <span>{tx("Disk Analyzer", "Phân tích ổ đĩa")}</span>
         </button>
       </div>
 
@@ -1071,30 +1343,80 @@ export function CleanerView({
           onTrashSelected={() => void handleTrashDevProjects()}
         />
       ) : (
-        <LargeFilesTab
-          minSizeMb={largeMinMb}
-          files={largeFiles}
-          scanning={largeScanning}
-          trashing={largeTrashing}
-          selectedPaths={largeSelectedPaths}
-          report={largeReport}
-          onChangeMinSize={(mb) => {
-            setLargeMinMb(mb);
-            void runLargeScan(mb);
+        <DiskAnalyzerTab
+          volumes={diskVolumes}
+          selectedTarget={diskTarget}
+          summary={diskSummary}
+          childrenPage={diskChildrenPage}
+          treemapRects={diskTreemapRects}
+          searchResults={diskSearchResults}
+          searchQuery={diskSearchQuery}
+          searchMinMb={diskSearchMinMb}
+          searchCategory={diskSearchCategory}
+          searchExtension={diskSearchExtension}
+          viewMode={diskViewMode}
+          sortBy={diskSortBy}
+          scanning={diskScanning}
+          trashing={diskTrashing}
+          progress={diskProgress}
+          trashResult={diskTrashResult}
+          recycleBin={recycleBin}
+          onSelectTarget={(path) => setDiskTarget(path)}
+          onPickFolder={() => void handlePickDiskFolder()}
+          onScan={(target) => void handleRunDiskScan(target)}
+          onCancelScan={() => void handleCancelDiskScan()}
+          onChangeViewMode={(mode) => {
+            setDiskViewMode(mode);
+            if (mode === "files" && diskSummary) {
+              void runDiskFileSearch();
+            }
           }}
-          onScan={() => void runLargeScan()}
-          onTogglePath={(path) => {
-            setLargeSelectedPaths((prev) => {
-              const next = new Set(prev);
-              if (next.has(path)) next.delete(path);
-              else next.add(path);
-              return next;
-            });
+          onChangeSortBy={(sort) => {
+            setDiskSortBy(sort);
+            if (diskSummary) {
+              void loadDiskFolder(diskCurrentNodeId, sort);
+            }
+          }}
+          onNavigateFolder={(nodeId) => void loadDiskFolder(nodeId)}
+          onSearchQueryChange={(q) => {
+            setDiskSearchQuery(q);
+            if (diskSummary) {
+              void runDiskFileSearch({ query: q });
+            }
+          }}
+          onSearchMinMbChange={(mb) => {
+            setDiskSearchMinMb(mb);
+            if (diskSummary) {
+              void runDiskFileSearch({ minMb: mb });
+            }
+          }}
+          onFilterByCategory={(cat) => {
+            setDiskSearchCategory(cat);
+            if (diskSummary) {
+              void runDiskFileSearch({ category: cat });
+            }
+          }}
+          onFilterByExtension={(ext) => {
+            setDiskSearchExtension(ext);
+            if (diskSummary) {
+              void runDiskFileSearch({ extension: ext });
+            }
           }}
           onRevealPath={(path) => void handleRevealPath(path)}
-          onTrashSelected={() => void handleTrashLargeFiles()}
+          onTrashPaths={(paths) => void handleTrashDiskPaths(paths)}
+          onDismissTrashResult={() => setDiskTrashResult(null)}
+          onOpenEmptyRecycleBin={() => void handleOpenRecycleModal()}
+          onClearCache={() => void handleClearDiskCache()}
         />
       )}
+
+      <EmptyRecycleBinModal
+        open={recycleModalOpen}
+        info={recycleBin}
+        emptying={emptyingRecycleBin}
+        onCancel={() => setRecycleModalOpen(false)}
+        onConfirm={() => void handleConfirmEmptyRecycleBin()}
+      />
     </section>
   );
 }

@@ -119,7 +119,7 @@ describe("CleanerView", () => {
     );
   });
 
-  it("scans verified Dev Projects and Large Files and moves selected items to Recycle Bin", async () => {
+  it("scans verified Dev Projects and analyzes disk space in Disk Analyzer", async () => {
     vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
       cpuPercent: 12,
       memoryPercent: 52,
@@ -150,19 +150,6 @@ describe("CleanerView", () => {
           sizeBytes: 3_400_000_000,
           lastModifiedMs: 1_700_000_000_000,
           ageDays: 42,
-        },
-      ]);
-    const largeScanSpy = vi
-      .spyOn(tauriBridge, "scanLargeFiles")
-      .mockResolvedValue([
-        {
-          id: "lf-1",
-          name: "ubuntu-24.04.iso",
-          path: "C:\\Users\\dev\\Downloads\\ubuntu-24.04.iso",
-          folderLabel: "Downloads",
-          extension: "iso",
-          sizeBytes: 4_800_000_000,
-          modifiedAtMs: 1_700_000_000_000,
         },
       ]);
     const trashSpy = vi
@@ -198,12 +185,23 @@ describe("CleanerView", () => {
       ]);
     });
 
-    // Switch to Large Files tab
-    fireEvent.click(screen.getByRole("tab", { name: /large files/i }));
-    await waitFor(() => {
-      expect(largeScanSpy).toHaveBeenCalledWith(200);
-    });
-    expect(await screen.findByText("ubuntu-24.04.iso")).toBeInTheDocument();
+    // Switch to Disk Analyzer tab and run NTFS $MFT scan
+    fireEvent.click(screen.getByTestId("cleaner-tab-disk"));
+    expect(await screen.findByTestId("disk-volume-C")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("disk-scan-now-btn"));
+
+    expect(await screen.findByText("NTFS $MFT")).toBeInTheDocument();
+    expect(screen.getByTestId("disk-treemap-container")).toBeInTheDocument();
+
+    // Switch to Top Files mode and verify preview ISO appears
+    fireEvent.click(screen.getByTestId("disk-mode-files"));
+    expect(
+      await screen.findByText("ubuntu-26.04.1-desktop-amd64.iso"),
+    ).toBeInTheDocument();
+
+    // Switch to File Types breakdown
+    fireEvent.click(screen.getByTestId("disk-mode-types"));
+    expect(await screen.findByText(".vhdx")).toBeInTheDocument();
   });
 
   it("shows In-Use Apps banner for running apps and executes Close & Clean", async () => {
@@ -648,5 +646,48 @@ describe("CleanerView", () => {
     expect(await screen.findByTestId("processes-end-banner")).toHaveTextContent(
       /Ended Google Chrome \(28 processes\)/i,
     );
+  });
+
+  it("opens Empty Recycle Bin confirmation modal and empties permanently on confirm", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 15,
+      memoryPercent: 54,
+      memoryUsedBytes: 8_500_000_000,
+      memoryTotalBytes: 16_000_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+    vi.spyOn(tauriBridge, "getRecycleBinInfo").mockResolvedValue({
+      sizeBytes: 2_150_000_000,
+      itemCount: 19,
+    });
+    const emptySpy = vi
+      .spyOn(tauriBridge, "emptyRecycleBinNow")
+      .mockResolvedValue({
+        freedBytes: 2_150_000_000,
+        removedItems: 19,
+      });
+
+    render(<CleanerView />);
+    const binBtn = await screen.findByTestId("cleaner-empty-recycle-bin-btn");
+    fireEvent.click(binBtn);
+
+    const modal = await screen.findByTestId("empty-recycle-bin-modal");
+    expect(modal).toHaveTextContent(/19 items/i);
+    expect(modal).toHaveTextContent(/cannot be undone/i);
+
+    // Must not empty until the user explicitly confirms
+    expect(emptySpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("confirm-empty-recycle-bin-btn"));
+    await waitFor(() => {
+      expect(emptySpy).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByTestId("cleaner-recycle-bin-banner"),
+    ).toHaveTextContent(/19 item\(s\) permanently deleted/i);
   });
 });

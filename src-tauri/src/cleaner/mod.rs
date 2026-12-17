@@ -1,3 +1,4 @@
+pub mod disk;
 #[cfg(not(target_os = "windows"))]
 mod mock;
 pub mod processes;
@@ -28,7 +29,10 @@ pub use win::{
     scan_deep_cleanup_elevated, scan_elevated_system_targets_direct,
 };
 #[cfg(target_os = "windows")]
-pub(crate) use win::{is_process_elevated, terminate_processes_by_exe};
+pub(crate) use win::{
+    empty_recycle_bin_direct, is_process_elevated, query_recycle_bin_stats,
+    terminate_processes_by_exe,
+};
 
 pub use processes::{end_running_app, list_running_apps};
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};

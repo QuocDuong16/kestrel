@@ -3224,3 +3224,589 @@ export async function onHealthProgress(
     handler(event.payload);
   });
 }
+
+// ---------------------------------------------------------------------------
+// WizTree-grade NTFS $MFT Disk Space Analyzer & Recycle Bin Confirmation
+// ---------------------------------------------------------------------------
+
+export type FileCategory =
+  | "folder"
+  | "video"
+  | "archive"
+  | "disk_image"
+  | "audio"
+  | "image"
+  | "document"
+  | "code"
+  | "app_binary"
+  | "system"
+  | "other";
+
+export interface DriveVolumeInfo {
+  rootPath: string;
+  driveLetter: string;
+  label: string;
+  filesystem: string;
+  driveType: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+  supportsMft: boolean;
+}
+
+export interface ExtensionStat {
+  extension: string;
+  category: FileCategory;
+  allocatedBytes: number;
+  logicalBytes: number;
+  fileCount: number;
+  percent: number;
+}
+
+export interface CategoryStat {
+  category: FileCategory;
+  allocatedBytes: number;
+  fileCount: number;
+  percent: number;
+}
+
+export interface DiskScanSummary {
+  scanId: string;
+  rootPath: string;
+  engine: string;
+  fallbackReason: string | null;
+  elapsedMs: number;
+  totalAllocatedBytes: number;
+  totalLogicalBytes: number;
+  totalFiles: number;
+  totalFolders: number;
+  driveTotalBytes: number | null;
+  driveUsedBytes: number | null;
+  rootNodeId: number;
+  topExtensions: ExtensionStat[];
+  categoryBreakdown: CategoryStat[];
+}
+
+export interface DiskNodeItem {
+  id: number;
+  parentId: number | null;
+  name: string;
+  fullPath: string;
+  isDir: boolean;
+  allocatedBytes: number;
+  logicalBytes: number;
+  fileCount: number;
+  folderCount: number;
+  percentOfParent: number;
+  extension: string;
+  category: FileCategory;
+  modifiedEpochSecs: number;
+  protected: boolean;
+  isHardlinkDup: boolean;
+}
+
+export interface DiskBreadcrumb {
+  nodeId: number;
+  name: string;
+  fullPath: string;
+}
+
+export interface DiskChildrenPage {
+  parent: DiskNodeItem;
+  breadcrumbs: DiskBreadcrumb[];
+  totalChildren: number;
+  items: DiskNodeItem[];
+}
+
+export interface TreemapRect {
+  nodeId: number;
+  name: string;
+  fullPath: string;
+  isDir: boolean;
+  allocatedBytes: number;
+  percentOfView: number;
+  category: FileCategory;
+  extension: string;
+  protected: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DiskScanProgressEvent {
+  phase: string;
+  engine: string;
+  scannedEntries: number;
+  percent: number;
+  detail: string;
+}
+
+export interface RecycleBinInfo {
+  sizeBytes: number;
+  itemCount: number;
+}
+
+export interface EmptyRecycleBinResult {
+  freedBytes: number;
+  removedItems: number;
+}
+
+export interface DiskTrashResult {
+  trashedPaths: string[];
+  failedPaths: string[];
+  freedBytes: number;
+  updatedSummary: DiskScanSummary | null;
+}
+
+const PREVIEW_VOLUMES: DriveVolumeInfo[] = [
+  {
+    rootPath: "C:\\",
+    driveLetter: "C:",
+    label: "Windows SSD",
+    filesystem: "NTFS",
+    driveType: "fixed",
+    totalBytes: 512_000_000_000,
+    usedBytes: 286_400_000_000,
+    freeBytes: 225_600_000_000,
+    usedPercent: 55.9,
+    supportsMft: true,
+  },
+  {
+    rootPath: "D:\\",
+    driveLetter: "D:",
+    label: "Data & Games",
+    filesystem: "NTFS",
+    driveType: "fixed",
+    totalBytes: 1_000_000_000_000,
+    usedBytes: 612_000_000_000,
+    freeBytes: 388_000_000_000,
+    usedPercent: 61.2,
+    supportsMft: true,
+  },
+];
+
+let previewRecycleBin: RecycleBinInfo = {
+  sizeBytes: 1_840_000_000,
+  itemCount: 14,
+};
+
+const previewDiskNodes: DiskNodeItem[] = [
+  {
+    id: 0,
+    parentId: null,
+    name: "C:\\",
+    fullPath: "C:\\",
+    isDir: true,
+    allocatedBytes: 109_220_000_000,
+    logicalBytes: 109_220_000_000,
+    fileCount: 14,
+    folderCount: 8,
+    percentOfParent: 100,
+    extension: "",
+    category: "folder",
+    modifiedEpochSecs: 1_776_000_000,
+    protected: true,
+    isHardlinkDup: false,
+  },
+  {
+    id: 1,
+    parentId: 0,
+    name: "Users",
+    fullPath: "C:\\Users",
+    isDir: true,
+    allocatedBytes: 47_270_000_000,
+    logicalBytes: 47_270_000_000,
+    fileCount: 8,
+    folderCount: 5,
+    percentOfParent: 43.3,
+    extension: "",
+    category: "folder",
+    modifiedEpochSecs: 1_776_000_000,
+    protected: true,
+    isHardlinkDup: false,
+  },
+  {
+    id: 2,
+    parentId: 0,
+    name: "Program Files",
+    fullPath: "C:\\Program Files",
+    isDir: true,
+    allocatedBytes: 22_500_000_000,
+    logicalBytes: 22_500_000_000,
+    fileCount: 1,
+    folderCount: 1,
+    percentOfParent: 20.6,
+    extension: "",
+    category: "folder",
+    modifiedEpochSecs: 1_775_568_000,
+    protected: true,
+    isHardlinkDup: false,
+  },
+  {
+    id: 3,
+    parentId: 0,
+    name: "Windows",
+    fullPath: "C:\\Windows",
+    isDir: true,
+    allocatedBytes: 21_000_000_000,
+    logicalBytes: 21_000_000_000,
+    fileCount: 2,
+    folderCount: 2,
+    percentOfParent: 19.2,
+    extension: "",
+    category: "folder",
+    modifiedEpochSecs: 1_775_136_000,
+    protected: true,
+    isHardlinkDup: false,
+  },
+  {
+    id: 4,
+    parentId: 0,
+    name: "pagefile.sys",
+    fullPath: "C:\\pagefile.sys",
+    isDir: false,
+    allocatedBytes: 16_000_000_000,
+    logicalBytes: 16_000_000_000,
+    fileCount: 1,
+    folderCount: 0,
+    percentOfParent: 14.6,
+    extension: "sys",
+    category: "system",
+    modifiedEpochSecs: 1_776_000_000,
+    protected: true,
+    isHardlinkDup: false,
+  },
+  {
+    id: 10,
+    parentId: 1,
+    name: "ubuntu-26.04.1-desktop-amd64.iso",
+    fullPath: "C:\\Users\\Dev\\Downloads\\ubuntu-26.04.1-desktop-amd64.iso",
+    isDir: false,
+    allocatedBytes: 6_040_000_000,
+    logicalBytes: 6_040_000_000,
+    fileCount: 1,
+    folderCount: 0,
+    percentOfParent: 12.8,
+    extension: "iso",
+    category: "disk_image",
+    modifiedEpochSecs: 1_775_996_400,
+    protected: false,
+    isHardlinkDup: false,
+  },
+  {
+    id: 11,
+    parentId: 1,
+    name: "kestrel-launch-trailer.mkv",
+    fullPath: "C:\\Users\\Dev\\Videos\\kestrel-launch-trailer.mkv",
+    isDir: false,
+    allocatedBytes: 8_750_000_000,
+    logicalBytes: 8_750_000_000,
+    fileCount: 1,
+    folderCount: 0,
+    percentOfParent: 18.5,
+    extension: "mkv",
+    category: "video",
+    modifiedEpochSecs: 1_775_956_800,
+    protected: false,
+    isHardlinkDup: false,
+  },
+  {
+    id: 12,
+    parentId: 1,
+    name: "ext4.vhdx",
+    fullPath: "C:\\Users\\Dev\\AppData\\Local\\Docker\\ext4.vhdx",
+    isDir: false,
+    allocatedBytes: 18_400_000_000,
+    logicalBytes: 18_400_000_000,
+    fileCount: 1,
+    folderCount: 0,
+    percentOfParent: 38.9,
+    extension: "vhdx",
+    category: "disk_image",
+    modifiedEpochSecs: 1_775_998_800,
+    protected: false,
+    isHardlinkDup: false,
+  },
+];
+
+let previewDeletedPaths = new Set<string>();
+
+function buildPreviewSummary(rootPath: string): DiskScanSummary {
+  const activeFiles = previewDiskNodes.filter(
+    (n) => !n.isDir && !previewDeletedPaths.has(n.fullPath),
+  );
+  const totalAllocated = activeFiles.reduce((s, n) => s + n.allocatedBytes, 0);
+  return {
+    scanId: "preview-scan-1",
+    rootPath,
+    engine: "ntfs_mft",
+    fallbackReason: null,
+    elapsedMs: 1420,
+    totalAllocatedBytes: totalAllocated,
+    totalLogicalBytes: totalAllocated,
+    totalFiles: activeFiles.length,
+    totalFolders: 4,
+    driveTotalBytes: 512_000_000_000,
+    driveUsedBytes: 286_400_000_000,
+    rootNodeId: 0,
+    topExtensions: [
+      {
+        extension: ".vhdx",
+        category: "disk_image",
+        allocatedBytes: 18_400_000_000,
+        logicalBytes: 18_400_000_000,
+        fileCount: 1,
+        percent: 37.4,
+      },
+      {
+        extension: ".sys",
+        category: "system",
+        allocatedBytes: 16_000_000_000,
+        logicalBytes: 16_000_000_000,
+        fileCount: 1,
+        percent: 32.5,
+      },
+      {
+        extension: ".mkv",
+        category: "video",
+        allocatedBytes: 8_750_000_000,
+        logicalBytes: 8_750_000_000,
+        fileCount: 1,
+        percent: 17.8,
+      },
+      {
+        extension: ".iso",
+        category: "disk_image",
+        allocatedBytes: 6_040_000_000,
+        logicalBytes: 6_040_000_000,
+        fileCount: 1,
+        percent: 12.3,
+      },
+    ],
+    categoryBreakdown: [
+      {
+        category: "disk_image",
+        allocatedBytes: 24_440_000_000,
+        fileCount: 2,
+        percent: 49.7,
+      },
+      {
+        category: "system",
+        allocatedBytes: 16_000_000_000,
+        fileCount: 1,
+        percent: 32.5,
+      },
+      {
+        category: "video",
+        allocatedBytes: 8_750_000_000,
+        fileCount: 1,
+        percent: 17.8,
+      },
+    ],
+  };
+}
+
+export async function listDiskVolumes(): Promise<DriveVolumeInfo[]> {
+  if (!isTauriRuntime()) {
+    return PREVIEW_VOLUMES;
+  }
+  return invoke<DriveVolumeInfo[]>("list_disk_volumes");
+}
+
+export async function scanDiskSpace(
+  targetPath: string,
+  preferMft = true,
+): Promise<DiskScanSummary> {
+  if (!isTauriRuntime()) {
+    previewDeletedPaths = new Set();
+    return buildPreviewSummary(targetPath || "C:\\");
+  }
+  return invoke<DiskScanSummary>("scan_disk_space", { targetPath, preferMft });
+}
+
+export async function cancelDiskScan(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("cancel_disk_scan");
+}
+
+export async function getDiskChildren(
+  nodeId: number,
+  sortBy = "size",
+  desc = true,
+  offset = 0,
+  limit = 150,
+): Promise<DiskChildrenPage> {
+  if (!isTauriRuntime()) {
+    const parent =
+      previewDiskNodes.find((n) => n.id === nodeId) ?? previewDiskNodes[0];
+    const items = previewDiskNodes.filter(
+      (n) => n.parentId === parent.id && !previewDeletedPaths.has(n.fullPath),
+    );
+    const breadcrumbs: DiskBreadcrumb[] =
+      parent.id === 0
+        ? [{ nodeId: 0, name: "C:\\", fullPath: "C:\\" }]
+        : [
+            { nodeId: 0, name: "C:\\", fullPath: "C:\\" },
+            { nodeId: parent.id, name: parent.name, fullPath: parent.fullPath },
+          ];
+    return {
+      parent,
+      breadcrumbs,
+      totalChildren: items.length,
+      items,
+    };
+  }
+  return invoke<DiskChildrenPage>("get_disk_children", {
+    nodeId,
+    sortBy,
+    desc,
+    offset,
+    limit,
+  });
+}
+
+export async function getDiskTreemap(
+  nodeId: number,
+  maxRects = 240,
+): Promise<TreemapRect[]> {
+  if (!isTauriRuntime()) {
+    const items = previewDiskNodes.filter(
+      (n) => n.parentId === nodeId && !previewDeletedPaths.has(n.fullPath),
+    );
+    const total = Math.max(
+      1,
+      items.reduce((s, n) => s + n.allocatedBytes, 0),
+    );
+    let cursorX = 0;
+    return items.map((n) => {
+      const w = n.allocatedBytes / total;
+      const rect: TreemapRect = {
+        nodeId: n.id,
+        name: n.name,
+        fullPath: n.fullPath,
+        isDir: n.isDir,
+        allocatedBytes: n.allocatedBytes,
+        percentOfView: Math.round(w * 1000) / 10,
+        category: n.category,
+        extension: n.extension,
+        protected: n.protected,
+        x: cursorX,
+        y: 0,
+        w,
+        h: 1,
+      };
+      cursorX += w;
+      return rect;
+    });
+  }
+  return invoke<TreemapRect[]>("get_disk_treemap", { nodeId, maxRects });
+}
+
+export async function searchDiskFiles(options: {
+  query?: string;
+  minBytes?: number;
+  category?: string | null;
+  extension?: string | null;
+  limit?: number;
+}): Promise<DiskNodeItem[]> {
+  if (!isTauriRuntime()) {
+    const q = (options.query ?? "").trim().toLowerCase();
+    const minBytes = options.minBytes ?? 0;
+    const extReq = options.extension?.replace(/^\./, "").toLowerCase() ?? "";
+    return previewDiskNodes.filter((n) => {
+      if (n.isDir || previewDeletedPaths.has(n.fullPath)) return false;
+      if (n.allocatedBytes < minBytes) return false;
+      if (options.category && n.category !== options.category) return false;
+      if (extReq && n.extension !== extReq) return false;
+      if (q) {
+        const clean = q.replace(/\*/g, "");
+        if (
+          !n.name.toLowerCase().includes(clean) &&
+          !n.fullPath.toLowerCase().includes(clean)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+  return invoke<DiskNodeItem[]>("search_disk_files", {
+    query: options.query ?? "",
+    minBytes: options.minBytes ?? 0,
+    category: options.category ?? null,
+    extension: options.extension ?? null,
+    limit: options.limit ?? 200,
+  });
+}
+
+export async function trashDiskPaths(paths: string[]): Promise<DiskTrashResult> {
+  if (!isTauriRuntime()) {
+    const trashedPaths: string[] = [];
+    const failedPaths: string[] = [];
+    let freedBytes = 0;
+    for (const p of paths) {
+      const node = previewDiskNodes.find((n) => n.fullPath === p);
+      if (node?.protected) {
+        failedPaths.push(`${p} (protected)`);
+      } else {
+        previewDeletedPaths.add(p);
+        trashedPaths.push(p);
+        freedBytes += node?.allocatedBytes ?? 0;
+      }
+    }
+    if (trashedPaths.length > 0) {
+      previewRecycleBin = {
+        sizeBytes: previewRecycleBin.sizeBytes + freedBytes,
+        itemCount: previewRecycleBin.itemCount + trashedPaths.length,
+      };
+    }
+    return {
+      trashedPaths,
+      failedPaths,
+      freedBytes,
+      updatedSummary: buildPreviewSummary("C:\\"),
+    };
+  }
+  return invoke<DiskTrashResult>("trash_disk_paths", { paths });
+}
+
+export async function clearDiskScanCache(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("clear_disk_scan_cache");
+}
+
+export async function onDiskProgress(
+  handler: (event: DiskScanProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DiskScanProgressEvent>("disk:progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function getRecycleBinInfo(): Promise<RecycleBinInfo> {
+  if (!isTauriRuntime()) {
+    return { ...previewRecycleBin };
+  }
+  return invoke<RecycleBinInfo>("get_recycle_bin_info");
+}
+
+export async function emptyRecycleBinNow(): Promise<EmptyRecycleBinResult> {
+  if (!isTauriRuntime()) {
+    const res: EmptyRecycleBinResult = {
+      freedBytes: previewRecycleBin.sizeBytes,
+      removedItems: previewRecycleBin.itemCount,
+    };
+    previewRecycleBin = { sizeBytes: 0, itemCount: 0 };
+    return res;
+  }
+  return invoke<EmptyRecycleBinResult>("empty_recycle_bin_now");
+}

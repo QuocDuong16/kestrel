@@ -1451,6 +1451,122 @@ pub async fn pick_capture_save_folder(
     Ok(Some(updated))
 }
 
+#[tauri::command]
+pub async fn list_disk_volumes() -> Result<Vec<crate::cleaner::disk::types::DriveVolumeInfo>, String>
+{
+    tokio::task::spawn_blocking(crate::cleaner::disk::list_disk_volumes)
+        .await
+        .map_err(|err| format!("disk volume list task failed: {err}"))
+}
+
+#[tauri::command]
+pub async fn scan_disk_space(
+    app: AppHandle,
+    target_path: String,
+    prefer_mft: Option<bool>,
+) -> Result<crate::cleaner::disk::types::DiskScanSummary, String> {
+    let app_for_task = app.clone();
+    let use_mft = prefer_mft.unwrap_or(true);
+    tokio::task::spawn_blocking(move || {
+        let state = app_for_task.state::<crate::cleaner::disk::DiskAnalyzerState>();
+        state.scan_target(&target_path, use_mft, |evt| {
+            let _ = app_for_task.emit(crate::cleaner::disk::types::DISK_PROGRESS_EVENT, &evt);
+        })
+    })
+    .await
+    .map_err(|err| format!("disk space scan task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn cancel_disk_scan(
+    disk_state: State<'_, crate::cleaner::disk::DiskAnalyzerState>,
+) -> Result<(), String> {
+    disk_state.cancel_active_scan();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_disk_children(
+    disk_state: State<'_, crate::cleaner::disk::DiskAnalyzerState>,
+    node_id: u32,
+    sort_by: Option<String>,
+    desc: Option<bool>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<crate::cleaner::disk::types::DiskChildrenPage, String> {
+    disk_state.get_children(
+        node_id,
+        sort_by.as_deref().unwrap_or("size"),
+        desc.unwrap_or(true),
+        offset.unwrap_or(0),
+        limit.unwrap_or(150),
+    )
+}
+
+#[tauri::command]
+pub fn get_disk_treemap(
+    disk_state: State<'_, crate::cleaner::disk::DiskAnalyzerState>,
+    node_id: u32,
+    max_rects: Option<usize>,
+) -> Result<Vec<crate::cleaner::disk::types::TreemapRect>, String> {
+    disk_state.get_treemap(node_id, max_rects.unwrap_or(240))
+}
+
+#[tauri::command]
+pub fn search_disk_files(
+    disk_state: State<'_, crate::cleaner::disk::DiskAnalyzerState>,
+    query: Option<String>,
+    min_bytes: Option<u64>,
+    category: Option<String>,
+    extension: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<crate::cleaner::disk::types::DiskNodeItem>, String> {
+    disk_state.search_files(
+        query.as_deref().unwrap_or(""),
+        min_bytes.unwrap_or(0),
+        category.as_deref(),
+        extension.as_deref(),
+        limit.unwrap_or(200),
+    )
+}
+
+#[tauri::command]
+pub async fn trash_disk_paths(
+    app: AppHandle,
+    paths: Vec<String>,
+) -> Result<crate::cleaner::disk::types::DiskTrashResult, String> {
+    let app_for_task = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let state = app_for_task.state::<crate::cleaner::disk::DiskAnalyzerState>();
+        state.trash_paths(&paths)
+    })
+    .await
+    .map_err(|err| format!("trash disk paths task failed: {err}"))?
+}
+
+#[tauri::command]
+pub fn clear_disk_scan_cache(
+    disk_state: State<'_, crate::cleaner::disk::DiskAnalyzerState>,
+) -> Result<(), String> {
+    disk_state.clear_cache();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_recycle_bin_info() -> Result<crate::cleaner::disk::types::RecycleBinInfo, String> {
+    tokio::task::spawn_blocking(crate::cleaner::disk::get_recycle_bin_info)
+        .await
+        .map_err(|err| format!("recycle bin info task failed: {err}"))
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin_now()
+-> Result<crate::cleaner::disk::types::EmptyRecycleBinResult, String> {
+    tokio::task::spawn_blocking(crate::cleaner::disk::empty_recycle_bin_now)
+        .await
+        .map_err(|err| format!("empty recycle bin task failed: {err}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::chrome_extension_download_url;

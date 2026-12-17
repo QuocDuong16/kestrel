@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] (Target: 0.10.0)
+
+### Added
+- **WizTree-Speed NTFS `$MFT` Disk Space Analyzer (`src-tauri/src/cleaner/disk/*`, `DiskAnalyzerTab.tsx`, `DiskTreemapCanvas.tsx`, `CleanerView.tsx`)**:
+  - Upgraded the **Large Files** sub-tab into a full **Disk Analyzer** powered by a pure-Rust, zero-third-party **NTFS Master File Table (`$MFT`)** streaming engine (`FSCTL_GET_NTFS_VOLUME_DATA`, `FSCTL_GET_RETRIEVAL_POINTERS` + Record 0 Data Runs fallback, USA fixup verification, 4Kn NVMe sector alignment, Resident/Sparse/Compressed sizing, Extension MFT record merging, and WinSxS hardlink deduplication).
+  - Runs the raw `$MFT` reader in a short-lived UAC elevated worker (`--elevated-disk-scan`) transferring a compact `KDSK` binary snapshot back to Kestrel, with automatic fallback to a multi-threaded parallel folder scanner when UAC is declined, when scanning FAT32/exFAT/network volumes, or when analyzing a custom folder.
+  - Features **3 synchronized views**: **Tree & Cushion Treemap** (lazy-loaded folder tree with `%` bars, breadcrumbs, HiDPI `<canvas>` Bruls-Huizing-van Wijk Squarified Cushion Treemap with hover tooltips, click-to-highlight, double-click zoom, and custom Kestrel right-click menu), **Top Files & Instant Search** (`*.mp4`, `*.iso`, size/category/extension filters, batch Recycle Bin move), and **File Types** (category + top-extension breakdown).
+  - Enforces a hardcoded system safety blocklist (`C:\Windows`, `System32`, `WinSxS`, `Program Files`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, `$Recycle.Bin`, `System Volume Information`, `[NTFS Metadata]`) and automatically releases the in-memory `DiskArena` back to the OS whenever the Dashboard window is destroyed (`WindowEvent::Destroyed`).
+- **Empty Recycle Bin with Confirmation Modal (`EmptyRecycleBinModal.tsx`, `CleanerView.tsx`, `cleaner/win.rs`)**:
+  - Displays live Recycle Bin size & item count (`SHQueryRecycleBinW`) on both the **Cleaner** System Drive strip and the **Disk Analyzer** toolbar.
+  - Opens a dedicated confirmation modal showing exact item count, total bytes, and an explicit irreversible-deletion warning before calling `SHEmptyRecycleBinW`, then refreshes drive free space immediately.
+- **Process Management Tab & Dynamic Island 1-Click RAM Jump (`src-tauri/src/cleaner/processes.rs`, `ProcessesTab.tsx`, `SystemGlanceStrip.tsx`, `dashboard.rs`)**:
+  - Added a Microsoft PC Manager-style **Processes / Tiến trình** sub-tab inside **Cleaner** grouping multi-process apps by executable with real `.exe` icons, PE `FileDescription`/`ProductName` labels, Task-Manager-accurate `PrivateWorkingSetSize` RAM totals, search filter, Open File Location, graceful 2-phase `WM_CLOSE` → `TerminateProcess` closing, hardcoded Windows & Kestrel process-tree protection, and 0% background CPU (polls every 3s only while the tab is open).
+  - Made the **`RAM xx%`** indicator on Dynamic Island's `SystemGlanceStrip` clickable to jump straight to Dashboard → **Cleaner → Processes** (`cleaner:processes`).
+
 ## [0.9.2] - 2026-12-16
 
 ### Fixed

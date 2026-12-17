@@ -5,6 +5,7 @@ use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{info, warn};
 
+use crate::cleaner::disk::DiskAnalyzerState;
 use crate::download::DownloadPrefill;
 use crate::platform;
 use crate::settings::{SettingsStore, normalize_language, normalize_theme};
@@ -75,9 +76,13 @@ pub fn open_dashboard(app: &AppHandle, tab: Option<&str>) -> Result<(), String> 
 
     // Do not call `prevent_close()` on CloseRequested: letting the window destroy itself
     // completely tears down the WebView2 process and returns its RAM to the OS.
-    window.on_window_event(|event| {
+    let app_for_destroy = app.clone();
+    window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
-            info!("dashboard window destroyed; scheduling WebView2 working-set trim");
+            info!(
+                "dashboard window destroyed; releasing disk scan cache and scheduling WebView2 trim"
+            );
+            app_for_destroy.state::<DiskAnalyzerState>().clear_cache();
             platform::schedule_memory_trim(Duration::from_millis(1500), true);
         }
     });

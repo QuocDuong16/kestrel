@@ -440,7 +440,7 @@ mod platform_impl {
             let count = (trans_len as usize) / 4;
             // SAFETY: `trans_ptr` points into `data` with at least `count * 4` bytes.
             let slice = unsafe { std::slice::from_raw_parts(trans_ptr.cast::<u16>(), count * 2) };
-            for pair in slice.chunks_exact(2) {
+            for pair in slice.as_chunks::<2>().0 {
                 lang_pairs.push((pair[0], pair[1]));
             }
         }
@@ -640,11 +640,11 @@ mod platform_impl {
                     {
                         let guard = OwnedHandle(h);
                         mem = query_process_memory_bytes(guard.0);
-                        if let Some(expected_path) = target_path_lower {
-                            if let Some(actual) = query_process_path(guard.0) {
-                                path_matches =
-                                    actual.replace('/', "\\").to_ascii_lowercase() == expected_path;
-                            }
+                        if let Some(expected_path) = target_path_lower
+                            && let Some(actual) = query_process_path(guard.0)
+                        {
+                            path_matches =
+                                actual.replace('/', "\\").to_ascii_lowercase() == expected_path;
                         }
                     }
                     if path_matches {

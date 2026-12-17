@@ -64,6 +64,16 @@ pub fn try_run_cli_worker() -> Option<i32> {
     if let Some((req_path, out_path)) = health::rules::parse_elevated_startup_args(&args) {
         return Some(health::run_elevated_startup_job(&req_path, &out_path));
     }
+    if let Some((drive_letter, snap_path, prog_path, err_path)) =
+        cleaner::disk::parse_elevated_disk_scan_args(&args)
+    {
+        return Some(cleaner::disk::run_elevated_disk_scan_job(
+            &drive_letter,
+            &snap_path,
+            &prog_path,
+            &err_path,
+        ));
+    }
     None
 }
 
@@ -129,6 +139,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
+        .manage(cleaner::disk::DiskAnalyzerState::default())
         .manage(capture_state)
         .manage(capture::recorder::ScreenRecorderState::default())
         .manage(HealthCheckState::default())
@@ -231,6 +242,16 @@ pub fn run() {
             commands::reveal_cleaner_path,
             commands::list_running_apps,
             commands::end_running_app,
+            commands::list_disk_volumes,
+            commands::scan_disk_space,
+            commands::cancel_disk_scan,
+            commands::get_disk_children,
+            commands::get_disk_treemap,
+            commands::search_disk_files,
+            commands::trash_disk_paths,
+            commands::clear_disk_scan_cache,
+            commands::get_recycle_bin_info,
+            commands::empty_recycle_bin_now,
             commands::pick_workspace_folder,
             commands::set_smart_boost_settings,
             commands::set_download_connections,
