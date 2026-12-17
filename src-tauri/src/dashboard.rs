@@ -19,6 +19,7 @@ pub fn normalize_dashboard_tab(tab: Option<&str>) -> &'static str {
     match tab {
         Some("uninstaller") => "uninstaller",
         Some("cleaner") => "cleaner",
+        Some("cleaner:processes") => "cleaner:processes",
         Some("settings") => "settings",
         _ => "downloads",
     }
@@ -130,6 +131,10 @@ mod tests {
         assert_eq!(normalize_dashboard_tab(Some("downloads")), "downloads");
         assert_eq!(normalize_dashboard_tab(Some("uninstaller")), "uninstaller");
         assert_eq!(normalize_dashboard_tab(Some("cleaner")), "cleaner");
+        assert_eq!(
+            normalize_dashboard_tab(Some("cleaner:processes")),
+            "cleaner:processes"
+        );
         assert_eq!(normalize_dashboard_tab(Some("settings")), "settings");
         assert_eq!(normalize_dashboard_tab(Some("unknown")), "downloads");
         assert_eq!(normalize_dashboard_tab(None), "downloads");

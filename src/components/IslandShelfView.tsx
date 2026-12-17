@@ -42,6 +42,7 @@ interface IslandShelfViewProps {
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onSwitchToMain: () => void;
   onTogglePin: () => void;
   onDragItems: (ids: string[]) => void;
@@ -89,6 +90,7 @@ export function IslandShelfView({
   glance,
   boosting,
   onBoost,
+  onOpenProcesses,
   onSwitchToMain,
   onTogglePin,
   onDragItems,
@@ -421,7 +423,12 @@ export function IslandShelfView({
       ) : null}
 
       {/* System Glance footer */}
-      <SystemGlanceStrip glance={glance} boosting={boosting} onBoost={onBoost} />
+      <SystemGlanceStrip
+        glance={glance}
+        boosting={boosting}
+        onBoost={onBoost}
+        onOpenProcesses={onOpenProcesses}
+      />
     </div>
   );
 }

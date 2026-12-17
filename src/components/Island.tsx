@@ -88,7 +88,7 @@ import {
   toggleSystemMute,
   type ConvertAction,
   type ConvertProgressEvent,
-  type DashboardTab,
+  type DashboardRouteTarget,
   type DownloadQualityPreset,
   type DownloadStatus,
   type DownloadsSnapshot,
@@ -824,7 +824,7 @@ export function Island() {
   }, [boosting, showToast, tx]);
 
   const handleOpenDashboard = useCallback(
-    async (tab: DashboardTab) => {
+    async (tab: DashboardRouteTarget) => {
       clearCloseTimer();
       try {
         await openDashboard(tab);
@@ -2086,6 +2086,9 @@ export function Island() {
                   onBoost={() => {
                     void handlePcBoost();
                   }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
+                  }}
                   onBack={handleSwitchToMainTab}
                   showBackButton={!showActivityTabBar}
                   onTogglePin={handleTogglePin}
@@ -2103,6 +2106,9 @@ export function Island() {
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
+                  }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
                   }}
                   onSwitchToMain={handleSwitchToMainTab}
                   onTogglePin={handleTogglePin}
@@ -2136,6 +2142,9 @@ export function Island() {
                   onBoost={() => {
                     void handlePcBoost();
                   }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
+                  }}
                   onCaptureScreen={handleStartScreenCapture}
                   onToggleMicMute={handleToggleMicMute}
                   onStopRecording={handleStopRecording}
@@ -2160,6 +2169,9 @@ export function Island() {
                   onBoost={() => {
                     void handlePcBoost();
                   }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onTogglePin={handleTogglePin}
                   onPauseResume={() => {
@@ -2179,6 +2191,9 @@ export function Island() {
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
+                  }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
                   }}
                   onOpenFile={() => {
                     void handleOpenCompletedFile(toast.itemId!);
@@ -2204,6 +2219,9 @@ export function Island() {
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
+                  }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
                   }}
                   onSetVolume={(percent) => {
                     setAudioSnapshot((prev) =>
@@ -2246,6 +2264,9 @@ export function Island() {
                   boosting={boosting}
                   onBoost={() => {
                     void handlePcBoost();
+                  }}
+                  onOpenProcesses={() => {
+                    void handleOpenDashboard("cleaner:processes");
                   }}
                   onCaptureScreen={handleStartScreenCapture}
                   onToggleMicMute={handleToggleMicMute}

@@ -35,6 +35,7 @@ interface IslandIdleCardProps {
   shelfCount: number;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onCaptureScreen: () => void;
   onToggleMicMute?: () => void;
   onStopRecording?: () => void;
@@ -56,6 +57,7 @@ export function IslandIdleCard({
   shelfCount,
   boosting,
   onBoost,
+  onOpenProcesses,
   onCaptureScreen,
   onToggleMicMute,
   onStopRecording,
@@ -323,6 +325,7 @@ export function IslandIdleCard({
         glance={glance}
         boosting={boosting}
         onBoost={onBoost}
+        onOpenProcesses={onOpenProcesses}
       />
     </>
   );

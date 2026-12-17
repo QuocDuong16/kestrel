@@ -304,7 +304,7 @@ fn enum_value_names_and_strings(key: HKEY) -> Vec<(String, Option<String>)> {
     values
 }
 
-fn extract_icon_data_url(raw_icon: &str) -> Option<String> {
+pub(crate) fn extract_icon_data_url(raw_icon: &str) -> Option<String> {
     let (icon_path, icon_index) = parse_display_icon_location(raw_icon)?;
     if !Path::new(&icon_path).exists() {
         return None;

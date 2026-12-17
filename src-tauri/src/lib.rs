@@ -229,6 +229,8 @@ pub fn run() {
             commands::scan_large_files,
             commands::trash_cleaner_paths,
             commands::reveal_cleaner_path,
+            commands::list_running_apps,
+            commands::end_running_app,
             commands::pick_workspace_folder,
             commands::set_smart_boost_settings,
             commands::set_download_connections,

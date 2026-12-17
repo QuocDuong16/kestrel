@@ -47,6 +47,7 @@ interface IslandMediaCardProps {
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onSetVolume?: (percent: number) => void;
   onToggleMute?: () => void;
   onOpenShelf: () => void;
@@ -67,6 +68,7 @@ export function IslandMediaCard({
   glance,
   boosting,
   onBoost,
+  onOpenProcesses,
   onSetVolume,
   onToggleMute,
   onOpenShelf,
@@ -396,6 +398,7 @@ export function IslandMediaCard({
           glance={glance}
           boosting={boosting}
           onBoost={onBoost}
+          onOpenProcesses={onOpenProcesses}
         />
       </div>
     </>

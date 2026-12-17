@@ -24,6 +24,7 @@ interface IslandFocusCardProps {
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onBack: () => void;
   showBackButton?: boolean;
   onTogglePin: () => void;
@@ -35,6 +36,7 @@ export function IslandFocusCard({
   glance,
   boosting,
   onBoost,
+  onOpenProcesses,
   onBack,
   showBackButton = true,
   onTogglePin,
@@ -295,6 +297,7 @@ export function IslandFocusCard({
         glance={glance}
         boosting={boosting}
         onBoost={onBoost}
+        onOpenProcesses={onOpenProcesses}
       />
     </div>
   );

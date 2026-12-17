@@ -27,6 +27,9 @@ pub use win::{
     scan_leftovers,
 };
 
+#[cfg(target_os = "windows")]
+pub(crate) use win::extract_icon_data_url;
+
 pub use types::{
     BrokenShortcutItem, BrokenShortcutScanResult, CleanupReport, CleanupRequest,
     CloseProcessesResult, ElevatedCleanupOutput, InstalledApp, LeftoverScanResult, MsiHealthStatus,

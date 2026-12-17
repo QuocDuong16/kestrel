@@ -17,6 +17,7 @@ interface IslandCompletedCardProps {
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onOpenFile: () => void;
   onOpenFolder: () => void;
   onDismiss: () => void;
@@ -34,6 +35,7 @@ export function IslandCompletedCard({
   glance,
   boosting,
   onBoost,
+  onOpenProcesses,
   onOpenFile,
   onOpenFolder,
   onDismiss,
@@ -119,6 +121,7 @@ export function IslandCompletedCard({
         glance={glance}
         boosting={boosting}
         onBoost={onBoost}
+        onOpenProcesses={onOpenProcesses}
       />
     </div>
   );

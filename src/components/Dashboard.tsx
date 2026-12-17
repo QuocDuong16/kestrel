@@ -62,7 +62,7 @@ import {
 } from "../lib/tauri";
 import { useI18n } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
-import { CleanerView } from "./CleanerView";
+import { CleanerView, type CleanerSubTab } from "./CleanerView";
 import { DownloadOptionsModal } from "./DownloadOptionsModal";
 import { DownloadsView } from "./DownloadsView";
 import { NavRail } from "./NavRail";
@@ -75,12 +75,19 @@ import { UninstallerView } from "./UninstallerView";
 
 interface DashboardProps {
   initialTab: DashboardTab;
+  initialCleanerSubTab?: CleanerSubTab;
 }
 
-export function Dashboard({ initialTab }: DashboardProps) {
+export function Dashboard({
+  initialTab,
+  initialCleanerSubTab,
+}: DashboardProps) {
   const { tx } = useI18n();
   const { theme, setTheme, toggleTheme, syncFromSettings } = useTheme();
   const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
+  const [pendingCleanerSubTab, setPendingCleanerSubTab] = useState<
+    CleanerSubTab | undefined
+  >(initialCleanerSubTab);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [bridge, setBridge] = useState<BridgeInfo | null>(null);
@@ -190,9 +197,12 @@ export function Dashboard({ initialTab }: DashboardProps) {
     let unlistenUpdateProg: (() => void) | null = null;
     let unlistenIslandPos: (() => void) | null = null;
 
-    void onDashboardNavigate((nextTab) => {
+    void onDashboardNavigate((nextTab, subTab) => {
       if (mounted) {
         setActiveTab(nextTab);
+        if (nextTab === "cleaner" && subTab === "processes") {
+          setPendingCleanerSubTab("processes");
+        }
       }
     }).then((fn) => {
       unlistenNav = fn;
@@ -770,6 +780,8 @@ export function Dashboard({ initialTab }: DashboardProps) {
             />
           ) : activeTab === "cleaner" ? (
             <CleanerView
+              initialSubTab={pendingCleanerSubTab}
+              onConsumedInitialSubTab={() => setPendingCleanerSubTab(undefined)}
               onOpenUninstallerApp={(appId, displayName) => {
                 setPendingUninstallTarget({ appId, displayName });
                 setActiveTab("uninstaller");

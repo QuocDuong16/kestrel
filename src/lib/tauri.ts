@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type DashboardTab = "downloads" | "uninstaller" | "cleaner" | "settings";
+export type DashboardRouteTarget = DashboardTab | "cleaner:processes";
 export type KestrelTheme = "light" | "dark";
 export type IslandThemeMode = "follow" | "dark" | "light";
 export type IslandDock = "top" | "left" | "right" | "floating";
@@ -510,7 +511,7 @@ export function isTauriRuntime(): boolean {
   );
 }
 
-export async function openDashboard(tab?: DashboardTab): Promise<void> {
+export async function openDashboard(tab?: DashboardRouteTarget): Promise<void> {
   if (!isTauriRuntime()) {
     return;
   }
@@ -1950,14 +1951,16 @@ export async function openChromeExtensionDownload(): Promise<string> {
 }
 
 export async function onDashboardNavigate(
-  handler: (tab: DashboardTab) => void,
+  handler: (tab: DashboardTab, subTab?: string) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) {
     return () => {};
   }
   return listen<string>("dashboard:navigate", (event) => {
     const tab = event.payload;
-    if (
+    if (tab === "cleaner:processes") {
+      handler("cleaner", "processes");
+    } else if (
       tab === "uninstaller" ||
       tab === "cleaner" ||
       tab === "settings" ||
@@ -2621,6 +2624,117 @@ export async function revealCleanerPath(path: string): Promise<void> {
     return;
   }
   await invoke("reveal_cleaner_path", { path });
+}
+
+export interface RunningAppGroup {
+  id: string;
+  displayName: string;
+  exeName: string;
+  exePath: string | null;
+  iconDataUrl: string | null;
+  memoryBytes: number;
+  processCount: number;
+  pids: number[];
+  hasVisibleWindow: boolean;
+}
+
+export interface EndProcessResult {
+  displayName: string;
+  exeName: string;
+  closedCount: number;
+  freedBytes: number;
+  stillRunningCount: number;
+  note: string;
+}
+
+const mockRunningAppsCache: RunningAppGroup[] = [
+  {
+    id: "c:\\program files\\google\\chrome\\application\\chrome.exe",
+    displayName: "Google Chrome",
+    exeName: "chrome.exe",
+    exePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    iconDataUrl: null,
+    memoryBytes: 2_580_000_000,
+    processCount: 28,
+    pids: [4102, 4128, 4190],
+    hasVisibleWindow: true,
+  },
+  {
+    id: "c:\\users\\dev\\appdata\\local\\programs\\antigravity\\antigravity.exe",
+    displayName: "Antigravity IDE",
+    exeName: "Antigravity.exe",
+    exePath: "C:\\Users\\dev\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe",
+    iconDataUrl: null,
+    memoryBytes: 739_200_000,
+    processCount: 9,
+    pids: [5120, 5144],
+    hasVisibleWindow: true,
+  },
+  {
+    id: "c:\\users\\dev\\appdata\\local\\discord\\discord.exe",
+    displayName: "Discord",
+    exeName: "Discord.exe",
+    exePath: "C:\\Users\\dev\\AppData\\Local\\Discord\\Discord.exe",
+    iconDataUrl: null,
+    memoryBytes: 384_600_000,
+    processCount: 6,
+    pids: [6100, 6104],
+    hasVisibleWindow: true,
+  },
+  {
+    id: "c:\\program files\\google\\drive file stream\\googledrivefs.exe",
+    displayName: "Google Drive",
+    exeName: "GoogleDriveFS.exe",
+    exePath: "C:\\Program Files\\Google\\Drive File Stream\\GoogleDriveFS.exe",
+    iconDataUrl: null,
+    memoryBytes: 95_400_000,
+    processCount: 3,
+    pids: [7012],
+    hasVisibleWindow: false,
+  },
+];
+
+export async function listRunningApps(): Promise<RunningAppGroup[]> {
+  if (!isTauriRuntime()) {
+    return mockRunningAppsCache.map((item) => ({ ...item }));
+  }
+  return invoke<RunningAppGroup[]>("list_running_apps");
+}
+
+export async function endRunningApp(
+  exeName: string,
+  exePath?: string | null,
+  displayName?: string | null,
+): Promise<EndProcessResult> {
+  if (!isTauriRuntime()) {
+    const idx = mockRunningAppsCache.findIndex(
+      (item) => item.exeName.toLowerCase() === exeName.toLowerCase(),
+    );
+    if (idx >= 0) {
+      const [removed] = mockRunningAppsCache.splice(idx, 1);
+      return {
+        displayName: displayName || removed.displayName,
+        exeName: removed.exeName,
+        closedCount: removed.processCount,
+        freedBytes: removed.memoryBytes,
+        stillRunningCount: 0,
+        note: `Ended ${removed.displayName} (${removed.processCount} process(es)).`,
+      };
+    }
+    return {
+      displayName: displayName || exeName,
+      exeName,
+      closedCount: 0,
+      freedBytes: 0,
+      stillRunningCount: 0,
+      note: "Process already exited.",
+    };
+  }
+  return invoke<EndProcessResult>("end_running_app", {
+    exeName,
+    exePath: exePath ?? null,
+    displayName: displayName ?? null,
+  });
 }
 
 export async function pickWorkspaceFolder(): Promise<string | null> {

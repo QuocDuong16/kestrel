@@ -561,4 +561,92 @@ describe("CleanerView", () => {
       "WinSCP 6.7.1",
     );
   });
+
+  it("lists grouped running apps in Processes tab, filters by search, and ends an app cleanly", async () => {
+    vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
+      cpuPercent: 18,
+      memoryPercent: 84,
+      memoryUsedBytes: 13_700_000_000,
+      memoryTotalBytes: 16_384_000_000,
+      netDownBytesPerSec: 0,
+      netUpBytesPerSec: 0,
+    });
+    vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
+      SAMPLE_SCAN.driveInfo,
+    );
+
+    const listSpy = vi
+      .spyOn(tauriBridge, "listRunningApps")
+      .mockResolvedValueOnce([
+        {
+          id: "c:\\program files\\google\\chrome\\application\\chrome.exe",
+          displayName: "Google Chrome",
+          exeName: "chrome.exe",
+          exePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          iconDataUrl: null,
+          memoryBytes: 2_580_000_000,
+          processCount: 28,
+          pids: [4102, 4128],
+          hasVisibleWindow: true,
+        },
+        {
+          id: "c:\\users\\dev\\discord.exe",
+          displayName: "Discord",
+          exeName: "Discord.exe",
+          exePath: "C:\\Users\\dev\\Discord.exe",
+          iconDataUrl: null,
+          memoryBytes: 384_000_000,
+          processCount: 6,
+          pids: [6100],
+          hasVisibleWindow: true,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "c:\\users\\dev\\discord.exe",
+          displayName: "Discord",
+          exeName: "Discord.exe",
+          exePath: "C:\\Users\\dev\\Discord.exe",
+          iconDataUrl: null,
+          memoryBytes: 384_000_000,
+          processCount: 6,
+          pids: [6100],
+          hasVisibleWindow: true,
+        },
+      ]);
+
+    const endSpy = vi.spyOn(tauriBridge, "endRunningApp").mockResolvedValue({
+      displayName: "Google Chrome",
+      exeName: "chrome.exe",
+      closedCount: 28,
+      freedBytes: 2_580_000_000,
+      stillRunningCount: 0,
+      note: "Ended Google Chrome (28 process(es)).",
+    });
+
+    render(<CleanerView initialSubTab="processes" />);
+
+    expect(await screen.findByTestId("process-row-chrome.exe")).toBeInTheDocument();
+    expect(screen.getByTestId("process-row-discord.exe")).toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    // Filter down to Chrome
+    fireEvent.change(screen.getByTestId("processes-search-input"), {
+      target: { value: "chrome" },
+    });
+    expect(screen.queryByTestId("process-row-discord.exe")).not.toBeInTheDocument();
+
+    // End Google Chrome
+    fireEvent.click(screen.getByTestId("end-process-btn-chrome.exe"));
+    await waitFor(() => {
+      expect(endSpy).toHaveBeenCalledWith(
+        "chrome.exe",
+        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "Google Chrome",
+      );
+    });
+    expect(await screen.findByTestId("processes-end-banner")).toHaveTextContent(
+      /Ended Google Chrome \(28 processes\)/i,
+    );
+  });
 });

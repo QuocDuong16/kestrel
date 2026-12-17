@@ -155,3 +155,28 @@ pub struct SmartBoostEvent {
     pub freed_ram_bytes: u64,
     pub freed_temp_bytes: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningAppGroup {
+    pub id: String,
+    pub display_name: String,
+    pub exe_name: String,
+    pub exe_path: Option<String>,
+    pub icon_data_url: Option<String>,
+    pub memory_bytes: u64,
+    pub process_count: usize,
+    pub pids: Vec<u32>,
+    pub has_visible_window: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndProcessResult {
+    pub display_name: String,
+    pub exe_name: String,
+    pub closed_count: usize,
+    pub freed_bytes: u64,
+    pub still_running_count: usize,
+    pub note: String,
+}

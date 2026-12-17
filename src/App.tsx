@@ -4,6 +4,7 @@ import { I18nProvider } from "./lib/i18n";
 import type {
   AppLanguage,
   CaptureFrameMeta,
+  DashboardRouteTarget,
   DashboardTab,
   KestrelTheme,
 } from "./lib/tauri";
@@ -27,7 +28,7 @@ const ScreenshotOverlay = lazy(() =>
 declare global {
   interface Window {
     __KESTREL_WINDOW__?: "island" | "dashboard" | "screenshot";
-    __KESTREL_INITIAL_TAB__?: DashboardTab;
+    __KESTREL_INITIAL_TAB__?: DashboardRouteTarget;
     __KESTREL_THEME__?: KestrelTheme;
     __KESTREL_LANG__?: AppLanguage;
     __KESTREL_CAPTURE_META__?: CaptureFrameMeta | null;
@@ -37,6 +38,7 @@ declare global {
 function resolveWindowRoute(): {
   mode: "island" | "dashboard" | "screenshot";
   tab: DashboardTab;
+  cleanerSubTab?: "processes";
 } {
   const params = new URLSearchParams(window.location.search);
   const injectedWindow = window.__KESTREL_WINDOW__;
@@ -48,6 +50,9 @@ function resolveWindowRoute(): {
         ? "dashboard"
         : "island";
   const rawTab = injectedTab ?? params.get("tab");
+  if (rawTab === "cleaner:processes") {
+    return { mode, tab: "cleaner", cleanerSubTab: "processes" };
+  }
   const tab: DashboardTab =
     rawTab === "uninstaller" ||
     rawTab === "cleaner" ||
@@ -58,7 +63,7 @@ function resolveWindowRoute(): {
 }
 
 export function App() {
-  const { mode, tab } = resolveWindowRoute();
+  const { mode, tab, cleanerSubTab } = resolveWindowRoute();
 
   useEffect(() => {
     return installWebviewHardening();
@@ -91,7 +96,10 @@ export function App() {
     return (
       <I18nProvider>
         <Suspense fallback={null}>
-          <Dashboard initialTab={tab} />
+          <Dashboard
+            initialTab={tab}
+            initialCleanerSubTab={cleanerSubTab}
+          />
         </Suspense>
       </I18nProvider>
     );

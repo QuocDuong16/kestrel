@@ -28,6 +28,7 @@ interface IslandDownloadCardProps {
   glance: SystemGlance | null;
   boosting: boolean;
   onBoost: () => void;
+  onOpenProcesses?: () => void;
   onOpenShelf: () => void;
   onTogglePin: () => void;
   onPauseResume: () => void;
@@ -43,6 +44,7 @@ export function IslandDownloadCard({
   glance,
   boosting,
   onBoost,
+  onOpenProcesses,
   onOpenShelf,
   onTogglePin,
   onPauseResume,
@@ -217,6 +219,7 @@ export function IslandDownloadCard({
         glance={glance}
         boosting={boosting}
         onBoost={onBoost}
+        onOpenProcesses={onOpenProcesses}
       />
     </>
   );

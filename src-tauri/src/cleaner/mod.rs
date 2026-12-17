@@ -1,5 +1,6 @@
 #[cfg(not(target_os = "windows"))]
 mod mock;
+pub mod processes;
 pub mod rules;
 pub mod scanner;
 pub mod smart_boost;
@@ -29,10 +30,11 @@ pub use win::{
 #[cfg(target_os = "windows")]
 pub(crate) use win::{is_process_elevated, terminate_processes_by_exe};
 
+pub use processes::{end_running_app, list_running_apps};
 pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
 pub use types::{
     BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
-    LargeFileItem,
+    EndProcessResult, LargeFileItem, RunningAppGroup,
 };
 
 /// Short-lived CLI entry point invoked by `--elevated-cleaner <request.json> <output.json>`.

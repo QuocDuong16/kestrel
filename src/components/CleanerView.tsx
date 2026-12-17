@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   WarningCircle,
   CheckCircle,
   Code,
@@ -19,11 +20,13 @@ import {
   cleanUsageTraces,
   closeAndCleanTarget,
   closeBrowsersAndCleanTraces,
+  endRunningApp,
   executeDeepCleanup,
   executeHealthOptimize,
   getLastHealthReport,
   getSystemDriveInfo,
   getSystemGlance,
+  listRunningApps,
   onDeepCleanProgress,
   onHealthProgress,
   openWindowsSecurity,
@@ -43,11 +46,13 @@ import {
   type DeepCleanScanResult,
   type DevProjectArtifact,
   type DriveSpaceInfo,
+  type EndProcessResult,
   type HealthCheckReport,
   type HealthOptimizeReport,
   type HealthOptimizeRequest,
   type HealthProgressEvent,
   type LargeFileItem,
+  type RunningAppGroup,
   type SystemGlance,
   type UsageTraceCleanReport,
 } from "../lib/tauri";
@@ -55,8 +60,9 @@ import { DeepCleanupTab } from "./cleaner/DeepCleanupTab";
 import { DevProjectsTab } from "./cleaner/DevProjectsTab";
 import { HealthCheckTab } from "./cleaner/HealthCheckTab";
 import { LargeFilesTab } from "./cleaner/LargeFilesTab";
+import { ProcessesTab } from "./cleaner/ProcessesTab";
 
-type CleanerSubTab = "health" | "deep" | "dev" | "large";
+export type CleanerSubTab = "health" | "deep" | "processes" | "dev" | "large";
 
 const DEV_ROOTS_STORAGE_KEY = "kestrel:cleaner-dev-roots";
 
@@ -83,6 +89,8 @@ function saveDevRoots(roots: string[]) {
 }
 
 interface CleanerViewProps {
+  initialSubTab?: CleanerSubTab;
+  onConsumedInitialSubTab?: () => void;
   onOpenUninstallerApp?: (appId: string, displayName: string) => void;
 }
 
@@ -133,9 +141,14 @@ function mergePostCleanScan(
   };
 }
 
-export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
+export function CleanerView({
+  initialSubTab,
+  onConsumedInitialSubTab,
+  onOpenUninstallerApp,
+}: CleanerViewProps = {}) {
   const { tx } = useI18n();
-  const [subTab, setSubTab] = useState<CleanerSubTab>("health");
+  const [subTab, setSubTab] = useState<CleanerSubTab>(initialSubTab ?? "health");
+  const activeSubTab: CleanerSubTab = initialSubTab ?? subTab;
   const [glance, setGlance] = useState<SystemGlance | null>(null);
   const [driveInfo, setDriveInfo] = useState<DriveSpaceInfo | null>(null);
   const [boosting, setBoosting] = useState(false);
@@ -194,6 +207,15 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   );
   const [largeReport, setLargeReport] = useState<DeepCleanReport | null>(null);
   const [largeScannedOnce, setLargeScannedOnce] = useState(false);
+
+  // Processes state (PC Manager-style Process Management)
+  const [runningApps, setRunningApps] = useState<RunningAppGroup[]>([]);
+  const [processesLoadedOnce, setProcessesLoadedOnce] = useState(false);
+  const [processesLoading, setProcessesLoading] = useState(false);
+  const [endingProcessId, setEndingProcessId] = useState<string | null>(null);
+  const endingProcessIdRef = useRef<string | null>(null);
+  const [endProcessResult, setEndProcessResult] =
+    useState<EndProcessResult | null>(null);
 
   const refreshHealth = useCallback(async () => {
     const [nextGlance, nextDrive] = await Promise.all([
@@ -595,6 +617,80 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
     }
   }, [largeSelectedPaths, refreshHealth, runLargeScan]);
 
+  const refreshProcesses = useCallback(async (silent = false) => {
+    if (!silent) {
+      setProcessesLoading(true);
+    }
+    try {
+      const list = await listRunningApps();
+      setRunningApps(list);
+      setProcessesLoadedOnce(true);
+    } catch (err) {
+      if (!silent) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (!silent) {
+        setProcessesLoading(false);
+      }
+    }
+  }, []);
+
+  const handleEndRunningApp = useCallback(
+    async (app: RunningAppGroup) => {
+      endingProcessIdRef.current = app.id;
+      setEndingProcessId(app.id);
+      setErrorMsg(null);
+      try {
+        const res = await endRunningApp(
+          app.exeName,
+          app.exePath,
+          app.displayName,
+        );
+        setEndProcessResult(res);
+        await Promise.all([refreshProcesses(true), refreshHealth()]);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        endingProcessIdRef.current = null;
+        setEndingProcessId(null);
+      }
+    },
+    [refreshHealth, refreshProcesses],
+  );
+
+  // Poll running apps ONLY while the Processes sub-tab is active (0% background CPU otherwise).
+  useEffect(() => {
+    if (activeSubTab !== "processes") {
+      return;
+    }
+    let cancelled = false;
+    const pollOnce = () => {
+      listRunningApps()
+        .then((list) => {
+          if (!cancelled) {
+            setRunningApps(list);
+            setProcessesLoadedOnce(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setProcessesLoadedOnce(true);
+          }
+        });
+    };
+    pollOnce();
+    const timer = window.setInterval(() => {
+      if (endingProcessIdRef.current === null) {
+        pollOnce();
+      }
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeSubTab]);
+
   const handleRevealPath = useCallback(async (path: string) => {
     try {
       await revealCleanerPath(path);
@@ -606,6 +702,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
   const handleSelectSubTab = useCallback(
     (next: CleanerSubTab) => {
       setSubTab(next);
+      onConsumedInitialSubTab?.();
       if (next === "deep" && !deepAdminAttemptedRef.current && !deepScanning) {
         deepAdminAttemptedRef.current = true;
         void runDeepScan(true);
@@ -613,7 +710,14 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
         void runLargeScan();
       }
     },
-    [deepScanning, largeScannedOnce, largeScanning, runDeepScan, runLargeScan],
+    [
+      deepScanning,
+      largeScannedOnce,
+      largeScanning,
+      onConsumedInitialSubTab,
+      runDeepScan,
+      runLargeScan,
+    ],
   );
 
   const ramPercent = glance ? Math.round(glance.memoryPercent) : 0;
@@ -793,72 +897,88 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
       {/* Sub-tab bar — mirrors DownloadsView underline tab rhythm */}
       <div
         role="tablist"
-        aria-label="Cleaner sections"
-        className="flex items-center gap-5 border-b border-border-subtle"
+        aria-label={tx("Cleaner sections", "Các mục dọn dẹp")}
+        className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-border-subtle"
       >
         <button
           type="button"
           role="tab"
-          aria-selected={subTab === "health"}
+          aria-selected={activeSubTab === "health"}
           onClick={() => handleSelectSubTab("health")}
-          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
-            subTab === "health"
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            activeSubTab === "health"
               ? "border-sky-accent text-ink"
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <Heartbeat className="h-3.5 w-3.5" weight="duotone" />
+          <Heartbeat className="h-3.5 w-3.5 shrink-0" weight="duotone" />
           <span>{tx("Health Check", "Kiểm tra sức khỏe")}</span>
         </button>
 
         <button
           type="button"
           role="tab"
-          aria-selected={subTab === "deep"}
+          aria-selected={activeSubTab === "deep"}
           onClick={() => handleSelectSubTab("deep")}
-          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
-            subTab === "deep"
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            activeSubTab === "deep"
               ? "border-sky-accent text-ink"
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <Sparkle className="h-3.5 w-3.5" />
+          <Sparkle className="h-3.5 w-3.5 shrink-0" />
           <span>{tx("Deep Cleanup", "Dọn dẹp sâu")}</span>
         </button>
 
         <button
           type="button"
           role="tab"
-          aria-selected={subTab === "dev"}
-          onClick={() => handleSelectSubTab("dev")}
-          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
-            subTab === "dev"
+          data-testid="cleaner-tab-processes"
+          aria-selected={activeSubTab === "processes"}
+          onClick={() => handleSelectSubTab("processes")}
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            activeSubTab === "processes"
               ? "border-sky-accent text-ink"
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <Code className="h-3.5 w-3.5" />
+          <AppWindow className="h-3.5 w-3.5 shrink-0" weight="duotone" />
+          <span>{tx("Processes", "Tiến trình")}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === "dev"}
+          onClick={() => handleSelectSubTab("dev")}
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            activeSubTab === "dev"
+              ? "border-sky-accent text-ink"
+              : "border-transparent text-ink-muted hover:text-ink"
+          }`}
+        >
+          <Code className="h-3.5 w-3.5 shrink-0" />
           <span>{tx("Dev Projects", "Dự án lập trình")}</span>
         </button>
 
         <button
           type="button"
           role="tab"
-          aria-selected={subTab === "large"}
+          aria-selected={activeSubTab === "large"}
           onClick={() => handleSelectSubTab("large")}
-          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition-colors ${
-            subTab === "large"
+          className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+            activeSubTab === "large"
               ? "border-sky-accent text-ink"
               : "border-transparent text-ink-muted hover:text-ink"
           }`}
         >
-          <HardDrive className="h-3.5 w-3.5" />
+          <HardDrive className="h-3.5 w-3.5 shrink-0" />
           <span>{tx("Large Files", "Tệp dung lượng lớn")}</span>
         </button>
       </div>
 
       {/* Active sub-tab content */}
-      {subTab === "health" ? (
+      {activeSubTab === "health" ? (
         <HealthCheckTab
           report={healthReport}
           scanning={healthScanning}
@@ -877,7 +997,7 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           onCloseBrowsersAndCleanTraces={handleCloseBrowsersAndCleanTraces}
           onUninstallUnusedApp={onOpenUninstallerApp}
         />
-      ) : subTab === "deep" ? (
+      ) : activeSubTab === "deep" ? (
         <DeepCleanupTab
           scanResult={deepScan}
           scanning={deepScanning}
@@ -910,7 +1030,18 @@ export function CleanerView({ onOpenUninstallerApp }: CleanerViewProps = {}) {
           onCloseAndClean={(id) => void handleCloseAndClean(id)}
           onDismissReport={() => setDeepReport(null)}
         />
-      ) : subTab === "dev" ? (
+      ) : activeSubTab === "processes" ? (
+        <ProcessesTab
+          apps={runningApps}
+          loading={processesLoading || !processesLoadedOnce}
+          endingId={endingProcessId}
+          lastResult={endProcessResult}
+          onRefresh={() => void refreshProcesses(false)}
+          onEndApp={(app) => void handleEndRunningApp(app)}
+          onRevealPath={(path) => void handleRevealPath(path)}
+          onDismissResult={() => setEndProcessResult(null)}
+        />
+      ) : activeSubTab === "dev" ? (
         <DevProjectsTab
           roots={devRoots}
           minAgeDays={devMinAge}

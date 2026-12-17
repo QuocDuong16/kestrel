@@ -15,12 +15,14 @@ interface SystemGlanceStripProps {
   glance: SystemGlance | null;
   boosting?: boolean;
   onBoost?: () => void;
+  onOpenProcesses?: () => void;
 }
 
 export function SystemGlanceStrip({
   glance,
   boosting = false,
   onBoost,
+  onOpenProcesses,
 }: SystemGlanceStripProps) {
   const { tx } = useI18n();
   if (!glance) {
@@ -49,15 +51,36 @@ export function SystemGlanceStrip({
           <Cpu className="h-3 w-3 shrink-0 opacity-75" />
           <span>CPU {cpu}%</span>
         </span>
-        <span
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap ${
-            ramHigh ? "text-island-sunset" : "text-island-ink-secondary"
-          }`}
-          title={`Memory usage: ${glance.memoryPercent.toFixed(1)}%`}
-        >
-          <Memory className="h-3 w-3 shrink-0 opacity-75" />
-          <span>RAM {ram}%</span>
-        </span>
+        {onOpenProcesses ? (
+          <button
+            type="button"
+            data-testid="island-ram-processes-btn"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenProcesses();
+            }}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-0.5 transition-colors hover:text-island-sky ${
+              ramHigh ? "text-island-sunset" : "text-island-ink-secondary"
+            }`}
+            title={tx(
+              `Memory usage: ${glance.memoryPercent.toFixed(1)}% — click to manage running processes`,
+              `Bộ nhớ RAM: ${glance.memoryPercent.toFixed(1)}% — bấm để quản lý tiến trình đang chạy`,
+            )}
+          >
+            <Memory className="h-3 w-3 shrink-0 opacity-75" />
+            <span>RAM {ram}%</span>
+          </button>
+        ) : (
+          <span
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap ${
+              ramHigh ? "text-island-sunset" : "text-island-ink-secondary"
+            }`}
+            title={`Memory usage: ${glance.memoryPercent.toFixed(1)}%`}
+          >
+            <Memory className="h-3 w-3 shrink-0 opacity-75" />
+            <span>RAM {ram}%</span>
+          </span>
+        )}
 
         {onBoost && (
           <button

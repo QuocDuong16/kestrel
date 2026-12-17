@@ -7,7 +7,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use crate::capture::{CaptureActionResult, CaptureFrameMeta};
 use crate::cleaner::{
     BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
-    LargeFileItem,
+    EndProcessResult, LargeFileItem, RunningAppGroup,
 };
 use crate::download::{
     AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadManager, DownloadPrefill,
@@ -902,6 +902,26 @@ pub fn reveal_cleaner_path(path: String) -> Result<(), String> {
         return Err("Path is empty".to_string());
     }
     platform::open_in_file_manager(std::path::Path::new(trimmed))
+}
+
+#[tauri::command]
+pub async fn list_running_apps() -> Result<Vec<RunningAppGroup>, String> {
+    tokio::task::spawn_blocking(cleaner::list_running_apps)
+        .await
+        .map_err(|err| format!("Running apps enumeration task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn end_running_app(
+    exe_name: String,
+    exe_path: Option<String>,
+    display_name: Option<String>,
+) -> Result<EndProcessResult, String> {
+    tokio::task::spawn_blocking(move || {
+        cleaner::end_running_app(&exe_name, exe_path.as_deref(), display_name.as_deref())
+    })
+    .await
+    .map_err(|err| format!("End process task failed: {err}"))?
 }
 
 #[tauri::command]
