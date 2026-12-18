@@ -152,9 +152,9 @@ export function AppListPanel({
               type="button"
               data-testid="store-bloatware-filter-btn"
               onClick={onToggleBloatwareOnly}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 bloatwareOnly
-                  ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
+                  ? "border-sunset-accent/60 bg-sunset-soft text-sunset-text"
                   : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
               }`}
             >
@@ -226,7 +226,7 @@ export function AppListPanel({
               data-testid="uninstaller-batch-run-btn"
               disabled={batchSelectedIds.size === 0}
               onClick={onStartBatchUninstall}
-              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-status-error px-3 text-[11.5px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-status-error-cta px-3 text-[11.5px] font-semibold text-status-error-cta-ink transition-colors hover:bg-status-error-cta-hover disabled:opacity-45"
             >
               <Trash className="h-3.5 w-3.5" weight="bold" />
               <span>
@@ -314,7 +314,7 @@ export function AppListPanel({
                         {prettyName}
                       </span>
                       {bloat && (
-                        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
+                        <span className="shrink-0 rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text">
                           Bloatware
                         </span>
                       )}
@@ -367,7 +367,7 @@ export function AppListPanel({
                     type="button"
                     onClick={() => onStartWizard(app)}
                     aria-label={`Uninstall ${app.displayName}`}
-                    className="h-7 cursor-pointer rounded-lg bg-cta px-3.5 text-[11.5px] font-semibold text-cta-ink transition-colors hover:bg-cta-hover"
+                    className="h-7 cursor-pointer rounded-lg border border-border-subtle bg-subtle px-3 text-[11.5px] font-medium text-ink transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error"
                   >
                     {tx("Uninstall", "Gỡ cài đặt")}
                   </button>

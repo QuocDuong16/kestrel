@@ -283,13 +283,14 @@ export function CaptureToolbar({
         </button>
       </div>
 
-      {/* Horizontal Lightshot-style Action Bar */}
+      {/* Horizontal Lightshot-style Action Bar — 3 calm obsidian clusters */}
       <div
         data-testid="capture-action-toolbar"
         onMouseDown={(e) => e.stopPropagation()}
         style={{ left: actionLeft, top: actionTop }}
-        className="fixed z-30 flex h-10.5 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#2E314A] bg-[#131422]/96 px-2 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+        className="fixed z-30 flex h-10.5 items-center gap-1 whitespace-nowrap rounded-2xl border border-[#2E314A] bg-[#131422]/96 px-2 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)]"
       >
+        {/* Cluster 1: Primary output */}
         <button
           type="button"
           data-testid="capture-copy-btn"
@@ -332,7 +333,7 @@ export function CaptureToolbar({
           onClick={onSaveAs}
           aria-label="Save Screenshot As"
           title={tx("Save As… (Ctrl+Shift+S)", "Lưu thành… (Ctrl+Shift+S)")}
-          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#B6B8D6] transition-colors hover:border-[#8DB9F0]/55 hover:text-[#E9E8F8] disabled:opacity-55"
+          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#C9CBE6] transition-colors hover:border-[#8DB9F0]/55 hover:text-[#E9E8F8] disabled:opacity-55"
         >
           {busyAction === "save-as" ? (
             <CircleNotch className="h-3.5 w-3.5 animate-spin" />
@@ -341,18 +342,25 @@ export function CaptureToolbar({
           )}
         </button>
 
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[#E9E8F8]/14" />
+
+        {/* Cluster 2: Smart extraction & recording */}
         <button
           type="button"
           data-testid="capture-ocr-btn"
           disabled={busyAction !== null}
           onClick={onOcr}
           title={tx("Copy Text via Offline OCR (O)", "Quét chữ ngoại tuyến OCR (O)")}
-          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/15 px-2.5 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400/70 hover:bg-emerald-400/25 disabled:opacity-55"
+          className={`inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors disabled:opacity-55 ${
+            busyAction === "ocr"
+              ? "border-[#8DB9F0]/60 bg-[#8DB9F0]/20 text-[#8DB9F0]"
+              : "border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/14"
+          }`}
         >
           {busyAction === "ocr" ? (
             <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Scan className="h-3.5 w-3.5" weight="bold" />
+            <Scan className="h-3.5 w-3.5 text-[#C9CBE6]" weight="bold" />
           )}
           <span>OCR</span>
         </button>
@@ -363,18 +371,21 @@ export function CaptureToolbar({
           disabled={busyAction !== null}
           onClick={onQr}
           title={tx("Scan QR Code Offline (Q)", "Quét mã QR ngoại tuyến (Q)")}
-          className="inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/15 px-2 text-xs font-medium text-sky-300 transition-colors hover:border-sky-400/70 hover:bg-sky-400/25 disabled:opacity-55"
+          className={`inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-xl border px-2 text-xs font-medium transition-colors disabled:opacity-55 ${
+            busyAction === "qr"
+              ? "border-[#8DB9F0]/60 bg-[#8DB9F0]/20 text-[#8DB9F0]"
+              : "border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] text-[#E9E8F8] hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/14"
+          }`}
         >
           {busyAction === "qr" ? (
             <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <QrCode className="h-3.5 w-3.5" weight="bold" />
+            <QrCode className="h-3.5 w-3.5 text-[#C9CBE6]" weight="bold" />
           )}
           <span>QR</span>
         </button>
 
-        {/* Mini Screen Recorder (MP4 / GIF) */}
-        <div className="inline-flex h-7.5 items-center overflow-hidden rounded-xl border border-rose-400/40 bg-rose-500/15">
+        <div className="inline-flex h-7.5 items-center overflow-hidden rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06]">
           <button
             type="button"
             data-testid="capture-record-btn"
@@ -384,12 +395,12 @@ export function CaptureToolbar({
               `Record Region as ${recordFormat.toUpperCase()} (G)`,
               `Quay vùng chọn định dạng ${recordFormat.toUpperCase()} (G)`,
             )}
-            className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-55"
+            className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/12 disabled:opacity-55"
           >
             {busyAction === "record" ? (
               <CircleNotch className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Record className="h-3.5 w-3.5 text-rose-400" weight="fill" />
+              <Record className="h-3.5 w-3.5 text-[#FB7185]" weight="fill" />
             )}
             <span>{tx("Rec", "Quay")}</span>
           </button>
@@ -402,12 +413,15 @@ export function CaptureToolbar({
               "Switch recording format between MP4 and GIF",
               "Chuyển định dạng quay giữa MP4 và GIF",
             )}
-            className="h-full cursor-pointer border-l border-rose-400/30 px-1.5 font-mono text-[10px] font-bold uppercase text-rose-200 transition-colors hover:bg-rose-500/30 disabled:opacity-55"
+            className="h-full cursor-pointer border-l border-[#E9E8F8]/14 px-1.5 font-mono text-[11px] font-semibold uppercase text-[#C9CBE6] transition-colors hover:bg-[#E9E8F8]/12 hover:text-[#E9E8F8] disabled:opacity-55"
           >
             {recordFormat}
           </button>
         </div>
 
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[#E9E8F8]/14" />
+
+        {/* Cluster 3: Desktop handoff & exit */}
         <button
           type="button"
           data-testid="capture-pin-btn"
@@ -417,12 +431,12 @@ export function CaptureToolbar({
             "Pin Screenshot on top of Desktop (Ctrl+P)",
             "Ghim ảnh nổi trên màn hình (Ctrl+P)",
           )}
-          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/16 disabled:opacity-55"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/14 disabled:opacity-55"
         >
           {busyAction === "pin" ? (
             <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <PushPin className="h-3.5 w-3.5 text-[#8DB9F0]" weight="duotone" />
+            <PushPin className="h-3.5 w-3.5 text-[#C9CBE6]" weight="duotone" />
           )}
           <span>{tx("Pin", "Ghim")}</span>
         </button>
@@ -436,12 +450,12 @@ export function CaptureToolbar({
             "Send straight to Dynamic Island File Shelf",
             "Gửi thẳng vào Kệ file trên Dynamic Island",
           )}
-          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#F5B69E]/35 bg-[#F5B69E]/15 px-2.5 text-xs font-medium text-[#F5B69E] transition-colors hover:border-[#F5B69E]/70 hover:bg-[#F5B69E]/25 disabled:opacity-55"
+          className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-xl border border-[#E9E8F8]/14 bg-[#E9E8F8]/[0.06] px-2.5 text-xs font-medium text-[#E9E8F8] transition-colors hover:border-[#8DB9F0]/55 hover:bg-[#8DB9F0]/14 disabled:opacity-55"
         >
           {busyAction === "shelf" ? (
             <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Paperclip className="h-3.5 w-3.5" weight="duotone" />
+            <Paperclip className="h-3.5 w-3.5 text-[#C9CBE6]" weight="duotone" />
           )}
           <span>{tx("Shelf", "Kệ")}</span>
         </button>
@@ -452,7 +466,7 @@ export function CaptureToolbar({
           onClick={onCancel}
           aria-label="Cancel capture"
           title={tx("Cancel (Esc)", "Hủy (Esc)")}
-          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A2A4C6] transition-colors hover:border-rose-400/50 hover:text-rose-300"
+          className="flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-xl border border-[#E9E8F8]/12 bg-[#E9E8F8]/[0.05] text-[#A2A4C6] transition-colors hover:border-[#FB7185]/50 hover:text-[#FB7185]"
         >
           <X className="h-3.5 w-3.5" />
         </button>

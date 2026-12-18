@@ -30,6 +30,7 @@ interface DeepCleanupTabProps {
   selectedIds: Set<string>;
   report: DeepCleanReport | null;
   onRescan: () => void;
+  onRescanAdmin?: () => void;
   onToggleId: (id: string) => void;
   onSelectRecommended: () => void;
   onClearSelection: () => void;
@@ -91,6 +92,7 @@ export function DeepCleanupTab({
   selectedIds,
   report,
   onRescan,
+  onRescanAdmin,
   onToggleId,
   onSelectRecommended,
   onClearSelection,
@@ -157,7 +159,7 @@ export function DeepCleanupTab({
               <button
                 type="button"
                 data-testid="admin-scan-callout"
-                onClick={onRescan}
+                onClick={onRescanAdmin ?? onRescan}
                 disabled={scanning || cleaning}
                 title={tx(
                   "Scan protected Windows System Junk folders with Administrator permission (UAC)",
@@ -350,7 +352,7 @@ export function DeepCleanupTab({
       {/* Unified grouped workbench container — immediately visible above the fold */}
       {scanning && !scanResult ? (
         <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
+          <CircleNotch className="h-5 w-5 animate-spin text-sky-text" />
           <span>
             {tx(
               "Measuring temporary files, app caches, and dev stores...",

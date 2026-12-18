@@ -91,7 +91,7 @@ export function EyedropperLoupe({
     <div
       data-testid="capture-eyedropper-loupe"
       style={{ left, top, width: cardW }}
-      className="pointer-events-none fixed z-40 flex flex-col items-center gap-2 rounded-2xl border border-[#2E314A] bg-[#131422]/96 p-2.5 text-[#E9E8F8] shadow-2xl backdrop-blur-xl"
+      className="pointer-events-none fixed z-40 flex flex-col items-center gap-2 rounded-2xl border border-[#2E314A] bg-[#131422]/96 p-2.5 text-[#E9E8F8] shadow-2xl"
     >
       <canvas
         ref={loupeCanvasRef}
@@ -108,12 +108,12 @@ export function EyedropperLoupe({
           <div className="font-mono text-[12px] font-bold tracking-wide text-[#E9E8F8]">
             {sample.hex}
           </div>
-          <div className="truncate font-mono text-[10px] text-[#A2A4C6]">
+          <div className="truncate font-mono text-[11px] text-[#A2A4C6]">
             {sample.rgb}
           </div>
         </div>
       </div>
-      <div className="w-full text-center text-[10px] font-medium text-[#8E91B5]">
+      <div className="w-full text-center text-[11px] font-medium text-[#A2A4C6]">
         {tx("Click HEX · ⇧Click RGB", "Bấm chép HEX · ⇧Bấm chép RGB")}
       </div>
     </div>

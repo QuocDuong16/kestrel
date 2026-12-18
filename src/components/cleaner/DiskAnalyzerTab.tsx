@@ -37,7 +37,6 @@ import type {
   DuplicateProgressEvent,
   DuplicateScanResult,
   FileCategory,
-  RecycleBinInfo,
   TreemapRect,
 } from "../../lib/tauri";
 import { CATEGORY_PALETTE, DiskTreemapCanvas } from "./DiskTreemapCanvas";
@@ -71,7 +70,6 @@ interface DiskAnalyzerTabProps {
   csvExportNote: string | null;
   progress: DiskScanProgressEvent | null;
   trashResult: DiskTrashResult | null;
-  recycleBin: RecycleBinInfo;
   onSelectTarget: (path: string) => void;
   onPickFolder: () => void;
   onScan: (target?: string) => void;
@@ -92,7 +90,6 @@ interface DiskAnalyzerTabProps {
   onRevealPath: (path: string) => void;
   onTrashPaths: (paths: string[]) => void;
   onDismissTrashResult: () => void;
-  onOpenEmptyRecycleBin: () => void;
   onClearCache: () => void;
 }
 
@@ -172,7 +169,6 @@ export function DiskAnalyzerTab({
   csvExportNote,
   progress,
   trashResult,
-  recycleBin,
   onSelectTarget,
   onPickFolder,
   onScan,
@@ -193,11 +189,11 @@ export function DiskAnalyzerTab({
   onRevealPath,
   onTrashPaths,
   onDismissTrashResult,
-  onOpenEmptyRecycleBin,
   onClearCache,
 }: DiskAnalyzerTabProps) {
   const { tx } = useI18n();
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
+  const [confirmTrashPath, setConfirmTrashPath] = useState<string | null>(null);
   const [showTreemap, setShowTreemap] = useState(true);
   const [splitLayout, setSplitLayout] = useState<"stack" | "side">("stack");
   const [selectedFilePaths, setSelectedFilePaths] = useState<Set<string>>(
@@ -207,6 +203,12 @@ export function DiskAnalyzerTab({
     () => new Set(),
   );
   const treeListRef = useRef<HTMLUListElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmTrashPath) return;
+    const timer = window.setTimeout(() => setConfirmTrashPath(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmTrashPath]);
 
   // Always reset tree scroll to top when switching folders or sort order so the heaviest items are immediately visible.
   const currentParentId = childrenPage?.parent.id ?? null;
@@ -235,6 +237,15 @@ export function DiskAnalyzerTab({
       }
     }
     return total;
+  }, [dupResult, selectedDupPaths]);
+
+  const allCopiesSelectedGroupCount = useMemo(() => {
+    if (!dupResult) return 0;
+    return dupResult.groups.filter(
+      (group) =>
+        group.files.length > 0 &&
+        group.files.every((f) => selectedDupPaths.has(f.fullPath)),
+    ).length;
   }, [dupResult, selectedDupPaths]);
 
   const toggleFilePath = (path: string) => {
@@ -316,6 +327,7 @@ export function DiskAnalyzerTab({
       return (
         <Fragment key={`${depth}-${item.id}`}>
           <li
+            tabIndex={0}
             onClick={() => setSelectedNodeId(item.id)}
             onDoubleClick={() => {
               if (item.isDir) {
@@ -323,7 +335,23 @@ export function DiskAnalyzerTab({
                 onNavigateFolder(item.id);
               }
             }}
-            className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_104px_86px_58px_86px] items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && item.isDir) {
+                e.preventDefault();
+                setSelectedNodeId(null);
+                onNavigateFolder(item.id);
+              } else if (e.key === "ArrowRight" && item.isDir && depth < 4 && !isExpanded) {
+                e.preventDefault();
+                onToggleExpandInline(item.id);
+              } else if (e.key === "ArrowLeft" && item.isDir && isExpanded) {
+                e.preventDefault();
+                onToggleExpandInline(item.id);
+              } else if (e.key === " ") {
+                e.preventDefault();
+                setSelectedNodeId(item.id);
+              }
+            }}
+            className={`group grid cursor-pointer grid-cols-[minmax(0,1fr)_104px_86px_58px_104px] items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
               isSelected ? "bg-sky-soft/65" : "hover:bg-row-hover"
             }`}
           >
@@ -360,7 +388,7 @@ export function DiskAnalyzerTab({
 
               {item.isDir ? (
                 <Folder
-                  className="h-4 w-4 shrink-0 text-sky-accent"
+                  className="h-4 w-4 shrink-0 text-sky-text"
                   weight="duotone"
                 />
               ) : (
@@ -380,15 +408,21 @@ export function DiskAnalyzerTab({
                     "Protected Windows system path",
                     "Đường dẫn hệ thống Windows được bảo vệ",
                   )}
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text"
                 >
                   <LockSimple className="h-2.5 w-2.5" />
                   {tx("System", "Hệ thống")}
                 </span>
               )}
               {item.isHardlinkDup && (
-                <span className="shrink-0 rounded bg-recessed px-1 py-0.5 text-[10px] text-ink-muted">
-                  Hardlink
+                <span
+                  title={tx(
+                    "Shared NTFS link — already counted once elsewhere on disk",
+                    "Liên kết tệp dùng chung — chỉ chiếm dung lượng thật một lần trên ổ đĩa",
+                  )}
+                  className="shrink-0 rounded bg-recessed px-1.5 py-0.5 text-[11px] text-ink-muted"
+                >
+                  {tx("Linked", "Liên kết")}
                 </span>
               )}
             </div>
@@ -403,7 +437,7 @@ export function DiskAnalyzerTab({
                   }}
                 />
               </div>
-              <span className="w-9 text-right font-mono text-[10.5px] tabular-nums text-ink-secondary">
+              <span className="w-10 text-right font-mono text-[11px] tabular-nums text-ink-secondary">
                 {item.percentOfParent.toFixed(1)}%
               </span>
             </div>
@@ -426,7 +460,8 @@ export function DiskAnalyzerTab({
                     onNavigateFolder(item.id);
                   }}
                   title={tx("Open folder in view & map", "Mở sâu thư mục này")}
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-sky-accent hover:border-sky-accent/50"
+                  aria-label={tx(`Open ${item.name}`, `Mở ${item.name}`)}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-sky-text hover:border-sky-accent/50"
                 >
                   <ArrowRight className="h-3 w-3" weight="bold" />
                 </button>
@@ -438,6 +473,7 @@ export function DiskAnalyzerTab({
                   onRevealPath(item.fullPath);
                 }}
                 title={tx("Open in File Explorer", "Mở trong File Explorer")}
+                aria-label={tx(`Reveal ${item.name} in Explorer`, `Mở ${item.name} trong Explorer`)}
                 className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-ink-secondary hover:text-ink"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
@@ -447,6 +483,11 @@ export function DiskAnalyzerTab({
                 disabled={item.protected || trashing}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (confirmTrashPath !== item.fullPath) {
+                    setConfirmTrashPath(item.fullPath);
+                    return;
+                  }
+                  setConfirmTrashPath(null);
                   onTrashPaths([item.fullPath]);
                 }}
                 title={
@@ -455,11 +496,29 @@ export function DiskAnalyzerTab({
                         "Protected system path cannot be deleted",
                         "Đường dẫn hệ thống được bảo vệ, không thể xóa",
                       )
-                    : tx("Move to Recycle Bin", "Chuyển vào Thùng rác")
+                    : confirmTrashPath === item.fullPath
+                      ? tx(
+                          "Click again to move to Recycle Bin",
+                          "Bấm lại để chuyển vào Thùng rác",
+                        )
+                      : tx("Move to Recycle Bin", "Chuyển vào Thùng rác")
                 }
-                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border-subtle bg-subtle text-status-error hover:bg-status-error-soft disabled:cursor-not-allowed disabled:opacity-30"
+                aria-label={
+                  confirmTrashPath === item.fullPath
+                    ? tx(`Confirm move ${item.name} to Recycle Bin`, `Xác nhận xóa ${item.name}`)
+                    : tx(`Move ${item.name} to Recycle Bin`, `Chuyển ${item.name} vào Thùng rác`)
+                }
+                className={`inline-flex h-6 cursor-pointer items-center justify-center rounded-md border transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
+                  confirmTrashPath === item.fullPath
+                    ? "border-status-error-cta bg-status-error-cta px-1.5 text-[11px] font-semibold text-status-error-cta-ink hover:bg-status-error-cta-hover"
+                    : "w-6 border-border-subtle bg-subtle text-status-error hover:bg-status-error-soft"
+                }`}
               >
-                <Trash className="h-3.5 w-3.5" />
+                {confirmTrashPath === item.fullPath ? (
+                  <span>{tx("Trash?", "Xóa?")}</span>
+                ) : (
+                  <Trash className="h-3.5 w-3.5" />
+                )}
               </button>
             </div>
           </li>
@@ -477,7 +536,7 @@ export function DiskAnalyzerTab({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <div className="relative flex items-center">
             <HardDrive
-              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-sky-accent"
+              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-sky-text"
               weight="duotone"
             />
             <select
@@ -490,7 +549,7 @@ export function DiskAnalyzerTab({
                   onSelectTarget(e.target.value);
                 }
               }}
-              className="h-8 max-w-xs cursor-pointer rounded-lg border border-border-subtle bg-recessed pr-7 pl-8 text-xs font-medium text-ink outline-none transition-colors hover:border-border-strong focus:border-sky-accent disabled:opacity-50"
+              className="h-8 max-w-xs cursor-pointer rounded-lg border border-border-subtle bg-recessed pr-7 pl-8 text-xs font-medium text-ink transition-colors hover:border-border-strong focus:border-sky-accent disabled:opacity-50"
             >
               {volumes.map((vol) => (
                 <option key={vol.rootPath} value={vol.rootPath}>
@@ -564,24 +623,6 @@ export function DiskAnalyzerTab({
               <span>{tx("CSV", "Xuất CSV")}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            data-testid="disk-empty-recycle-bin-btn"
-            onClick={onOpenEmptyRecycleBin}
-            disabled={scanning || trashing}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
-          >
-            <Trash className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>
-              {recycleBin.sizeBytes > 0
-                ? tx(
-                    `Recycle Bin (${formatBytes(recycleBin.sizeBytes)})`,
-                    `Thùng rác (${formatBytes(recycleBin.sizeBytes)})`,
-                  )
-                : tx("Recycle Bin", "Thùng rác")}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -590,12 +631,12 @@ export function DiskAnalyzerTab({
         <div className="flex flex-col gap-1.5 rounded-xl border border-sky-accent/30 bg-sky-soft/40 px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-medium text-ink">
-              <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-accent" />
+              <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
               <span>
                 {progress?.detail ||
                   tx(
-                    "Scanning NTFS $MFT volume metadata...",
-                    "Đang đọc bảng NTFS $MFT siêu tốc...",
+                    "Scanning drive directory index...",
+                    "Đang quét nhanh cấu trúc ổ đĩa...",
                   )}
               </span>
             </div>
@@ -614,13 +655,17 @@ export function DiskAnalyzerTab({
 
       {/* Trash confirmation banner */}
       {trashResult && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-3.5 py-2 text-xs text-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-xl border border-status-ready-border bg-status-ready-soft px-3.5 py-2 text-xs text-ink"
+        >
           <div className="flex items-center gap-2 font-medium text-status-ready">
             <CheckCircle className="h-4 w-4 shrink-0" weight="fill" />
             <span>
               {tx(
-                `Moved ${trashResult.trashedPaths.length} item(s) (${formatBytes(trashResult.freedBytes)}) to the Recycle Bin.`,
-                `Đã chuyển ${trashResult.trashedPaths.length} mục (${formatBytes(trashResult.freedBytes)}) vào Thùng rác.`,
+                `Moved ${trashResult.trashedPaths.length} item(s) (${formatBytes(trashResult.freedBytes)}) to the Recycle Bin. You can restore them from Recycle Bin anytime.`,
+                `Đã chuyển ${trashResult.trashedPaths.length} mục (${formatBytes(trashResult.freedBytes)}) vào Thùng rác. Bạn có thể khôi phục lại từ Thùng rác bất cứ lúc nào.`,
               )}
               {trashResult.failedPaths.length > 0 &&
                 ` · ${tx(
@@ -629,31 +674,24 @@ export function DiskAnalyzerTab({
                 )}`}
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            {recycleBin.sizeBytes > 0 && (
-              <button
-                type="button"
-                onClick={onOpenEmptyRecycleBin}
-                className="cursor-pointer rounded-md border border-status-ready-dot/40 bg-panel/80 px-2 py-1 text-[11px] font-semibold text-ink transition-colors hover:bg-panel"
-              >
-                {tx("Empty Recycle Bin", "Dọn Thùng rác")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onDismissTrashResult}
-              aria-label={tx("Dismiss", "Đóng")}
-              className="cursor-pointer text-ink-muted hover:text-ink"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onDismissTrashResult}
+            aria-label={tx("Dismiss", "Đóng")}
+            className="shrink-0 cursor-pointer text-ink-muted hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
       {/* CSV export confirmation banner */}
       {csvExportNote && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-accent/35 bg-sky-soft/45 px-3.5 py-2 text-xs text-ink">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-xl border border-sky-accent/35 bg-sky-soft/45 px-3.5 py-2 text-xs text-ink"
+        >
           <span className="truncate font-medium">
             {tx(`Exported CSV: ${csvExportNote}`, `Đã xuất CSV: ${csvExportNote}`)}
           </span>
@@ -670,8 +708,8 @@ export function DiskAnalyzerTab({
 
       {/* Fallback notice if user declined UAC */}
       {summary?.fallbackReason && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-ink-secondary">
-          <WarningCircle className="h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex items-center gap-2 rounded-xl border border-sunset-accent/40 bg-sunset-soft px-3.5 py-2 text-xs text-ink-secondary">
+          <WarningCircle className="h-4 w-4 shrink-0 text-sunset-text" />
           <span>{summary.fallbackReason}</span>
         </div>
       )}
@@ -679,20 +717,17 @@ export function DiskAnalyzerTab({
       {/* Empty pre-scan hero */}
       {!summary && !scanning ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-subtle bg-panel px-6 py-12 text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-accent/30 bg-sky-soft text-sky-accent">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-accent/30 bg-sky-soft text-sky-text">
             <ChartPieSlice className="h-5 w-5" weight="duotone" />
           </div>
           <div className="max-w-md">
             <h3 className="text-sm font-semibold text-ink">
-              {tx(
-                "WizTree-Speed NTFS Disk Space Analyzer",
-                "Phân tích dung lượng ổ đĩa siêu tốc chuẩn WizTree",
-              )}
+              {tx("Disk Space Analyzer", "Phân tích dung lượng ổ đĩa")}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
               {tx(
-                "Reads NTFS $MFT directly to map an entire drive in seconds, visualize space with a Cushion Treemap, and hunt exact SHA-256 duplicate files.",
-                "Đọc trực tiếp bảng NTFS $MFT để quét trọn ổ đĩa trong vài giây, trực quan hóa bằng bản đồ Treemap và săn tệp trùng lặp chính xác bằng SHA-256.",
+                "Maps an entire drive in seconds, visualizes your largest folders, and finds exact duplicate files you can safely recycle.",
+                "Quét trọn ổ đĩa chỉ trong vài giây, trực quan hóa các thư mục chiếm dung lượng lớn nhất và tìm chính xác tệp trùng lặp để dọn an toàn.",
               )}
             </p>
           </div>
@@ -786,7 +821,7 @@ export function DiskAnalyzerTab({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
-              <span className="inline-flex items-center gap-1 rounded-md border border-sky-accent/30 bg-sky-soft px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-sky-text">
+              <span className="inline-flex items-center gap-1 rounded-md border border-sky-accent/30 bg-sky-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-text">
                 <Lightning className="h-3 w-3" weight="fill" />
                 {summary.engine === "ntfs_mft"
                   ? "NTFS $MFT"
@@ -800,7 +835,7 @@ export function DiskAnalyzerTab({
                 {summary.totalFiles.toLocaleString()} {tx("files", "tệp")}
               </span>
               <span className="text-ink-muted">·</span>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                 {(summary.elapsedMs / 1000).toFixed(2)}s
               </span>
               <button
@@ -932,7 +967,7 @@ export function DiskAnalyzerTab({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-[minmax(0,1fr)_104px_86px_58px_86px] items-center gap-2 border-b border-border-subtle bg-recessed/30 px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
+                <div className="grid grid-cols-[minmax(0,1fr)_104px_86px_58px_104px] items-center gap-2 border-b border-border-subtle bg-recessed/30 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
                   <span>{tx("Name", "Tên")}</span>
                   <span>{tx("% Share", "% thư mục")}</span>
                   <span className="text-right">{tx("Size", "Trên đĩa")}</span>
@@ -974,7 +1009,7 @@ export function DiskAnalyzerTab({
                       }
                     }}
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-ink-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-ink-muted">
                     <span>
                       {tx(
                         "Double-click block to zoom · Right-click for Explorer / Trash",
@@ -1011,10 +1046,10 @@ export function DiskAnalyzerTab({
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-2.5 rounded-xl border border-border-subtle bg-panel p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex min-w-52 flex-1 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 py-1.5">
+                  <div className="flex min-w-52 flex-1 items-center gap-2 rounded-lg border border-border-subtle bg-recessed px-2.5 py-1.5 transition-colors focus-within:border-sky-accent">
                     <MagnifyingGlass className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                     <input
-                      type="text"
+                      type="search"
                       data-testid="disk-file-search-input"
                       value={searchQuery}
                       onChange={(e) => onSearchQueryChange(e.target.value)}
@@ -1022,7 +1057,7 @@ export function DiskAnalyzerTab({
                         "Instant search (*.mp4, *.iso, cache...)",
                         "Tìm tức thì (*.mp4, *.iso, cache...)",
                       )}
-                      className="w-full bg-transparent text-xs text-ink placeholder:text-ink-muted outline-none"
+                      className="w-full bg-transparent text-xs text-ink placeholder:text-ink-muted focus:outline-none"
                     />
                     {searchQuery && (
                       <button
@@ -1167,12 +1202,12 @@ export function DiskAnalyzerTab({
                                   {file.name}
                                 </span>
                                 {file.extension && (
-                                  <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[10.5px] uppercase text-ink-secondary">
+                                  <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[11px] uppercase text-ink-secondary">
                                     .{file.extension}
                                   </span>
                                 )}
                                 {file.protected && (
-                                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text">
                                     <LockSimple className="h-2.5 w-2.5" />
                                     {tx("System", "Hệ thống")}
                                   </span>
@@ -1246,7 +1281,7 @@ export function DiskAnalyzerTab({
                             <span className="font-medium text-ink">
                               {categoryLabel(cat.category, tx)}
                             </span>
-                            <span className="text-[11px] text-ink-muted">
+                            <span className="text-[11px] tabular-nums text-ink-muted">
                               ({cat.fileCount.toLocaleString()})
                             </span>
                           </div>
@@ -1403,7 +1438,7 @@ export function DiskAnalyzerTab({
                 <div className="flex flex-col gap-1.5 rounded-xl border border-sky-accent/30 bg-sky-soft/40 px-3.5 py-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2 font-medium text-ink">
-                      <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-accent" />
+                      <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
                       {dupProgress?.phase === "partial"
                         ? tx(
                             `Fast 3-point sampling (${dupProgress.hashedFiles.toLocaleString()} / ${dupProgress.totalCandidates.toLocaleString()} files)...`,
@@ -1476,14 +1511,28 @@ export function DiskAnalyzerTab({
 
               {!dupScanning && dupResult && dupResult.groups.length > 0 && (
                 <div className="flex flex-col gap-2.5">
+                  {allCopiesSelectedGroupCount > 0 && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 rounded-xl border border-status-error-border bg-status-error-soft px-3.5 py-2 text-xs text-status-error"
+                    >
+                      <WarningCircle className="h-4 w-4 shrink-0" weight="fill" />
+                      <span>
+                        {tx(
+                          `Warning: all copies (including the recommended "Keep" copy) are selected in ${allCopiesSelectedGroupCount} group(s). Uncheck at least one copy to avoid losing the file.`,
+                          `Cảnh báo: bạn đang chọn xóa toàn bộ các bản (gồm cả bản "Giữ lại") trong ${allCopiesSelectedGroupCount} nhóm. Hãy bỏ chọn ít nhất 1 bản để không mất dữ liệu.`,
+                        )}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between px-1 text-xs text-ink-secondary">
-                    <span>
+                    <span className="tabular-nums">
                       {tx(
                         `Found ${dupResult.totalGroups} duplicate group(s) (${dupResult.totalDuplicateFiles} extra copies)`,
                         `Tìm thấy ${dupResult.totalGroups} nhóm trùng lặp (${dupResult.totalDuplicateFiles} bản dư thừa)`,
                       )}
                     </span>
-                    <span className="font-mono font-semibold text-sunset-text">
+                    <span className="font-mono font-semibold tabular-nums text-sunset-text">
                       {tx(
                         `${formatBytes(dupResult.totalWastedBytes)} reclaimable`,
                         `Có thể giải phóng ${formatBytes(dupResult.totalWastedBytes)}`,
@@ -1498,18 +1547,18 @@ export function DiskAnalyzerTab({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-recessed/70 px-3.5 py-2 text-[11px]">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-semibold text-ink">
+                          <span className="font-mono font-semibold tabular-nums text-ink">
                             {formatBytes(group.sizeBytes)}
                           </span>
                           <span className="text-ink-muted">×</span>
-                          <span className="font-medium text-ink-secondary">
+                          <span className="font-medium tabular-nums text-ink-secondary">
                             {group.files.length} {tx("copies", "bản")}
                           </span>
-                          <span className="rounded bg-panel px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                          <span className="rounded bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                             SHA-256: {group.hash.slice(0, 12)}
                           </span>
                         </div>
-                        <span className="font-mono font-semibold text-sunset-text">
+                        <span className="font-mono font-semibold tabular-nums text-sunset-text">
                           {tx(
                             `Wasted: ${formatBytes(group.wastedBytes)}`,
                             `Dư thừa: ${formatBytes(group.wastedBytes)}`,
@@ -1539,7 +1588,7 @@ export function DiskAnalyzerTab({
                                       {f.name}
                                     </span>
                                     {f.recommendedKeep && (
-                                      <span className="shrink-0 rounded bg-status-ready-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-ready">
+                                      <span className="shrink-0 rounded bg-status-ready-soft px-1.5 py-0.5 text-[11px] font-semibold text-status-ready">
                                         {tx("Keep", "Giữ lại")}
                                       </span>
                                     )}

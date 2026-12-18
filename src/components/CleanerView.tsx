@@ -276,6 +276,9 @@ export function CleanerView({
     itemCount: 0,
   });
   const [recycleModalOpen, setRecycleModalOpen] = useState(false);
+  const [pendingDeepRecycleIds, setPendingDeepRecycleIds] = useState<
+    string[] | null
+  >(null);
   const [emptyingRecycleBin, setEmptyingRecycleBin] = useState(false);
   const [recycleResult, setRecycleResult] =
     useState<EmptyRecycleBinResult | null>(null);
@@ -576,26 +579,48 @@ export function CleanerView({
     }
   }, [refreshHealth]);
 
+  const runExecuteDeepCleanup = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      setDeepCleaning(true);
+      setDeepProgress(null);
+      setDeepReport(null);
+      setBoostResult(null);
+      setErrorMsg(null);
+      try {
+        const report = await executeDeepCleanup(ids);
+        setDeepReport(report);
+        await runDeepScan(Boolean(deepScan?.elevatedScan), report.clearedTargets);
+        await refreshHealth();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDeepCleaning(false);
+        setDeepProgress(null);
+      }
+    },
+    [deepScan, refreshHealth, runDeepScan],
+  );
+
   const handleExecuteDeepClean = useCallback(async () => {
     const ids = Array.from(deepSelectedIds);
     if (ids.length === 0) return;
-    setDeepCleaning(true);
-    setDeepProgress(null);
-    setDeepReport(null);
-    setBoostResult(null);
-    setErrorMsg(null);
-    try {
-      const report = await executeDeepCleanup(ids);
-      setDeepReport(report);
-      await runDeepScan(false, report.clearedTargets);
-      await refreshHealth();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeepCleaning(false);
-      setDeepProgress(null);
+    const includesRecycleBin = (deepScan?.targets ?? []).some(
+      (t) => ids.includes(t.id) && t.category === "recycleBin",
+    );
+    if (includesRecycleBin) {
+      setPendingDeepRecycleIds(ids);
+      try {
+        const fresh = await getRecycleBinInfo();
+        setRecycleBin(fresh);
+      } catch {
+        // Keep cached counts if refresh fails.
+      }
+      setRecycleModalOpen(true);
+      return;
     }
-  }, [deepSelectedIds, refreshHealth, runDeepScan]);
+    await runExecuteDeepCleanup(ids);
+  }, [deepScan, deepSelectedIds, runExecuteDeepCleanup]);
 
   const handleCloseAndClean = useCallback(
     async (targetId: string) => {
@@ -945,6 +970,13 @@ export function CleanerView({
   }, []);
 
   const handleConfirmEmptyRecycleBin = useCallback(async () => {
+    if (pendingDeepRecycleIds && pendingDeepRecycleIds.length > 0) {
+      const ids = pendingDeepRecycleIds;
+      setPendingDeepRecycleIds(null);
+      setRecycleModalOpen(false);
+      await runExecuteDeepCleanup(ids);
+      return;
+    }
     setEmptyingRecycleBin(true);
     setErrorMsg(null);
     try {
@@ -962,7 +994,7 @@ export function CleanerView({
     } finally {
       setEmptyingRecycleBin(false);
     }
-  }, [refreshHealth]);
+  }, [pendingDeepRecycleIds, refreshHealth, runExecuteDeepCleanup]);
 
   const refreshProcesses = useCallback(async (silent = false) => {
     if (!silent) {
@@ -1050,9 +1082,8 @@ export function CleanerView({
     (next: CleanerSubTab) => {
       setSubTab(next);
       onConsumedInitialSubTab?.();
-      if (next === "deep" && !deepAdminAttemptedRef.current && !deepScanning) {
-        deepAdminAttemptedRef.current = true;
-        void runDeepScan(true);
+      if (next === "deep" && !deepScan && !deepScanning) {
+        void runDeepScan(false);
       } else if (next === "large" && diskVolumes.length === 0) {
         void listDiskVolumes()
           .then((vols) => {
@@ -1064,7 +1095,7 @@ export function CleanerView({
           .catch(() => {});
       }
     },
-    [deepScanning, diskVolumes.length, onConsumedInitialSubTab, runDeepScan],
+    [deepScan, deepScanning, diskVolumes.length, onConsumedInitialSubTab, runDeepScan],
   );
 
   const ramPercent = glance ? Math.round(glance.memoryPercent) : 0;
@@ -1114,7 +1145,52 @@ export function CleanerView({
         </button>
       </header>
 
-      {/* Unified Live Health Strip: RAM + System Drive C: in one hairline-divided panel */}
+      {/* Live Health Strip: compact single bar inside Disk Analyzer to reduce vertical stacking */}
+      {activeSubTab === "large" ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <Memory className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
+              <span>RAM</span>
+              <span
+                className={`font-mono font-semibold ${ramHigh ? "text-sunset-text" : "text-ink"}`}
+              >
+                {glance ? `${ramPercent}%` : "—"}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+              <HardDrive className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
+              <span>{driveInfo?.driveLabel ?? "C:"}</span>
+              <span
+                className={`font-mono font-semibold ${driveHigh ? "text-sunset-text" : "text-ink"}`}
+              >
+                {driveInfo ? `${drivePercent}%` : "—"}
+              </span>
+              {driveInfo && (
+                <span className="text-[11px] text-ink-muted">
+                  ({tx(`${formatBytes(driveInfo.freeBytes)} free`, `trống ${formatBytes(driveInfo.freeBytes)}`)})
+                </span>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="cleaner-empty-recycle-bin-btn"
+            onClick={() => void handleOpenRecycleModal()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+          >
+            <Trash className="h-3 w-3" />
+            <span>
+              {recycleBin.sizeBytes > 0
+                ? tx(
+                    `Recycle Bin ${formatBytes(recycleBin.sizeBytes)}`,
+                    `Thùng rác ${formatBytes(recycleBin.sizeBytes)}`,
+                  )
+                : tx("Recycle Bin", "Thùng rác")}
+            </span>
+          </button>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel md:grid-cols-2 md:divide-x md:divide-y-0">
         <div className="px-4 py-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -1144,7 +1220,7 @@ export function CleanerView({
                 ? `${formatBytes(glance.memoryUsedBytes)} / ${formatBytes(glance.memoryTotalBytes)}`
                 : tx("Measuring memory...", "Đang đo bộ nhớ...")}
             </span>
-            <span>{tx("Zero-UAC trim", "Tối ưu không cần UAC")}</span>
+            <span>{tx("Safe background trim", "Tối ưu nền an toàn")}</span>
           </div>
         </div>
 
@@ -1194,7 +1270,7 @@ export function CleanerView({
                 type="button"
                 data-testid="cleaner-empty-recycle-bin-btn"
                 onClick={() => void handleOpenRecycleModal()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
               >
                 <Trash className="h-3 w-3" />
                 <span>
@@ -1210,6 +1286,7 @@ export function CleanerView({
           </div>
         </div>
       </div>
+      )}
 
       {/* Compact dismissible Recycle Bin emptied banner */}
       {recycleResult && (
@@ -1407,7 +1484,8 @@ export function CleanerView({
           progress={deepProgress}
           selectedIds={deepSelectedIds}
           report={deepReport}
-          onRescan={() => void runDeepScan(true)}
+          onRescan={() => void runDeepScan(Boolean(deepScan?.elevatedScan))}
+          onRescanAdmin={() => void runDeepScan(true)}
           onToggleId={(id) => {
             setDeepSelectedIds((prev) => {
               const next = new Set(prev);
@@ -1498,7 +1576,6 @@ export function CleanerView({
           csvExportNote={diskCsvNote}
           progress={diskProgress}
           trashResult={diskTrashResult}
-          recycleBin={recycleBin}
           onSelectTarget={(path) => setDiskTarget(path)}
           onPickFolder={() => void handlePickDiskFolder()}
           onScan={(target) => void handleRunDiskScan(target)}
@@ -1561,7 +1638,6 @@ export function CleanerView({
           onRevealPath={(path) => void handleRevealPath(path)}
           onTrashPaths={(paths) => void handleTrashDiskPaths(paths)}
           onDismissTrashResult={() => setDiskTrashResult(null)}
-          onOpenEmptyRecycleBin={() => void handleOpenRecycleModal()}
           onClearCache={() => void handleClearDiskCache()}
         />
       )}
@@ -1570,7 +1646,10 @@ export function CleanerView({
         open={recycleModalOpen}
         info={recycleBin}
         emptying={emptyingRecycleBin}
-        onCancel={() => setRecycleModalOpen(false)}
+        onCancel={() => {
+          setPendingDeepRecycleIds(null);
+          setRecycleModalOpen(false);
+        }}
         onConfirm={() => void handleConfirmEmptyRecycleBin()}
       />
     </section>

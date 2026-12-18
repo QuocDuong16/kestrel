@@ -56,7 +56,7 @@ export function OnboardingModal({
   onDownloadExtension,
   onComplete,
 }: OnboardingModalProps) {
-  const { lang, setLanguage, t } = useI18n();
+  const { lang, setLanguage, t, tx } = useI18n();
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [ocrStatus, setOcrStatus] = useState<OcrPackStatus | null>(null);
   const [completing, setCompleting] = useState(false);
@@ -82,6 +82,21 @@ export function OnboardingModal({
       unlisten?.();
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !completing) {
+        event.preventDefault();
+        setCompleting(true);
+        void onComplete()
+          .then(() => setStep(0))
+          .finally(() => setCompleting(false));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, completing, onComplete]);
 
   if (!open) return null;
 
@@ -122,7 +137,8 @@ export function OnboardingModal({
       aria-modal="true"
       aria-labelledby="onboarding-title"
       data-testid="onboarding-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: "var(--backdrop-scrim)" }}
     >
       <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-panel text-ink shadow-2xl">
         {/* Top bar: brand badge + step indicator + skip */}
@@ -300,8 +316,8 @@ export function OnboardingModal({
                 </p>
               </div>
 
-              <div className="space-y-2.5">
-                <div className="flex items-start gap-3 rounded-xl border border-border-subtle bg-recessed p-3.5">
+              <div className="divide-y divide-border-subtle overflow-hidden rounded-xl bg-recessed">
+                <div className="flex items-start gap-3 p-3.5">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-soft text-sky-text">
                     <Sparkle className="h-4 w-4" weight="duotone" />
                   </span>
@@ -320,8 +336,8 @@ export function OnboardingModal({
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 rounded-xl border border-border-subtle bg-recessed p-3.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sunset-soft text-sunset-accent">
+                <div className="flex items-start gap-3 p-3.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sunset-soft text-sunset-text">
                     <Camera className="h-4 w-4" weight="duotone" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -329,7 +345,7 @@ export function OnboardingModal({
                       <span className="text-xs font-semibold text-ink">
                         {t("onboarding.step2.captureTitle")}
                       </span>
-                      <kbd className="rounded border border-border-strong bg-panel px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sunset-accent">
+                      <kbd className="rounded border border-border-strong bg-panel px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sunset-text">
                         {captureShortcut}
                       </kbd>
                     </div>
@@ -339,7 +355,7 @@ export function OnboardingModal({
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 rounded-xl border border-border-subtle bg-recessed p-3.5">
+                <div className="flex items-start gap-3 p-3.5">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-status-ready-soft text-status-ready">
                     <Lightning className="h-4 w-4" weight="duotone" />
                   </span>
@@ -370,12 +386,12 @@ export function OnboardingModal({
                 </p>
               </div>
 
-              <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-recessed">
+              <div className="divide-y divide-border-subtle overflow-hidden rounded-xl bg-recessed">
                 {/* Vietnamese OCR */}
                 <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                   <div className="flex min-w-0 items-start gap-2.5">
                     <Scan
-                      className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
                       weight="bold"
                     />
                     <div className="min-w-0">
@@ -407,7 +423,7 @@ export function OnboardingModal({
                       <span>
                         {ocrStatus?.state === "installing"
                           ? `${Math.round(ocrStatus.progress ?? 0)}%`
-                          : "Install"}
+                          : tx("Install", "Cài đặt")}
                       </span>
                     </button>
                   )}
@@ -417,7 +433,7 @@ export function OnboardingModal({
                 <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                   <div className="flex min-w-0 items-start gap-2.5">
                     <VideoCamera
-                      className="mt-0.5 h-4 w-4 shrink-0 text-rose-400"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
                       weight="duotone"
                     />
                     <div className="min-w-0">
@@ -446,7 +462,9 @@ export function OnboardingModal({
                       ) : (
                         <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
                       )}
-                      <span>{ffmpegInstalling ? "..." : "Install"}</span>
+                      <span>
+                        {ffmpegInstalling ? "..." : tx("Install", "Cài đặt")}
+                      </span>
                     </button>
                   )}
                 </div>

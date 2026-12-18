@@ -994,105 +994,91 @@ export function UninstallerView({
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-status-ready" />
             <span>
               {tx(
-                "System32 & core Windows paths blocked · Reboot-safe · .reg backup + Recycle Bin",
-                "Chặn cứng System32 & thư mục lõi Windows · An toàn khi khởi động lại · Sao lưu .reg + Thùng rác",
+                "Windows core paths protected · Automatic .reg backup",
+                "Bảo vệ thư mục lõi Windows · Tự động sao lưu .reg",
               )}
             </span>
           </span>
         </div>
+
+        {stage.kind === "list" && subTab !== "shortcuts" && (
+          <button
+            type="button"
+            onClick={() =>
+              void (subTab === "store"
+                ? loadStoreAppsList()
+                : loadAppsAndSessions())
+            }
+            disabled={activeLoading}
+            className={SUBTLE_BTN_CLASS}
+          >
+            <ArrowsClockwise
+              className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
+            />
+            <span>{tx("Refresh", "Làm mới")}</span>
+          </button>
+        )}
       </header>
 
-      {/* 3-Tab Sub-Navigation + Refresh aligned on one compact row */}
+      {/* Unified underline sub-tabs: Desktop Apps · Store Apps · Broken Shortcuts */}
       {stage.kind === "list" && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Uninstaller sections"
-            className="inline-flex w-fit flex-wrap items-center gap-1 rounded-xl border border-border-subtle bg-panel p-1"
+        <div
+          role="tablist"
+          aria-label="Uninstaller sections"
+          className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-border-subtle"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "desktop"}
+            onClick={() => handleSelectSubTab("desktop")}
+            className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+              subTab === "desktop"
+                ? "border-sky-accent text-ink"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "desktop"}
-              onClick={() => handleSelectSubTab("desktop")}
-              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
-                subTab === "desktop"
-                  ? "bg-cta text-cta-ink"
-                  : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
-              }`}
-            >
-              <Monitor className="h-3.5 w-3.5" />
-              <span>{tx("Desktop Apps", "Ứng dụng máy tính")}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
-                  subTab === "desktop"
-                    ? "bg-cta-ink/15 text-cta-ink"
-                    : "bg-recessed text-ink-muted"
-                }`}
-              >
-                {apps.length}
+            <Monitor className="h-3.5 w-3.5 shrink-0" />
+            <span>{tx("Desktop Apps", "Ứng dụng máy tính")}</span>
+            <span className="rounded-full bg-recessed px-1.5 py-0.5 text-[11px] tabular-nums text-ink-muted">
+              {apps.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "store"}
+            onClick={() => handleSelectSubTab("store")}
+            className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+              subTab === "store"
+                ? "border-sky-accent text-ink"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
+            <span>{tx("Store Apps", "Ứng dụng Store")}</span>
+            {storeLoaded && (
+              <span className="rounded-full bg-recessed px-1.5 py-0.5 text-[11px] tabular-nums text-ink-muted">
+                {storeApps.length}
               </span>
-            </button>
+            )}
+          </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "store"}
-              onClick={() => handleSelectSubTab("store")}
-              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
-                subTab === "store"
-                  ? "bg-cta text-cta-ink"
-                  : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
-              }`}
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              <span>{tx("Store Apps", "Ứng dụng Store")}</span>
-              {storeLoaded && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
-                    subTab === "store"
-                      ? "bg-cta-ink/15 text-cta-ink"
-                      : "bg-recessed text-ink-muted"
-                  }`}
-                >
-                  {storeApps.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "shortcuts"}
-              onClick={() => handleSelectSubTab("shortcuts")}
-              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
-                subTab === "shortcuts"
-                  ? "bg-cta text-cta-ink"
-                  : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
-              }`}
-            >
-              <LinkBreak className="h-3.5 w-3.5" />
-              <span>{tx("Broken Shortcuts", "Lối tắt hỏng")}</span>
-            </button>
-          </div>
-
-          {subTab !== "shortcuts" && (
-            <button
-              type="button"
-              onClick={() =>
-                void (subTab === "store"
-                  ? loadStoreAppsList()
-                  : loadAppsAndSessions())
-              }
-              disabled={activeLoading}
-              className={SUBTLE_BTN_CLASS}
-            >
-              <ArrowsClockwise
-                className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
-              />
-              <span>{tx("Refresh", "Làm mới")}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "shortcuts"}
+            onClick={() => handleSelectSubTab("shortcuts")}
+            className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+              subTab === "shortcuts"
+                ? "border-sky-accent text-ink"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <LinkBreak className="h-3.5 w-3.5 shrink-0" />
+            <span>{tx("Broken Shortcuts", "Lối tắt hỏng")}</span>
+          </button>
         </div>
       )}
 

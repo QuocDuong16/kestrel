@@ -337,15 +337,15 @@ describe("CleanerView", () => {
     expect(screen.getByTestId("health-idle-view")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("health-start-btn"));
 
-    // Renders report view with Health Score, Admin Verified badge, and Startup Apps (unchecked by default)
+    // Renders report view with Health Score, Admin Verified badge, and Startup Apps live switch
     expect(await screen.findByTestId("health-report-view")).toBeInTheDocument();
     expect(screen.getByTestId("health-score-value")).toHaveTextContent("79");
     expect(screen.getByTestId("health-admin-verified-badge")).toHaveTextContent(
       "Admin Verified",
     );
     expect(
-      screen.getByRole("checkbox", { name: "Disable Discord on optimize" }),
-    ).not.toBeChecked();
+      screen.getByRole("switch", { name: "Toggle Discord startup" }),
+    ).toHaveAttribute("aria-checked", "true");
 
     // Reversible inline toggle for Startup Apps
     fireEvent.click(
@@ -372,7 +372,7 @@ describe("CleanerView", () => {
     ).toHaveTextContent(/Optimization complete/i);
   });
 
-  it("auto-triggers Admin Scan when opening Deep Cleanup, gracefully handles UAC cancel, and retries on Rescan", async () => {
+  it("runs standard scan when opening Deep Cleanup and only triggers UAC when clicking Scan as Admin", async () => {
     vi.spyOn(tauriBridge, "getSystemGlance").mockResolvedValue({
       cpuPercent: 14,
       memoryPercent: 60,
@@ -384,10 +384,9 @@ describe("CleanerView", () => {
     vi.spyOn(tauriBridge, "getSystemDriveInfo").mockResolvedValue(
       SAMPLE_SCAN.driveInfo,
     );
-    const adminScanSpy = vi
-      .spyOn(tauriBridge, "scanDeepCleanupElevated")
-      // 1st call (tab open): simulate user declining UAC -> returns Zero-UAC fallback cleanly
-      .mockResolvedValueOnce({
+    const stdScanSpy = vi
+      .spyOn(tauriBridge, "scanDeepCleanup")
+      .mockResolvedValue({
         ...SAMPLE_SCAN,
         elevatedScan: false,
         targets: [
@@ -405,9 +404,10 @@ describe("CleanerView", () => {
             accessDenied: true,
           },
         ],
-      })
-      // 2nd call (Rescan): user approves UAC -> exact Admin sizes unlocked
-      .mockResolvedValueOnce({
+      });
+    const adminScanSpy = vi
+      .spyOn(tauriBridge, "scanDeepCleanupElevated")
+      .mockResolvedValue({
         ...SAMPLE_SCAN,
         totalReclaimableBytes: 4_340_000_000,
         elevatedScan: true,
@@ -432,20 +432,21 @@ describe("CleanerView", () => {
     // Must NOT prompt UAC while sitting on Health Check tab.
     expect(adminScanSpy).not.toHaveBeenCalled();
 
-    // Switching to Deep Cleanup automatically runs elevated Admin Scan.
+    // Switching to Deep Cleanup runs standard user-space scan without surprise UAC.
     fireEvent.click(screen.getByRole("tab", { name: /deep cleanup/i }));
     await waitFor(() => {
-      expect(adminScanSpy).toHaveBeenCalledTimes(1);
+      expect(stdScanSpy).toHaveBeenCalledTimes(1);
     });
+    expect(adminScanSpy).not.toHaveBeenCalled();
     expect(await screen.findByTestId("admin-scan-callout")).toHaveTextContent(
       /1 protected · Scan as Admin/i,
     );
     expect(screen.getByText("Admin required")).toBeInTheDocument();
 
-    // Clicking Rescan retries Admin Scan and unlocks Admin Verified measurements.
-    fireEvent.click(screen.getByTestId("deep-clean-rescan-btn"));
+    // Clicking "Scan as Admin" explicitly triggers UAC and unlocks Admin Verified measurements.
+    fireEvent.click(screen.getByTestId("admin-scan-callout"));
     await waitFor(() => {
-      expect(adminScanSpy).toHaveBeenCalledTimes(2);
+      expect(adminScanSpy).toHaveBeenCalledTimes(1);
     });
     expect(
       await screen.findByTestId("deep-clean-admin-verified-badge"),
@@ -655,8 +656,13 @@ describe("CleanerView", () => {
     });
     expect(screen.queryByTestId("process-row-discord.exe")).not.toBeInTheDocument();
 
-    // End Google Chrome
-    fireEvent.click(screen.getByTestId("end-process-btn-chrome.exe"));
+    // End Google Chrome (visible foreground app requires inline confirmation first)
+    const endChromeBtn = screen.getByTestId("end-process-btn-chrome.exe");
+    fireEvent.click(endChromeBtn);
+    expect(endSpy).not.toHaveBeenCalled();
+    expect(endChromeBtn).toHaveTextContent(/Confirm\?/i);
+
+    fireEvent.click(endChromeBtn);
     await waitFor(() => {
       expect(endSpy).toHaveBeenCalledWith(
         "chrome.exe",

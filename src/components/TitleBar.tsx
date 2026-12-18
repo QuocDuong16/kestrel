@@ -4,7 +4,6 @@ import {
   Keyboard,
   Minus,
   Moon,
-  GearSix,
   Square,
   Sun,
   X,
@@ -19,7 +18,6 @@ import {
   minimizeCurrentWindow,
   toggleMaximizeCurrentWindow,
   type BridgeInfo,
-  type DashboardTab,
   type DownloadsSnapshot,
   type KestrelTheme,
   type SystemStatus,
@@ -28,8 +26,6 @@ import {
 import { KestrelMark } from "./KestrelMark";
 
 interface TitleBarProps {
-  activeTab: DashboardTab;
-  onSelectTab: (tab: DashboardTab) => void;
   theme: KestrelTheme;
   onToggleTheme: () => void;
   status: SystemStatus | null;
@@ -43,8 +39,6 @@ interface TitleBarProps {
 }
 
 export function TitleBar({
-  activeTab,
-  onSelectTab,
   theme,
   onToggleTheme,
   status,
@@ -117,12 +111,16 @@ export function TitleBar({
               className="h-1.5 w-1.5 rounded-full bg-sunset-accent ring-2 ring-sunset-soft"
             />
           )}
-          <span>v{status?.appVersion ?? "0.1.5"}</span>
+          {status?.appVersion && <span>v{status.appVersion}</span>}
         </span>
 
-        <span className="hidden text-[11px] text-ink-muted sm:inline">
-          {status?.platform ?? "initializing"}
-        </span>
+        {status?.platform &&
+          status.platform !== "browser-preview" &&
+          status.platform !== "initializing" && (
+            <span className="hidden text-[11px] text-ink-muted sm:inline">
+              {status.platform}
+            </span>
+          )}
       </div>
 
       {/* Center/Right: Live engine status capsule + Update + Theme + Settings + Native window controls */}
@@ -232,23 +230,6 @@ export function TitleBar({
           ) : (
             <Moon className="h-3.5 w-3.5 text-cta" weight="duotone" />
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            onSelectTab(activeTab === "settings" ? "downloads" : "settings")
-          }
-          aria-label="Open Settings"
-          aria-pressed={activeTab === "settings"}
-          title={t("nav.settings")}
-          className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
-            activeTab === "settings"
-              ? "bg-sky-soft text-sky-text"
-              : "text-ink-secondary hover:bg-subtle-hover hover:text-ink"
-          }`}
-        >
-          <GearSix className="h-3.5 w-3.5" />
         </button>
 
         {/* Frameless window controls (Windows 11 proportions) */}

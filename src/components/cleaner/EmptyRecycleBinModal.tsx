@@ -47,7 +47,8 @@ export function EmptyRecycleBinModal({
       aria-modal="true"
       aria-labelledby="empty-recycle-bin-title"
       data-testid="empty-recycle-bin-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: "var(--backdrop-scrim)" }}
       onClick={() => {
         if (!emptying) onCancel();
       }}
@@ -93,7 +94,7 @@ export function EmptyRecycleBinModal({
           </button>
         </div>
 
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-border-subtle bg-recessed px-3.5 py-2.5 text-xs">
+        <div className="mt-4 flex items-center justify-between rounded-lg bg-recessed px-3.5 py-2.5 text-xs">
           <span className="text-ink-secondary">
             {tx("Items to permanently delete", "Mục sẽ xóa vĩnh viễn")}
           </span>
@@ -121,7 +122,7 @@ export function EmptyRecycleBinModal({
             data-testid="confirm-empty-recycle-bin-btn"
             disabled={emptying || isEmpty}
             onClick={onConfirm}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-status-error px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-status-error-cta px-3.5 text-xs font-semibold text-status-error-cta-ink transition-colors hover:bg-status-error-cta-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {emptying ? (
               <CircleNotch className="h-3.5 w-3.5 animate-spin" />

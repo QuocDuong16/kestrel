@@ -384,10 +384,10 @@ export function IslandMediaCard({
             value={audio.muted ? 0 : audio.percent}
             aria-label="System volume"
             onChange={(e) => onSetVolume?.(Number(e.target.value))}
-            className="h-1 flex-1 cursor-pointer accent-[#8DB9F0]"
+            className="h-1 flex-1 cursor-pointer accent-island-sky"
           />
 
-          <span className="w-8 shrink-0 text-right font-mono text-[10.5px] font-medium tabular-nums text-island-ink-secondary">
+          <span className="w-8 shrink-0 text-right font-mono text-[11px] font-medium tabular-nums text-island-ink-secondary">
             {audio.muted ? tx("Mute", "Tắt") : `${audio.percent}%`}
           </span>
         </div>

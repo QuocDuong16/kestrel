@@ -28,9 +28,13 @@
   --color-status-ready: var(--status-ready);
   --color-status-ready-dot: var(--status-ready-dot);
   --color-status-ready-soft: var(--status-ready-soft);
+  --color-status-ready-border: var(--status-ready-border);
   --color-status-error: var(--status-error);
   --color-status-error-soft: var(--status-error-soft);
   --color-status-error-border: var(--status-error-border);
+  --color-status-error-cta: var(--status-error-cta-bg);
+  --color-status-error-cta-hover: var(--status-error-cta-hover);
+  --color-status-error-cta-ink: var(--status-error-cta-ink);
   --color-track: var(--track-bg);
   --color-island-bg: var(--island-bg);
   --color-island-border: var(--island-border);
@@ -49,6 +53,11 @@
   --color-island-sunset-soft: var(--island-sunset-soft);
   --color-island-ready: var(--island-ready);
   --color-island-ready-soft: var(--island-ready-soft);
+  --color-island-error: var(--island-error);
+  --color-island-error-soft: var(--island-error-soft);
+  --color-island-error-border: var(--island-error-border);
+  --color-island-error-cta: var(--island-error-cta-bg);
+  --color-island-error-cta-ink: var(--island-error-cta-ink);
   --color-island-cta: var(--island-cta);
   --color-island-cta-hover: var(--island-cta-hover);
   --color-island-cta-ink: var(--island-cta-ink);
@@ -85,9 +94,13 @@
   --status-ready: #0d8a62;
   --status-ready-dot: #10b981;
   --status-ready-soft: rgba(16, 185, 129, 0.14);
+  --status-ready-border: rgba(16, 185, 129, 0.28);
   --status-error: #c83244;
   --status-error-soft: rgba(225, 29, 72, 0.08);
   --status-error-border: rgba(225, 29, 72, 0.24);
+  --status-error-cta-bg: #c83244;
+  --status-error-cta-hover: #ad2637;
+  --status-error-cta-ink: #ffffff;
   --track-bg: #e2e0f3;
   --scrollbar-thumb: #c9c6e6;
   --scrollbar-hover: #afaad6;
@@ -132,9 +145,13 @@
   --status-ready: #34d399;
   --status-ready-dot: #34d399;
   --status-ready-soft: rgba(52, 211, 153, 0.14);
+  --status-ready-border: rgba(52, 211, 153, 0.3);
   --status-error: #fb7185;
   --status-error-soft: rgba(244, 63, 94, 0.1);
   --status-error-border: rgba(244, 63, 94, 0.28);
+  --status-error-cta-bg: #e11d48;
+  --status-error-cta-hover: #be123c;
+  --status-error-cta-ink: #ffffff;
   --track-bg: #26283c;
   --scrollbar-thumb: #30334b;
   --scrollbar-hover: #464a6c;
@@ -170,6 +187,11 @@
   --island-sunset-soft: rgba(245, 182, 158, 0.18);
   --island-ready: #34d399;
   --island-ready-soft: rgba(52, 211, 153, 0.16);
+  --island-error: #fb7185;
+  --island-error-soft: rgba(244, 63, 94, 0.18);
+  --island-error-border: rgba(251, 113, 133, 0.38);
+  --island-error-cta-bg: #e11d48;
+  --island-error-cta-ink: #ffffff;
   --island-cta: #8db9f0;
   --island-cta-hover: #a4c8f5;
   --island-cta-ink: #11182b;
@@ -202,6 +224,11 @@
   --island-sunset-soft: rgba(245, 182, 158, 0.34);
   --island-ready: #0d8a62;
   --island-ready-soft: rgba(16, 185, 129, 0.16);
+  --island-error: #c83244;
+  --island-error-soft: rgba(200, 50, 68, 0.14);
+  --island-error-border: rgba(200, 50, 68, 0.3);
+  --island-error-cta-bg: #c83244;
+  --island-error-cta-ink: #ffffff;
   --island-cta: #2b2956;
   --island-cta-hover: #38356e;
   --island-cta-ink: #ffffff;
@@ -236,6 +263,11 @@ body.kestrel-dashboard-window {
 ::selection {
   background: var(--accent-sky-soft);
   color: var(--ink-primary);
+}
+
+:is(button, a, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-sky-text);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -352,6 +384,9 @@ body.kestrel-dashboard-window {
   .kestrel-eq-4 { animation-duration: 1.5s; }
   .kestrel-eq-5 { animation-duration: 1.25s; }
   .kestrel-live-wave { animation-duration: 4s; }
+  .kestrel-live-pulse {
+    animation: none;
+  }
   .kestrel-vinyl-spin {
     animation: none;
   }

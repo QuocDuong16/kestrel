@@ -14,9 +14,8 @@ describe("Dashboard", () => {
   it("opens on the requested tab and switches between Downloads and Uninstaller", async () => {
     render(<Dashboard initialTab="downloads" />);
 
-    expect(await screen.findByText("browser-preview")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Downloads" }),
+      await screen.findByRole("heading", { name: "Downloads" }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Uninstaller" }));
@@ -24,7 +23,7 @@ describe("Dashboard", () => {
     expect(
       screen.getByRole("heading", { name: "Deep Uninstaller" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/System32/i)).toBeInTheDocument();
+    expect(screen.getByText(/Windows core paths protected/i)).toBeInTheDocument();
   });
 
   it("submits manual download URL and renders active transfer controls", async () => {

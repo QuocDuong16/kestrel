@@ -336,13 +336,13 @@ export function DiskTreemapCanvas({
             />
             <span className="truncate">{hoveredRect.name}</span>
             {hoveredRect.protected && (
-              <LockSimple className="h-3 w-3 shrink-0 text-amber-400" />
+              <LockSimple className="h-3 w-3 shrink-0 text-sunset-text" />
             )}
           </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-ink-muted">
+          <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted">
             {hoveredRect.fullPath}
           </p>
-          <div className="mt-1 flex items-center justify-between gap-3 font-mono text-[10.5px] text-ink-secondary">
+          <div className="mt-1 flex items-center justify-between gap-3 font-mono text-[11px] tabular-nums text-ink-secondary">
             <span>{formatBytes(hoveredRect.allocatedBytes)}</span>
             <span>{hoveredRect.percentOfView.toFixed(1)}%</span>
           </div>
@@ -370,7 +370,7 @@ export function DiskTreemapCanvas({
               }}
               className="mt-0.5 flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-subtle"
             >
-              <MagnifyingGlassPlus className="h-3.5 w-3.5 text-sky-accent" />
+              <MagnifyingGlassPlus className="h-3.5 w-3.5 text-sky-text" />
               <span>{tx("Zoom Into Folder", "Mở sâu thư mục")}</span>
             </button>
           )}

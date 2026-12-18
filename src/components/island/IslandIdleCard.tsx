@@ -109,7 +109,7 @@ export function IslandIdleCard({
                 event.stopPropagation();
                 onStopRecording();
               }}
-              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-rose-500 px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-island-error-cta px-2.5 text-[11px] font-semibold text-island-error-cta-ink transition-opacity hover:opacity-90"
             >
               <Stop className="h-3 w-3" weight="fill" />
               <span className="tabular-nums">
@@ -144,11 +144,11 @@ export function IslandIdleCard({
               }
               className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors ${
                 micMuted
-                  ? "border-rose-400/45 bg-rose-500/20 text-rose-300"
+                  ? "border-island-error-border bg-island-error-soft text-island-error"
                   : camActive
-                    ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-300"
+                    ? "border-island-ready/45 bg-island-ready-soft text-island-ready"
                     : micActive
-                      ? "border-amber-400/45 bg-amber-500/15 text-amber-300"
+                      ? "border-island-sunset/45 bg-island-sunset-soft text-island-sunset"
                       : "border-island-chip-border bg-island-chip text-island-ink-muted hover:border-island-border hover:text-island-ink"
               }`}
             >
@@ -159,7 +159,7 @@ export function IslandIdleCard({
                 <Microphone className="h-3.5 w-3.5" weight="duotone" />
               )}
               {privacyApp && (
-                <span className="max-w-16 truncate text-[10.5px] font-semibold">
+                <span className="max-w-16 truncate text-[11px] font-semibold">
                   {privacyApp}
                 </span>
               )}
@@ -167,7 +167,7 @@ export function IslandIdleCard({
           )}
           {status?.platform === "linux-mock" && !privacyApp && !isRecording && (
             <span className="rounded-full border border-island-sunset/35 bg-island-sunset-soft px-2 py-0.5 text-[11px] font-medium text-island-sunset">
-              Mock
+              {tx("Mock", "Giả lập")}
             </span>
           )}
           <button
@@ -229,7 +229,7 @@ export function IslandIdleCard({
           <Paperclip className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="duotone" />
           <span className="truncate">{t("island.shelf")}</span>
           {shelfCount > 0 && (
-            <span className="rounded-full bg-island-sky-soft px-1 text-[10.5px] font-semibold tabular-nums text-island-sky">
+            <span className="rounded-full bg-island-sky-soft px-1 text-[11px] font-semibold tabular-nums text-island-sky">
               {shelfCount}
             </span>
           )}

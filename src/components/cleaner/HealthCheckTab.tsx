@@ -19,6 +19,7 @@ import {
   Trash,
   WarningCircle,
   WifiHigh,
+  X,
 } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
@@ -188,11 +189,10 @@ export function HealthCheckTab({
   const [cleanupIdsOverride, setCleanupIdsOverride] = useState<Set<string> | null>(
     null,
   );
-  const [startupDisableIds, setStartupDisableIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [shortcutIdsOverride, setShortcutIdsOverride] =
     useState<Set<string> | null>(null);
+  const [dismissedOptimizeReport, setDismissedOptimizeReport] =
+    useState<HealthOptimizeReport | null>(null);
   // Strictly unchecked by default to protect open browser sessions & recent files.
   const [selectedTraceIds, setSelectedTraceIds] = useState<Set<string>>(
     () => new Set(),
@@ -234,7 +234,6 @@ export function HealthCheckTab({
     (effectiveRamBoost ? 1 : 0) +
     (effectiveFlushDns ? 1 : 0) +
     effectiveCleanupIds.size +
-    startupDisableIds.size +
     effectiveShortcutIds.size +
     selectedTraceIds.size;
 
@@ -242,7 +241,6 @@ export function HealthCheckTab({
     setRamBoostChecked(null);
     setFlushDnsChecked(null);
     setCleanupIdsOverride(null);
-    setStartupDisableIds(new Set());
     setShortcutIdsOverride(null);
     setSelectedTraceIds(new Set());
   };
@@ -261,7 +259,7 @@ export function HealthCheckTab({
       runRamBoost: effectiveRamBoost,
       flushDns: effectiveFlushDns,
       cleanupTargetIds: Array.from(effectiveCleanupIds),
-      disableStartupIds: Array.from(startupDisableIds),
+      disableStartupIds: [],
       brokenShortcuts: selectedShortcuts,
       cleanUsageTraceIds: Array.from(selectedTraceIds),
     });
@@ -301,7 +299,7 @@ export function HealthCheckTab({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-accent/40 bg-sky-soft text-sky-text">
-                <Heartbeat className="h-5 w-5 animate-pulse" weight="duotone" />
+                <Heartbeat className="h-5 w-5 animate-pulse motion-reduce:animate-none" weight="duotone" />
               </span>
               <div>
                 <h3 className="text-sm font-semibold text-ink">
@@ -462,10 +460,12 @@ export function HealthCheckTab({
   return (
     <div data-testid="health-report-view" className="flex flex-col gap-4">
       {/* Post-optimize confirmation banner */}
-      {optimizeReport && (
+      {optimizeReport && optimizeReport !== dismissedOptimizeReport && (
         <div
+          role="status"
+          aria-live="polite"
           data-testid="health-optimize-banner"
-          className="rounded-xl border border-status-ready-dot/40 bg-status-ready-soft px-4 py-3 text-xs text-ink"
+          className="rounded-xl border border-status-ready-border bg-status-ready-soft px-4 py-3 text-xs text-ink"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 font-semibold text-status-ready">
@@ -501,6 +501,14 @@ export function HealthCheckTab({
                   tx(" · Flushed DNS cache", " · Đã làm mới bộ nhớ đệm DNS")}
               </span>
             </span>
+            <button
+              type="button"
+              onClick={() => setDismissedOptimizeReport(optimizeReport)}
+              aria-label={tx("Dismiss optimization summary", "Đóng thông báo tối ưu")}
+              className="shrink-0 cursor-pointer rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
           {optimizeReport.errors.length > 0 && (
             <p className="mt-1.5 text-[11px] text-sunset-text">
@@ -520,7 +528,7 @@ export function HealthCheckTab({
                 cy="28"
                 r={ringRadius}
                 fill="none"
-                stroke="var(--track-off)"
+                stroke="var(--track-bg)"
                 strokeWidth="4.5"
               />
               <circle
@@ -706,6 +714,7 @@ export function HealthCheckTab({
               <button
                 type="button"
                 data-testid="health-network-toggle"
+                aria-expanded={expandedSection === "network"}
                 onClick={() =>
                   setExpandedSection((prev) =>
                     prev === "network" ? null : "network",
@@ -783,6 +792,7 @@ export function HealthCheckTab({
             {safeCleanupTargets.length > 0 && (
               <button
                 type="button"
+                aria-expanded={expandedSection === "space"}
                 onClick={() =>
                   setExpandedSection((prev) =>
                     prev === "space" ? null : "space",
@@ -867,8 +877,8 @@ export function HealthCheckTab({
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
                   {tx(
-                    "Toggle apps off/on safely via Windows StartupApproved (never deletes registry keys). Unchecked by default.",
-                    "Bật/tắt ứng dụng an toàn qua Windows StartupApproved (không bao giờ xóa khóa Registry). Mặc định không chọn.",
+                    "Safely toggle startup apps on or off anytime without deleting their settings.",
+                    "Bật/tắt ứng dụng khởi động cùng Windows an toàn bất cứ lúc nào mà không xóa thiết lập gốc.",
                   )}
                 </p>
               </div>
@@ -877,6 +887,7 @@ export function HealthCheckTab({
             {report.startupApps.length > 0 && (
               <button
                 type="button"
+                aria-expanded={expandedSection === "startup"}
                 onClick={() =>
                   setExpandedSection((prev) =>
                     prev === "startup" ? null : "startup",
@@ -901,7 +912,6 @@ export function HealthCheckTab({
           {expandedSection === "startup" && report.startupApps.length > 0 && (
             <div className="divide-y divide-border-subtle border-t border-border-subtle bg-recessed/70 px-6 py-1">
               {report.startupApps.map((app: StartupAppItem) => {
-                const queuedForDisable = startupDisableIds.has(app.id);
                 const isToggling = togglingStartupId === app.id;
                 return (
                   <div
@@ -909,24 +919,6 @@ export function HealthCheckTab({
                     className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        aria-label={`Disable ${app.name} on optimize`}
-                        disabled={app.protected || !app.enabled}
-                        checked={queuedForDisable}
-                        onChange={() => {
-                          setStartupDisableIds((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(app.id)) {
-                              next.delete(app.id);
-                            } else {
-                              next.add(app.id);
-                            }
-                            return next;
-                          });
-                        }}
-                        className="h-3.5 w-3.5 cursor-pointer rounded accent-sky-accent disabled:cursor-not-allowed disabled:opacity-35"
-                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-medium text-ink">
@@ -1059,6 +1051,7 @@ export function HealthCheckTab({
             {report.brokenShortcuts.items.length > 0 && (
               <button
                 type="button"
+                aria-expanded={expandedSection === "shortcuts"}
                 onClick={() =>
                   setExpandedSection((prev) =>
                     prev === "shortcuts" ? null : "shortcuts",
@@ -1178,6 +1171,7 @@ export function HealthCheckTab({
                 <button
                   type="button"
                   data-testid="health-traces-toggle"
+                  aria-expanded={expandedSection === "traces"}
                   onClick={() =>
                     setExpandedSection((prev) =>
                       prev === "traces" ? null : "traces",
@@ -1412,6 +1406,7 @@ export function HealthCheckTab({
               <button
                 type="button"
                 data-testid="health-unused-toggle"
+                aria-expanded={expandedSection === "unused"}
                 onClick={() =>
                   setExpandedSection((prev) =>
                     prev === "unused" ? null : "unused",
@@ -1435,13 +1430,13 @@ export function HealthCheckTab({
             {expandedSection === "unused" && (
               <div
                 data-testid="health-unused-apps-panel"
-                className="grid grid-cols-1 gap-2.5 border-t border-border-subtle bg-recessed/70 px-5 py-3.5 md:grid-cols-2"
+                className="divide-y divide-border-subtle border-t border-border-subtle bg-recessed/70 px-5"
               >
                 {(report.unusedApps ?? []).map((app) => (
                   <div
                     key={app.appId}
                     data-testid={`unused-app-card-${app.displayName}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5"
+                    className="flex items-center justify-between gap-3 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-recessed">

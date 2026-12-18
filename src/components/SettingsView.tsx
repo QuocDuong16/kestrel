@@ -169,7 +169,10 @@ export function SettingsView({
       vietnameseReady: false,
       activeEngine: prev?.activeEngine ?? "windows-ocr",
       progress: 5,
-      message: "Starting Vietnamese OCR installation...",
+      message: tx(
+        "Starting Vietnamese OCR installation...",
+        "Đang bắt đầu cài gói OCR Tiếng Việt...",
+      ),
       tesseractPath: prev?.tesseractPath ?? null,
     }));
     try {
@@ -526,13 +529,13 @@ export function SettingsView({
                 </span>
               ) : ocrStatus?.vietnameseReady ? (
                 tx(
-                  "Active for Capture OCR (O) — RGB color-distance normalization, 3× upscale, unsharp diacritics & Tesseract 5 LSTM.",
-                  "Đang bật cho Capture OCR (O) — chuẩn hóa màu nền RGB, phóng nét 3×, sắc nét dấu tiếng Việt & Tesseract 5 LSTM.",
+                  "Ready for Capture OCR (O) with full Vietnamese and English text recognition.",
+                  "Sẵn sàng cho Capture OCR (O), nhận diện chuẩn xác cả tiếng Việt có dấu và tiếng Anh.",
                 )
               ) : (
                 tx(
-                  "Windows built-in OCR only supports English. Install Tesseract 5 + Vietnamese model (~32 MB) for accurate Tiếng Việt.",
-                  "OCR mặc định của Windows chỉ hỗ trợ tiếng Anh. Cài Tesseract 5 + mô hình Tiếng Việt (~32 MB) để đọc dấu chuẩn xác.",
+                  "Windows built-in OCR only reads English. Install the offline Vietnamese OCR pack (~32 MB) for accurate diacritics.",
+                  "OCR mặc định của Windows chỉ đọc được tiếng Anh. Cài gói OCR ngoại tuyến (~32 MB) để nhận diện tiếng Việt có dấu chính xác.",
                 )
               )}
             </div>
@@ -556,7 +559,7 @@ export function SettingsView({
                   "Remove downloaded Vietnamese OCR models & Tesseract",
                   "Xóa mô hình OCR Tiếng Việt đã tải và gỡ Tesseract",
                 )}
-                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error disabled:opacity-50"
               >
                 {removingOcr ? (
                   <>
@@ -696,8 +699,8 @@ export function SettingsView({
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
               {tx(
-                "16 maximizes throttled servers · 8 can run steadier on Gigabit fiber · 64 MB disk cache & 4 MB split active.",
-                "16 luồng tối đa hóa tốc độ máy chủ giới hạn băng thông · 8 luồng ổn định trên cáp quang Gigabit.",
+                "16 maximizes throttled servers · 8 runs steadier on Gigabit fiber.",
+                "16 luồng tối đa tốc độ máy chủ giới hạn băng thông · 8 luồng ổn định trên cáp quang Gigabit.",
               )}
             </div>
           </div>
@@ -762,7 +765,7 @@ export function SettingsView({
                     "Remove Kestrel's managed FFmpeg binary",
                     "Xóa file FFmpeg do Kestrel tải về",
                   )}
-                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error disabled:opacity-50"
                 >
                   {removingFfmpeg ? (
                     <>

@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   X,
 } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { formatBytes } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -38,6 +38,13 @@ export function ProcessesTab({
 }: ProcessesTabProps) {
   const { tx } = useI18n();
   const [query, setQuery] = useState("");
+  const [confirmEndId, setConfirmEndId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmEndId) return;
+    const timer = window.setTimeout(() => setConfirmEndId(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmEndId]);
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -100,6 +107,8 @@ export function ProcessesTab({
       {/* Dismissible End Process result banner */}
       {lastResult && (
         <div
+          role="status"
+          aria-live="polite"
           data-testid="processes-end-banner"
           className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2 text-xs ${
             lastResult.stillRunningCount > 0
@@ -158,7 +167,7 @@ export function ProcessesTab({
       {/* Main process list */}
       {loading && apps.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
+          <CircleNotch className="h-5 w-5 animate-spin text-sky-text" />
           <span>
             {tx(
               "Inspecting running user applications...",
@@ -233,7 +242,7 @@ export function ProcessesTab({
                           {app.displayName}
                         </span>
                         {app.processCount > 1 && (
-                          <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-ink-muted">
+                          <span className="rounded bg-recessed px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-muted">
                             {tx(
                               `${app.processCount} procs`,
                               `${app.processCount} tiến trình`,
@@ -241,7 +250,7 @@ export function ProcessesTab({
                           </span>
                         )}
                         {!app.hasVisibleWindow && (
-                          <span className="rounded bg-recessed px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
+                          <span className="rounded bg-recessed px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
                             {tx("Background", "Chạy nền")}
                           </span>
                         )}
@@ -287,8 +296,19 @@ export function ProcessesTab({
                       type="button"
                       data-testid={`end-process-btn-${app.exeName.toLowerCase()}`}
                       disabled={endingId !== null}
-                      onClick={() => onEndApp(app)}
-                      className="inline-flex h-7 min-w-[68px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-sunset-accent/60 hover:bg-sunset-soft hover:text-sunset-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => {
+                        if (app.hasVisibleWindow && confirmEndId !== app.id) {
+                          setConfirmEndId(app.id);
+                          return;
+                        }
+                        setConfirmEndId(null);
+                        onEndApp(app);
+                      }}
+                      className={`inline-flex h-7 min-w-[68px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        confirmEndId === app.id
+                          ? "border-status-error-cta bg-status-error-cta font-semibold text-status-error-cta-ink hover:bg-status-error-cta-hover"
+                          : "border-border-subtle bg-panel text-ink hover:border-sunset-accent/60 hover:bg-sunset-soft hover:text-sunset-text"
+                      }`}
                     >
                       {isEnding ? (
                         <CircleNotch className="h-3 w-3 animate-spin" />
@@ -298,7 +318,9 @@ export function ProcessesTab({
                       <span>
                         {isEnding
                           ? tx("Ending...", "Đang đóng...")
-                          : tx("End", "Kết thúc")}
+                          : confirmEndId === app.id
+                            ? tx("Confirm?", "Xác nhận?")
+                            : tx("End", "Kết thúc")}
                       </span>
                     </button>
                   </div>

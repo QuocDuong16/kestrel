@@ -1925,7 +1925,7 @@ export function Island() {
                       <span className="truncate">{hudEvent.deviceName}</span>
                       <span
                         className={`shrink-0 font-mono font-semibold ${
-                          hudEvent.muted ? "text-rose-300" : "text-amber-300"
+                          hudEvent.muted ? "text-island-error" : "text-island-sunset"
                         }`}
                       >
                         {hudEvent.muted ? tx("MUTED", "ĐÃ TẮT") : tx("LIVE", "BẬT")}
@@ -1934,7 +1934,7 @@ export function Island() {
                   ) : hudEvent.kind === "privacy" ? (
                     <>
                       <span className="truncate">{hudEvent.appName}</span>
-                      <span className="shrink-0 font-mono font-semibold text-emerald-300">
+                      <span className="shrink-0 font-mono font-semibold text-island-ready">
                         {hudEvent.camActive && hudEvent.micActive
                           ? "Cam & Mic"
                           : hudEvent.camActive

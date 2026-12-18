@@ -625,11 +625,17 @@ export function DownloadsView({
       <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel">
         {/* Sky-accent underline tab header */}
         <div className="flex items-center justify-between border-b border-border-subtle bg-panel-alt px-4">
-          <div className="flex items-center gap-5 text-xs">
+          <div
+            role="tablist"
+            aria-label={tx("Download filter", "Bộ lọc tải xuống")}
+            className="flex items-center gap-5 text-xs"
+          >
             {(["all", "active", "completed"] as const).map((tabKey) => (
               <button
                 key={tabKey}
                 type="button"
+                role="tab"
+                aria-selected={filter === tabKey}
                 onClick={() => setFilter(tabKey)}
                 className={`-mb-px cursor-pointer border-b-2 py-2.5 font-medium transition-colors ${
                   filter === tabKey
@@ -662,7 +668,11 @@ export function DownloadsView({
               </span>
             )}
             {clipboardNotice && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-status-ready">
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-status-ready"
+              >
                 <Check className="h-3 w-3" />
                 <span>{clipboardNotice}</span>
               </span>
@@ -722,16 +732,22 @@ export function DownloadsView({
               const engineBadgeText =
                 item.engine === "aria2"
                   ? isActive
-                    ? `Native · ${item.connections}/${maxConns} streams`
+                    ? tx(
+                        `Native · ${item.connections}/${maxConns} streams`,
+                        `Native · ${item.connections}/${maxConns} luồng`,
+                      )
                     : item.numPieces && item.numPieces > 1
-                      ? `Native · ${item.numPieces} pcs`
+                      ? tx(
+                          `Native · ${item.numPieces} pcs`,
+                          `Native · ${item.numPieces} mảnh`,
+                        )
                       : "Native"
                   : isMerging
-                    ? "FFmpeg Merging"
+                    ? tx("FFmpeg Merging", "FFmpeg đang ghép")
                     : item.phase === "downloading_audio" && isActive
-                      ? "yt-dlp · Audio 2/2"
+                      ? tx("yt-dlp · Audio 2/2", "yt-dlp · Âm thanh 2/2")
                       : item.phase === "downloading_video" && isActive
-                        ? "yt-dlp · Video 1/2"
+                        ? tx("yt-dlp · Video 1/2", "yt-dlp · Video 1/2")
                         : "yt-dlp";
               const durationLabel = formatDuration(item.durationSecs);
               const avgSpeedBytes =
@@ -753,8 +769,14 @@ export function DownloadsView({
                   }}
                   title={
                     isComplete
-                      ? "Double-click to open file · Right-click for more actions"
-                      : "Right-click for more actions"
+                      ? tx(
+                          "Double-click to open file · Right-click for more actions",
+                          "Nhấp đúp để mở tệp · Chuột phải để xem thêm thao tác",
+                        )
+                      : tx(
+                          "Right-click for more actions",
+                          "Chuột phải để xem thêm thao tác",
+                        )
                   }
                   className="px-4 py-3 transition-colors hover:bg-row-hover"
                 >
@@ -825,7 +847,11 @@ export function DownloadsView({
                                   ? `Resume ${item.filename}`
                                   : `Pause ${item.filename}`
                               }
-                              title={isPaused ? "Resume" : "Pause"}
+                              title={
+                                isPaused
+                                  ? tx("Resume", "Tiếp tục")
+                                  : tx("Pause", "Tạm dừng")
+                              }
                               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                             >
                               {isPaused ? (
@@ -841,7 +867,7 @@ export function DownloadsView({
                               type="button"
                               onClick={() => void onItemAction("open-file", item)}
                               aria-label={`Open ${item.filename}`}
-                              title="Open file"
+                              title={tx("Open file", "Mở tệp")}
                               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                             >
                               <ArrowSquareOut className="h-3.5 w-3.5" />
@@ -857,7 +883,10 @@ export function DownloadsView({
                             }
                             aria-label={`Transfer details for ${item.filename}`}
                             aria-expanded={isDetailsOpen}
-                            title="Show segment map, assembly mode & active connections"
+                            title={tx(
+                              "Show segment map & active connections",
+                              "Xem sơ đồ phân mảnh & luồng kết nối",
+                            )}
                             className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors ${
                               isDetailsOpen
                                 ? "bg-sky-accent/15 text-sky-text"
@@ -871,7 +900,7 @@ export function DownloadsView({
                             type="button"
                             onClick={() => void onItemAction("folder", item)}
                             aria-label={`Open folder for ${item.filename}`}
-                            title="Open containing folder"
+                            title={tx("Open containing folder", "Mở thư mục chứa tệp")}
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
@@ -881,7 +910,11 @@ export function DownloadsView({
                             type="button"
                             onClick={() => void onItemAction("cancel", item)}
                             aria-label={`Cancel or remove ${item.filename}`}
-                            title={isComplete ? "Remove from list" : "Cancel"}
+                            title={
+                              isComplete
+                                ? tx("Remove from list", "Xóa khỏi danh sách")
+                                : tx("Cancel", "Hủy")
+                            }
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-status-error-soft hover:text-status-error"
                           >
                             <Trash className="h-3.5 w-3.5" />
@@ -891,7 +924,10 @@ export function DownloadsView({
                             type="button"
                             onClick={(event) => handleOpenContextMenu(event, item)}
                             aria-label={`More actions for ${item.filename}`}
-                            title="More actions (or right-click row)"
+                            title={tx(
+                              "More actions (or right-click row)",
+                              "Thao tác khác (hoặc chuột phải)",
+                            )}
                             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle-hover hover:text-ink"
                           >
                             <DotsThreeVertical className="h-3.5 w-3.5" />
@@ -1302,7 +1338,12 @@ export function DownloadsView({
           item={refreshUrlItem}
           onClose={() => setRefreshUrlItem(null)}
           onRefreshed={(name) => {
-            setClipboardNotice(`Refreshed URL & resumed ${name}`);
+            setClipboardNotice(
+              tx(
+                `Refreshed URL & resumed ${name}`,
+                `Đã cập nhật link mới và tiếp tục tải ${name}`,
+              ),
+            );
             window.setTimeout(() => setClipboardNotice(null), 3200);
           }}
         />

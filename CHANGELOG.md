@@ -4,6 +4,23 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.3] - 2026-12-18
+
+### Fixed
+- **Broken CSS Tokens & WCAG Contrast Across Twilight Light, Light Island & Dark Destructive CTAs (`src/index.css`, `HealthCheckTab.tsx`, `BrokenShortcutsPanel.tsx`, `SettingsView.tsx`, `EmptyRecycleBinModal.tsx`, `AppListPanel.tsx`, `BatchUninstallPanel.tsx`, `Island*.tsx`, `ChunkProgressBar.tsx`, `OnboardingModal.tsx`, `DiskAnalyzerTab.tsx`)**:
+  - Added semantic destructive CTA tokens (`--status-error-cta-*`), `--status-ready-border`, and dedicated Light/Dark Dynamic Island error tokens (`--island-error*`) so every badge, icon, hover state, and destructive button meets WCAG AA contrast across both themes.
+  - Repaired 4 undefined CSS token references (`--track-off`, `text-peach-text`, `border-status-ready-border`, `danger`), eliminated 42 raw dark-only Tailwind palette classes across dual-theme Dynamic Island, and fixed Light Island hover & cross-theme toast contrast bugs.
+- **Destructive Action Safeguards & Explicit Deep Cleanup UAC (`CleanerView.tsx`, `DeepCleanupTab.tsx`, `DiskAnalyzerTab.tsx`, `ProcessesTab.tsx`)**:
+  - Opening the **Deep Cleanup** tab now runs a fast standard user-space scan by default without popping up a surprise UAC dialog; Administrator scan is triggered explicitly via **Scan as Admin**.
+  - Selecting **Recycle Bin** inside Deep Cleanup now routes through the **Empty Recycle Bin** permanent-deletion confirmation modal.
+  - Added inline 2-click confirmation on Disk Analyzer tree Trash icons and foreground app termination in **Processes**, removed the post-trash "Empty Recycle Bin" nudge, and added an explicit warning if all copies (including `Keep`) are checked in **Duplicates**.
+
+### Improved
+- **Comprehensive De-Slop UI Polish, Accessibility & Bilingual Copy (`HealthCheckHero.tsx`, `CaptureToolbar.tsx`, `TitleBar.tsx`, `UninstallerView.tsx`, `Dashboard.tsx`, `DownloadsView.tsx`, `App.tsx`)**:
+  - Replaced the 438-line decorative motherboard SVG + `blur-3xl` glow + duplicate floating pills in `HealthCheckHero` with a compact 6-stage status bar, and distilled `CaptureToolbar` from rainbow buttons into 3 calm obsidian clusters with a single Sky Blue primary CTA (`Copy`).
+  - Removed duplicate `Settings` (TitleBar) and `Recycle Bin` (Disk Analyzer toolbar) controls, collapsed Cleaner's RAM/Drive strip into a single slim bar in Disk Analyzer, unified Dashboard sub-tabs on underline indicators, demoted per-row `Uninstall` buttons to subtle outlines, and simplified Startup Apps to a single live reversible switch per row.
+  - Raised all 29 undersized `10px`/`10.5px` functional labels to `≥ 11px` (0 true-positive findings on `impeccable detect`), added global `:focus-visible` rings, `<MotionConfig reducedMotion="user">`, `Esc` dismiss on Onboarding, Dashboard shortcuts (`Ctrl+1..4`, `Ctrl+F`), Disk Tree keyboard navigation, consistent `var(--backdrop-scrim)` modal overlays, and localized remaining English strings.
+
 ## [0.10.2] - 2026-12-17
 
 ### Fixed

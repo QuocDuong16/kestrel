@@ -162,7 +162,7 @@ export function IslandCompactPills({
             event.stopPropagation();
             onCancelPostAction?.();
           }}
-          className="shrink-0 cursor-pointer rounded-full bg-island-sunset-soft px-2.5 py-0.5 text-[11px] font-semibold text-island-sunset transition-colors hover:bg-island-sunset hover:text-[#11182B]"
+          className="shrink-0 cursor-pointer rounded-full bg-island-sunset-soft px-2.5 py-0.5 text-[11px] font-semibold text-island-sunset transition-colors hover:bg-island-sunset hover:text-island-cta-ink"
         >
           {tx("Cancel", "Hủy")}
         </button>
@@ -187,8 +187,8 @@ export function IslandCompactPills({
       >
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className={`h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500 ${
-              isFinalizing ? "opacity-60" : "animate-pulse"
+            className={`h-2.5 w-2.5 shrink-0 rounded-full bg-island-error-cta ${
+              isFinalizing ? "opacity-60" : "animate-pulse motion-reduce:animate-none"
             }`}
           />
           <span className="font-mono text-[12px] font-semibold tabular-nums text-island-ink">
@@ -197,7 +197,7 @@ export function IslandCompactPills({
               : `REC ${formatRecTime(recording.elapsedSec)}`}
           </span>
           {recording.format && (
-            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-300">
+            <span className="rounded bg-island-error-soft px-1.5 py-0.5 font-mono text-[11px] font-bold uppercase text-island-error">
               {recording.format}
             </span>
           )}
@@ -211,7 +211,7 @@ export function IslandCompactPills({
               onStopRecording?.();
             }}
             aria-label="Stop screen recording"
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-rose-500 px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-island-error-cta px-2.5 text-[11px] font-semibold text-island-error-cta-ink transition-opacity hover:opacity-90"
           >
             <Stop className="h-3 w-3" weight="fill" />
             <span>{tx("Stop", "Dừng")}</span>
@@ -350,12 +350,12 @@ export function IslandCompactPills({
           <div className="flex min-w-0 items-center gap-2">
             {hudEvent.muted ? (
               <MicrophoneSlash
-                className="h-4 w-4 shrink-0 text-rose-400"
+                className="h-4 w-4 shrink-0 text-island-error"
                 weight="fill"
               />
             ) : (
               <Microphone
-                className="h-4 w-4 shrink-0 text-amber-400"
+                className="h-4 w-4 shrink-0 text-island-sunset"
                 weight="fill"
               />
             )}
@@ -366,8 +366,8 @@ export function IslandCompactPills({
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
               hudEvent.muted
-                ? "bg-rose-500/20 text-rose-300"
-                : "bg-amber-500/20 text-amber-300"
+                ? "bg-island-error-soft text-island-error"
+                : "bg-island-sunset-soft text-island-sunset"
             }`}
           >
             {hudEvent.muted ? tx("MUTED", "ĐÃ TẮT") : tx("LIVE", "BẬT")}
@@ -390,12 +390,12 @@ export function IslandCompactPills({
           <div className="flex min-w-0 items-center gap-2">
             {hudEvent.camActive ? (
               <VideoCamera
-                className="h-4 w-4 shrink-0 text-emerald-400"
+                className="h-4 w-4 shrink-0 text-island-ready"
                 weight="fill"
               />
             ) : (
               <Microphone
-                className="h-4 w-4 shrink-0 text-amber-400"
+                className="h-4 w-4 shrink-0 text-island-sunset"
                 weight="fill"
               />
             )}
@@ -415,7 +415,7 @@ export function IslandCompactPills({
                 event.stopPropagation();
                 onToggleMicMute();
               }}
-              className="shrink-0 cursor-pointer rounded-full bg-island-chip px-2 py-0.5 text-[11px] font-semibold text-island-ink hover:bg-rose-500/25 hover:text-rose-300"
+              className="shrink-0 cursor-pointer rounded-full bg-island-chip px-2 py-0.5 text-[11px] font-semibold text-island-ink transition-colors hover:bg-island-error-soft hover:text-island-error"
             >
               {tx("Mute", "Tắt mic")}
             </button>
@@ -478,21 +478,21 @@ export function IslandCompactPills({
               {camOn && (
                 <span
                   data-testid="island-privacy-cam-dot"
-                  className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
+                  className="h-2 w-2 rounded-full bg-island-ready"
                   title={`Camera active: ${privacy?.camActiveApps.join(", ")}`}
                 />
               )}
               {micOn && (
                 <span
                   data-testid="island-privacy-mic-dot"
-                  className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                  className="h-2 w-2 rounded-full bg-island-sunset"
                   title={`Mic active: ${privacy?.micActiveApps.join(", ")}`}
                 />
               )}
               {micMuted && (
                 <MicrophoneSlash
                   data-testid="island-privacy-mic-muted"
-                  className="h-3 w-3 text-rose-400"
+                  className="h-3 w-3 text-island-error"
                   weight="fill"
                 />
               )}
@@ -580,13 +580,13 @@ export function IslandCompactPills({
               style={{ backgroundColor: toast.colorHex }}
             />
           ) : toast.kind === "error" ? (
-            <WarningCircle className="h-4 w-4 shrink-0 text-status-error" />
+            <WarningCircle className="h-4 w-4 shrink-0 text-island-error" />
           ) : (
             <CheckCircle className="h-4 w-4 shrink-0 text-island-ready" />
           )}
           <span
             className={`truncate text-[12px] font-medium ${
-              toast.kind === "error" ? "text-status-error" : "text-island-ink"
+              toast.kind === "error" ? "text-island-error" : "text-island-ink"
             }`}
           >
             {toast.title}
@@ -601,7 +601,7 @@ export function IslandCompactPills({
             }}
             aria-label="Open decoded URL"
             title={toast.url}
-            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-[#11182B]"
+            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-island-cta-ink"
           >
             <ArrowSquareOut className="h-3 w-3" weight="bold" />
             <span>{tx("Open", "Mở")}</span>

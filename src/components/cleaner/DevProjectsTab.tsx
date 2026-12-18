@@ -234,7 +234,7 @@ export function DevProjectsTab({
         </div>
       ) : scanning ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <CircleNotch className="h-5 w-5 animate-spin text-sky-accent" />
+          <CircleNotch className="h-5 w-5 animate-spin text-sky-text" />
           <span>
             {tx(
               "Scanning workspace manifests and measuring folders...",

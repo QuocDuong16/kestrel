@@ -127,8 +127,8 @@ export function IslandSideNotch({
         transition={{ duration: 0.14, ease: "easeOut" }}
         className="flex h-full w-full flex-col items-center justify-between py-2.5"
       >
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
-        <span className="font-mono text-[10.5px] font-bold tabular-nums text-island-ink">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-island-error-cta motion-reduce:animate-none" />
+        <span className="font-mono text-[11px] font-bold tabular-nums text-island-ink">
           {recording.state === "finalizing" ? "..." : `${m}:${s}`}
         </span>
         {recording.state === "recording" ? (
@@ -139,7 +139,7 @@ export function IslandSideNotch({
               onStopRecording?.();
             }}
             aria-label="Stop screen recording"
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-400"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-error-cta text-island-error-cta-ink transition-opacity hover:opacity-90"
           >
             <Stop className="h-3 w-3" weight="fill" />
           </button>
@@ -186,29 +186,29 @@ export function IslandSideNotch({
         ) : hudEvent.kind === "mic" ? (
           <>
             {hudEvent.muted ? (
-              <MicrophoneSlash className="h-4.5 w-4.5 text-rose-400" weight="fill" />
+              <MicrophoneSlash className="h-4.5 w-4.5 text-island-error" weight="fill" />
             ) : (
-              <Microphone className="h-4.5 w-4.5 text-amber-400" weight="fill" />
+              <Microphone className="h-4.5 w-4.5 text-island-sunset" weight="fill" />
             )}
-            <span className="font-mono text-[10px] font-semibold text-island-ink">
+            <span className="font-mono text-[11px] font-semibold text-island-ink">
               {hudEvent.muted ? "MUTE" : "MIC"}
             </span>
           </>
         ) : hudEvent.kind === "privacy" ? (
           <>
             {hudEvent.camActive ? (
-              <VideoCamera className="h-4.5 w-4.5 text-emerald-400" weight="fill" />
+              <VideoCamera className="h-4.5 w-4.5 text-island-ready" weight="fill" />
             ) : (
-              <Microphone className="h-4.5 w-4.5 text-amber-400" weight="fill" />
+              <Microphone className="h-4.5 w-4.5 text-island-sunset" weight="fill" />
             )}
-            <span className="font-mono text-[10px] font-semibold text-island-ink">
+            <span className="font-mono text-[11px] font-semibold text-island-ink">
               {hudEvent.camActive ? "CAM" : "MIC"}
             </span>
           </>
         ) : (
           <>
             <Keyboard className="h-4.5 w-4.5 text-island-sky" weight="duotone" />
-            <span className="font-mono text-[10.5px] font-semibold text-island-ink">
+            <span className="font-mono text-[11px] font-semibold text-island-ink">
               {hudEvent.key === "num" ? "NUM" : "CAPS"}
             </span>
           </>
@@ -237,9 +237,9 @@ export function IslandSideNotch({
           <KestrelMark className="h-3.5 w-3.5 text-island-sky" />
           {camOn || micOn || micMuted ? (
             <span className="flex items-center gap-0.5">
-              {camOn && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
-              {micOn && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
-              {micMuted && <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />}
+              {camOn && <span className="h-1.5 w-1.5 rounded-full bg-island-ready" />}
+              {micOn && <span className="h-1.5 w-1.5 rounded-full bg-island-sunset" />}
+              {micMuted && <span className="h-1.5 w-1.5 rounded-full bg-island-error" />}
             </span>
           ) : (
             <span

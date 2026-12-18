@@ -1,3 +1,4 @@
+import { MotionConfig } from "framer-motion";
 import { Suspense, lazy, useEffect } from "react";
 
 import { I18nProvider } from "./lib/i18n";
@@ -84,33 +85,39 @@ export function App() {
 
   if (mode === "screenshot") {
     return (
-      <I18nProvider>
-        <Suspense fallback={null}>
-          <ScreenshotOverlay />
-        </Suspense>
-      </I18nProvider>
+      <MotionConfig reducedMotion="user">
+        <I18nProvider>
+          <Suspense fallback={null}>
+            <ScreenshotOverlay />
+          </Suspense>
+        </I18nProvider>
+      </MotionConfig>
     );
   }
 
   if (mode === "dashboard") {
     return (
-      <I18nProvider>
-        <Suspense fallback={null}>
-          <Dashboard
-            initialTab={tab}
-            initialCleanerSubTab={cleanerSubTab}
-          />
-        </Suspense>
-      </I18nProvider>
+      <MotionConfig reducedMotion="user">
+        <I18nProvider>
+          <Suspense fallback={null}>
+            <Dashboard
+              initialTab={tab}
+              initialCleanerSubTab={cleanerSubTab}
+            />
+          </Suspense>
+        </I18nProvider>
+      </MotionConfig>
     );
   }
 
   return (
-    <I18nProvider>
-      <Suspense fallback={null}>
-        <Island />
-      </Suspense>
-    </I18nProvider>
+    <MotionConfig reducedMotion="user">
+      <I18nProvider>
+        <Suspense fallback={null}>
+          <Island />
+        </Suspense>
+      </I18nProvider>
+    </MotionConfig>
   );
 }
 

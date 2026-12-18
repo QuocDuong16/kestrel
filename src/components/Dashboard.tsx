@@ -115,7 +115,8 @@ export function Dashboard({
     displayName: string;
   } | null>(null);
 
-  // Dashboard keyboard shortcuts: `?` opens Shortcuts modal, `Ctrl+,` jumps to Settings.
+  // Dashboard keyboard shortcuts: `Ctrl+1..4` switches tabs, `Ctrl+,` opens Settings,
+  // `Ctrl+F` focuses the active view's search/URL bar, `?` toggles Shortcuts modal.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -123,11 +124,45 @@ export function Dashboard({
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target?.isContentEditable;
-      if ((event.ctrlKey || event.metaKey) && event.key === ",") {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key === ",") {
         event.preventDefault();
         setShortcutsOpen(false);
         setActiveTab("settings");
         return;
+      }
+      if (mod && !event.shiftKey && !event.altKey) {
+        if (event.key === "1") {
+          event.preventDefault();
+          setActiveTab("downloads");
+          return;
+        }
+        if (event.key === "2") {
+          event.preventDefault();
+          setActiveTab("uninstaller");
+          return;
+        }
+        if (event.key === "3") {
+          event.preventDefault();
+          setActiveTab("cleaner");
+          return;
+        }
+        if (event.key === "4") {
+          event.preventDefault();
+          setActiveTab("settings");
+          return;
+        }
+        if (event.key.toLowerCase() === "f") {
+          const searchInput = document.querySelector<HTMLInputElement>(
+            'main input[type="search"], main input[type="url"]',
+          );
+          if (searchInput) {
+            event.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+          }
+          return;
+        }
       }
       if (!inEditable && event.key === "?") {
         event.preventDefault();
@@ -622,8 +657,6 @@ export function Dashboard({
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink transition-colors">
       <TitleBar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
         theme={theme}
         onToggleTheme={toggleTheme}
         status={status}
@@ -647,7 +680,7 @@ export function Dashboard({
           {whatsNew && !updateInfo?.available && (
             <div
               data-testid="whats-new-banner"
-              className="mx-auto mb-5 w-full max-w-5xl rounded-xl border border-border-subtle bg-panel px-4 py-3"
+              className="mx-auto mb-5 w-full max-w-[1440px] rounded-xl border border-border-subtle bg-panel px-4 py-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">

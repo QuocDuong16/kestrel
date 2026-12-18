@@ -43,7 +43,11 @@ export function ChunkProgressBar({
         className={`relative w-full overflow-hidden rounded-full ${heightClass} ${trackBg}`}
       >
         <div
-          className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-[#8DB9F0] via-[#F5B69E] to-[#8DB9F0]"
+          className={`h-full w-full animate-pulse rounded-full bg-gradient-to-r motion-reduce:animate-none ${
+            tone === "island"
+              ? "from-island-sky via-island-sunset to-island-sky"
+              : "from-sky-accent via-sunset-accent to-sky-accent"
+          }`}
           style={{ opacity: 0.92 }}
         />
       </div>
@@ -61,7 +65,7 @@ export function ChunkProgressBar({
         : "bg-status-ready-dot"
       : isError
         ? tone === "island"
-          ? "bg-rose-500"
+          ? "bg-island-error"
           : "bg-status-error"
         : isPaused
           ? tone === "island"
@@ -107,7 +111,7 @@ export function ChunkProgressBar({
       : "bg-status-ready-dot"
     : isError
       ? tone === "island"
-        ? "bg-rose-500"
+        ? "bg-island-error"
         : "bg-status-error"
       : isPaused
         ? tone === "island"
