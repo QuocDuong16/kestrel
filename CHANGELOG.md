@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.5] - 2026-12-19
+
+### Added
+- **Seekable Media Timeline on Dynamic Island (`media/win.rs`, `media/mock.rs`, `commands.rs`, `tauri.ts`, `Island.tsx`, `IslandMediaCard.tsx`)**: The Now Playing progress bar is now a draggable and keyboard-seekable timeline backed by SMTC `TryChangePlaybackPositionAsync` (guarded by `IsPlaybackPositionEnabled`, so apps that disallow external seeking fail with a clear error). Seeks update optimistically with a short lock so late SMTC events do not snap the bar back. Livestreams without duration keep the animated wave and remain unseekable.
+
+### Improved
+- **Download Command Bar, Titlebar Capsule & Extension Footer (`DownloadsView.tsx`, `TitleBar.tsx`)**: Merged Change/Open Folder into one split button showing the real folder name, gave the URL field clear/paste affordances plus a source-recognition chip (video / direct file / web), moved the filename field and a video quality preset into an Options disclosure, and collapsed the queue selects into one Quick Settings popover. The titlebar bridge address is click-to-copy, idle media shows a real label, and Check for Updates is an icon button with an update dot. The extension footer now collapses by default, groups Token / Connect JSON into a copy menu, and asks for confirmation before revoking the bridge token.
+- **Settings Page Restructure (`SettingsView.tsx`)**: Split the flat list into 8 titled sections with quick-nav anchors, extracted one shared `SegmentedControl` (consistent sizing and focus rings), surfaced the free-floating Island dock state, made toggles accessible (`role="switch"`), merged FFmpeg and the OCR pack into one Optional Components pattern with real progress bars, and replaced the hardcoded version fallback with `__APP_VERSION__` injected from `package.json`.
+- **Cleaner Health Strip & Dev Projects Workbench (`CleanerView.tsx`, `DevProjectsTab.tsx`)**: The health strip now shows a real comfortable/high-usage state with shortcuts to Processes and Disk Analyzer, and the Recycle Bin button reads as a warning when it holds data. Dev Projects gains an `aria-pressed` age filter locked while busy, disabled root removal during scans, a neutral disabled trash CTA, a results summary bar with Select all / Clear, and an actionable empty state. The dev-project scan also streams live progress (`cleaner:dev-projects-progress`) with phase, current path, and scanned/found/measured counters.
+
+### Fixed
+- **Misaligned Island Activity Tabs (`IslandActivityTabs.tsx`)**: Fixed-width icon slots align every label, the shelf count is a corner badge instead of a label suffix, the active pill slides with layout animation, and the tablist supports arrow-key/Home/End navigation with roving tabindex.
+- **Clipped Media Clock Labels (`IslandMediaCard.tsx`)**: Hour-long durations (`1:23:45`) no longer truncate in the fixed-width time labels.
+- **High-Contrast Capture Cursors (`capture/cursors.ts`, `ScreenshotOverlay.tsx`)**: Capture mode draws two-tone (black halo + white core) PNG cursors per tool and resize handle so the pointer stays visible over the dark scrim and light screenshot regions.
+
 ## [0.10.4] - 2026-12-19
 
 ### Improved
