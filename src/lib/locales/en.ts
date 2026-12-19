@@ -67,6 +67,48 @@ export const en = {
   "settings.updates.checkAgain": "Check Again",
   "settings.onboarding.replay": "Replay Welcome Guide",
 
+  // Settings section headers & quick navigation
+  "settings.nav.appearance": "Appearance",
+  "settings.nav.island": "Dynamic Island",
+  "settings.nav.capture": "Capture",
+  "settings.nav.performance": "Performance",
+  "settings.nav.downloads": "Downloads",
+  "settings.nav.components": "Optional Components",
+  "settings.nav.shortcuts": "Shortcuts",
+  "settings.nav.help": "Help & Updates",
+  "settings.section.appearance.desc":
+    "Interface language, color theme, and Dynamic Island look.",
+  "settings.section.island.desc":
+    "Where the Island docks, plus startup and idle behavior.",
+  "settings.section.capture.desc":
+    "Hotkey and save location for screenshots and recordings.",
+  "settings.section.performance.desc":
+    "Automatic background RAM trimming.",
+  "settings.section.downloads.desc":
+    "Save folder, auto-sorting, and parallel connections.",
+  "settings.section.components.desc":
+    "Downloaded on demand only when a feature needs them.",
+  "settings.section.help.desc":
+    "Version details, updates, and shortcuts reference.",
+  "settings.islandDock.floating": "Free position",
+  "settings.islandDock.floatingHint":
+    "The Island is floating where you dragged it. Pick a preset to snap it back.",
+  "settings.components.ffmpegDesc":
+    "1080p/4K video merging, Shelf conversion, and the MP4/GIF recorder.",
+  "settings.components.ocrDesc":
+    "Offline Tesseract 5 LSTM so OCR reads Vietnamese diacritics accurately.",
+  "settings.components.install": "Install",
+  "settings.components.remove": "Remove",
+  "settings.components.ready": "Ready",
+  "settings.components.installing": "Installing...",
+  "settings.components.notInstalled": "Not installed",
+  "settings.hotkeyRow": "Global hotkeys",
+  "settings.hotkeyRowDesc":
+    "Toggle the Dynamic Island or start a capture from any app.",
+  "settings.shortcuts.open": "Open shortcut list",
+  "settings.version.platform":
+    "Running on {platform} · Closing Dashboard releases WebView2 RAM.",
+
   // Dynamic Island
   "island.capture": "Capture",
   "island.shelf": "Shelf",

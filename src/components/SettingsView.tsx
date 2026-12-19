@@ -6,13 +6,15 @@ import {
   FolderOpen,
   Globe,
   Keyboard,
+  Monitor,
   Moon,
   Scan,
   Sparkle,
   Sun,
   Trash,
+  WarningCircle,
 } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useI18n } from "../lib/i18n";
 
@@ -63,16 +65,31 @@ interface SettingsViewProps {
   onReplayOnboarding: () => void;
 }
 
+/* ------------------------------------------------------------------ */
+/* Shared primitives                                                   */
+/* ------------------------------------------------------------------ */
+
 interface SwitchRowProps {
   title: string;
   description: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: () => void;
 }
 
-function SwitchRow({ title, description, checked, onChange }: SwitchRowProps) {
+function SwitchRow({
+  title,
+  description,
+  checked,
+  disabled = false,
+  onChange,
+}: SwitchRowProps) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-row-hover">
+    <label
+      className={`flex items-center justify-between gap-4 px-4 py-3.5 transition-colors ${
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-row-hover"
+      }`}
+    >
       <div className="min-w-0">
         <div className="text-[13px] font-medium text-ink">{title}</div>
         <div className="mt-0.5 text-xs text-ink-muted">{description}</div>
@@ -80,19 +97,148 @@ function SwitchRow({ title, description, checked, onChange }: SwitchRowProps) {
       <span className="relative inline-flex h-5 w-9 shrink-0 items-center">
         <input
           type="checkbox"
+          role="switch"
+          aria-checked={checked}
+          aria-label={title}
           checked={checked}
+          disabled={disabled}
           onChange={onChange}
           className="peer sr-only"
         />
-        <span className="h-5 w-9 rounded-full bg-track transition-colors peer-checked:bg-sky-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-accent" />
-        <span className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-panel shadow-xs transition-transform peer-checked:translate-x-4" />
+        <span
+          aria-hidden="true"
+          className="h-5 w-9 rounded-full bg-track transition-colors peer-checked:bg-sky-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-accent peer-disabled:opacity-50"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0.5 h-4 w-4 rounded-full bg-panel shadow-xs transition-transform peer-checked:translate-x-4"
+        />
       </span>
     </label>
   );
 }
 
+interface SegmentOption<T extends string> {
+  id: T;
+  label: string;
+  icon?: ReactNode;
+  mono?: boolean;
+  title?: string;
+}
+
+interface SegmentedControlProps<T extends string> {
+  ariaLabel: string;
+  value: T;
+  options: readonly SegmentOption<T>[];
+  onChange: (id: T) => void;
+  size?: "sm" | "md";
+}
+
+/** One segmented-control primitive shared by every choice row in Settings. */
+function SegmentedControl<T extends string>({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+  size = "sm",
+}: SegmentedControlProps<T>) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className="inline-flex flex-wrap items-center gap-1.5"
+    >
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={active}
+            title={opt.title}
+            onClick={() => onChange(opt.id)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
+              size === "md" ? "h-8 px-3 text-xs" : "h-7 px-2.5 text-xs"
+            } ${opt.mono ? "font-mono" : ""} ${
+              active
+                ? "border-sky-accent bg-sky-soft text-sky-text"
+                : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+            }`}
+          >
+            {opt.icon}
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface SectionProps {
+  id: string;
+  title: string;
+  description: string;
+  icon: ReactNode;
+  children: ReactNode;
+}
+
+function Section({ id, title, description, icon, children }: SectionProps) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-heading`}
+      className="scroll-mt-4 divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel"
+    >
+      <header className="flex items-start gap-2.5 bg-panel-alt px-4 py-2.5">
+        <span className="mt-px shrink-0 text-sky-text">{icon}</span>
+        <div className="min-w-0">
+          <h3
+            id={`${id}-heading`}
+            className="text-[12.5px] font-semibold tracking-tight text-ink"
+          >
+            {title}
+          </h3>
+          <p className="mt-0.5 text-[11.5px] text-ink-muted">{description}</p>
+        </div>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Row({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+      {children}
+    </div>
+  );
+}
+
+function RowText({ title, description }: { title: string; description: ReactNode }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="text-[13px] font-medium text-ink">{title}</div>
+      <div className="mt-0.5 text-xs text-ink-muted">{description}</div>
+    </div>
+  );
+}
+
 const ACTION_BTN_CLASS =
-  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50";
+  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50";
+
+const DANGER_BTN_CLASS =
+  "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50";
+
+const SECTIONS = [
+  { id: "settings-appearance", key: "settings.nav.appearance", icon: <Sun className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-island", key: "settings.nav.island", icon: <Monitor className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-capture", key: "settings.nav.capture", icon: <Scan className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-performance", key: "settings.nav.performance", icon: <Sparkle className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-downloads", key: "settings.nav.downloads", icon: <DownloadSimple className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-components", key: "settings.nav.components", icon: <FolderOpen className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-shortcuts", key: "settings.nav.shortcuts", icon: <Keyboard className="h-3.5 w-3.5" weight="duotone" /> },
+  { id: "settings-help", key: "settings.nav.help", icon: <Globe className="h-3.5 w-3.5" weight="duotone" /> },
+] as const;
 
 export function SettingsView({
   theme,
@@ -128,6 +274,7 @@ export function SettingsView({
   const islandTheme: IslandThemeMode = appSettings?.islandTheme ?? "follow";
   const islandDock: IslandDock = appSettings?.islandPosition?.dock ?? "top";
   const captureShortcut = appSettings?.captureShortcut ?? "Alt+S";
+  const islandShortcut = status?.globalShortcut ?? "Alt+K";
   const captureSaveDir =
     appSettings?.captureSaveDir ?? "Pictures/Kestrel Screenshots";
   const [ocrStatus, setOcrStatus] = useState<OcrPackStatus | null>(null);
@@ -214,6 +361,11 @@ export function SettingsView({
       setRemovingFfmpeg(false);
     }
   };
+
+  const ffmpegInstalling =
+    ffmpeg?.state === "downloading" || ffmpeg?.state === "extracting";
+  const ocrInstalling = ocrStatus?.state === "installing";
+
   return (
     <section
       aria-labelledby="settings-heading"
@@ -227,211 +379,198 @@ export function SettingsView({
           {t("settings.title")}
         </h2>
         <p className="mt-1 text-xs text-ink-muted">{t("settings.subtitle")}</p>
+        {/* Quick navigation: jump straight to a section instead of scrolling */}
+        <nav
+          aria-label={tx("Settings sections", "Các mục cài đặt")}
+          className="mt-2.5 flex flex-wrap gap-1.5"
+        >
+          {SECTIONS.map((sec) => (
+            <a
+              key={sec.id}
+              href={`#${sec.id}`}
+              className="inline-flex h-6.5 items-center gap-1.5 rounded-full border border-border-subtle bg-panel px-2.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-sky-accent hover:text-sky-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
+            >
+              {sec.icon}
+              {t(sec.key)}
+            </a>
+          ))}
+        </nav>
       </header>
 
-      {/* Language (English / Tiếng Việt) */}
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
-              <Globe className="h-4 w-4 text-sky-text" weight="duotone" />
-              <span>{t("settings.language.title")}</span>
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {t("settings.language.desc")}
-            </div>
-          </div>
-          <div
-            role="group"
-            aria-label="Interface language"
-            className="flex items-center gap-1.5"
-          >
-            {(
-              [
-                { id: "en", label: "English" },
-                { id: "vi", label: "Tiếng Việt" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                data-testid={`settings-lang-${opt.id}`}
-                aria-pressed={lang === opt.id}
-                onClick={() => void setLanguage(opt.id)}
-                className={`h-8 cursor-pointer rounded-lg border px-3 text-xs font-medium transition-colors ${
-                  lang === opt.id
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-appearance"
+        title={t("settings.nav.appearance")}
+        description={t("settings.section.appearance.desc")}
+        icon={<Sun className="h-4 w-4" weight="duotone" />}
+      >
+        <Row>
+          <RowText
+            title={t("settings.language.title")}
+            description={t("settings.language.desc")}
+          />
+          <SegmentedControl
+            ariaLabel="Interface language"
+            value={lang}
+            size="md"
+            options={[
+              { id: "en", label: "English" },
+              { id: "vi", label: "Tiếng Việt" },
+            ]}
+            onChange={(id) => void setLanguage(id)}
+          />
+        </Row>
 
-      {/* Appearance / Dual Theme */}
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
-        <div className="mb-3">
+        <div className="px-4 py-3.5">
           <div className="text-[13px] font-medium text-ink">
             {t("settings.appearance.title")}
           </div>
           <div className="mt-0.5 text-xs text-ink-muted">
             {t("settings.appearance.desc")}
           </div>
-        </div>
 
-        <div
-          role="group"
-          aria-label="Theme mode"
-          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-        >
-          <button
-            type="button"
-            aria-pressed={theme === "light"}
-            onClick={() => onSelectTheme("light")}
-            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
-              theme === "light"
-                ? "border-sky-accent bg-sky-soft text-ink"
-                : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D8D6EE] bg-[#E9E8F8] text-[#2B2956]">
-                <Sun className="h-4 w-4" weight="duotone" />
-              </span>
-              <span>
-                <span className="block text-xs font-semibold text-ink">
-                  {t("settings.appearance.light")}
-                </span>
-                <span className="block text-[11px] text-ink-muted">
-                  {tx("Lavender canvas · Indigo ink", "Nền oải hương · Chữ chàm sâu")}
-                </span>
-              </span>
-            </span>
-            <span className="flex items-center gap-1" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#E9E8F8] ring-1 ring-black/15" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#8DB9F0]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#F5B69E]" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={theme === "dark"}
-            onClick={() => onSelectTheme("dark")}
-            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
-              theme === "dark"
-                ? "border-sky-accent bg-sky-soft text-ink"
-                : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2A2C40] bg-[#12131E] text-[#8DB9F0]">
-                <Moon className="h-4 w-4" weight="duotone" />
-              </span>
-              <span>
-                <span className="block text-xs font-semibold text-ink">
-                  {t("settings.appearance.dark")}
-                </span>
-                <span className="block text-[11px] text-ink-muted">
-                  {tx("Deep slate · Sky & sunset", "Nền tối sâu · Xanh trời & hoàng hôn")}
-                </span>
-              </span>
-            </span>
-            <span className="flex items-center gap-1" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#12131E] ring-1 ring-white/20" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#8DB9F0]" />
-              <span className="h-2.5 w-2.5 rounded-full bg-[#F5B69E]" />
-            </span>
-          </button>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3.5">
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.islandTheme.title")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {t("settings.islandTheme.desc")}
-            </div>
-          </div>
           <div
             role="group"
-            aria-label="Dynamic Island theme"
-            className="flex items-center gap-1.5"
+            aria-label="Theme mode"
+            className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
           >
             {(
               [
-                { id: "follow", label: tx("Follow App", "Theo ứng dụng") },
-                { id: "light", label: tx("Always Light", "Luôn sáng") },
-                { id: "dark", label: tx("Always Dark", "Luôn tối") },
+                {
+                  id: "light",
+                  icon: <Sun className="h-4 w-4" weight="duotone" />,
+                  iconClass: "border-border-subtle bg-panel-alt text-ink",
+                  title: t("settings.appearance.light"),
+                  sub: tx("Lavender canvas · Indigo ink", "Nền oải hương · Chữ chàm sâu"),
+                  swatches: [
+                    "bg-panel-alt ring-1 ring-border-subtle",
+                    "bg-sky-accent",
+                    "bg-sunset-accent",
+                  ],
+                },
+                {
+                  id: "dark",
+                  icon: <Moon className="h-4 w-4" weight="duotone" />,
+                  iconClass: "border-border-strong bg-recessed text-sky-text",
+                  title: t("settings.appearance.dark"),
+                  sub: tx("Deep slate · Sky & sunset", "Nền tối sâu · Xanh trời & hoàng hôn"),
+                  swatches: [
+                    "bg-recessed ring-1 ring-border-strong",
+                    "bg-sky-accent",
+                    "bg-sunset-accent",
+                  ],
+                },
               ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={islandTheme === opt.id}
-                onClick={() => void onSelectIslandTheme(opt.id)}
-                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-                  islandTheme === opt.id
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ).map((opt) => {
+              const active = theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectTheme(opt.id)}
+                  className={`relative flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
+                    active
+                      ? "border-sky-accent bg-sky-soft text-ink"
+                      : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg border ${opt.iconClass}`}
+                    >
+                      {opt.icon}
+                    </span>
+                    <span>
+                      <span className="block text-xs font-semibold text-ink">
+                        {opt.title}
+                      </span>
+                      <span className="block text-[11px] text-ink-muted">
+                        {opt.sub}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1" aria-hidden="true">
+                    {active && (
+                      <CheckCircle className="mr-0.5 h-3.5 w-3.5 text-sky-text" weight="fill" />
+                    )}
+                    {opt.swatches.map((cls, i) => (
+                      <span key={i} className={`h-2.5 w-2.5 rounded-full ${cls}`} />
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
-      </div>
 
-      {/* Desktop & Dynamic Island */}
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.islandDock.title")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {t("settings.islandDock.desc")}
-            </div>
-          </div>
+        <Row>
+          <RowText
+            title={t("settings.islandTheme.title")}
+            description={t("settings.islandTheme.desc")}
+          />
+          <SegmentedControl
+            ariaLabel="Dynamic Island theme"
+            value={islandTheme}
+            options={[
+              { id: "follow", label: tx("Follow App", "Theo ứng dụng") },
+              { id: "light", label: tx("Always Light", "Luôn sáng") },
+              { id: "dark", label: tx("Always Dark", "Luôn tối") },
+            ]}
+            onChange={(id) => void onSelectIslandTheme(id)}
+          />
+        </Row>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-island"
+        title={t("settings.nav.island")}
+        description={t("settings.section.island.desc")}
+        icon={<Monitor className="h-4 w-4" weight="duotone" />}
+      >
+        <Row>
+          <RowText
+            title={t("settings.islandDock.title")}
+            description={
+              islandDock === "floating"
+                ? t("settings.islandDock.floatingHint")
+                : t("settings.islandDock.desc")
+            }
+          />
           <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
+            {islandDock === "floating" && (
+              <span
+                data-testid="settings-island-dock-floating"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-accent bg-sky-soft px-2.5 text-xs font-medium text-sky-text"
+              >
+                <CrosshairSimple className="h-3.5 w-3.5" />
+                <span>{t("settings.islandDock.floating")}</span>
+              </span>
+            )}
+            <SegmentedControl
+              ariaLabel="Dynamic Island dock"
+              value={islandDock}
+              options={[
                 { id: "top", label: t("onboarding.step1.dockTop") },
                 { id: "left", label: t("onboarding.step1.dockLeft") },
                 { id: "right", label: t("onboarding.step1.dockRight") },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={islandDock === opt.id}
-                onClick={() => void onSelectIslandDock(opt.id)}
-                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-                  islandDock === opt.id
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+              ]}
+              onChange={(id) => void onSelectIslandDock(id)}
+            />
             {islandDock !== "top" && (
               <button
                 type="button"
                 onClick={() => void onResetIslandPosition()}
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
+                className={ACTION_BTN_CLASS}
               >
                 <CrosshairSimple className="h-3.5 w-3.5" />
-                <span>{tx("Reset", "Đặt lại")}</span>
+                <span>{t("settings.islandDock.reset")}</span>
               </button>
             )}
           </div>
-        </div>
+        </Row>
+
         <SwitchRow
           title={t("settings.autostart.title")}
           description={t("settings.autostart.desc")}
@@ -444,52 +583,51 @@ export function SettingsView({
           checked={Boolean(status?.autoHideWhenIdle)}
           onChange={() => void onToggleAutoHide()}
         />
-        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {tx("Island global hotkey", "Phím tắt toàn cục Dynamic Island")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {tx(
-                "Toggle the Dynamic Island from any desktop application.",
-                "Bật hoặc mở rộng Dynamic Island từ bất kỳ ứng dụng nào trên Windows.",
-              )}
-            </div>
+
+        <Row>
+          <RowText
+            title={t("settings.hotkeyRow")}
+            description={t("settings.hotkeyRowDesc")}
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
+              {islandShortcut}
+            </kbd>
+            <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
+              {captureShortcut}
+            </kbd>
+            <a
+              href="#settings-shortcuts"
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11.5px] font-medium text-sky-text transition-colors hover:bg-sky-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent"
+            >
+              {t("settings.shortcuts.open")}
+            </a>
           </div>
-          <kbd className="rounded-lg border border-border-subtle bg-recessed px-2.5 py-1 font-mono text-xs text-ink">
-            {status?.globalShortcut ?? "Alt+K"}
-          </kbd>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.capture.title")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {t("settings.capture.desc")}
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {(["Alt+S", "Ctrl+Shift+S", "PrintScreen"] as const).map(
-              (combo) => (
-                <button
-                  key={combo}
-                  type="button"
-                  aria-pressed={captureShortcut === combo}
-                  onClick={() => void onSelectCaptureShortcut(combo)}
-                  className={`h-7 cursor-pointer rounded-lg border px-2.5 font-mono text-xs font-medium transition-colors ${
-                    captureShortcut === combo
-                      ? "border-sky-accent bg-sky-soft text-sky-text"
-                      : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                  }`}
-                >
-                  {combo}
-                </button>
-              ),
-            )}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+        </Row>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-capture"
+        title={t("settings.nav.capture")}
+        description={t("settings.section.capture.desc")}
+        icon={<Scan className="h-4 w-4" weight="duotone" />}
+      >
+        <Row>
+          <RowText
+            title={t("settings.capture.title")}
+            description={t("settings.capture.desc")}
+          />
+          <SegmentedControl
+            ariaLabel="Capture hotkey"
+            value={captureShortcut}
+            options={(
+              ["Alt+S", "Ctrl+Shift+S", "PrintScreen"] as const
+            ).map((combo) => ({ id: combo, label: combo, mono: true }))}
+            onChange={(combo) => void onSelectCaptureShortcut(combo)}
+          />
+        </Row>
+        <Row>
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
               {t("settings.capture.folder")}
@@ -509,125 +647,16 @@ export function SettingsView({
             <FolderOpen className="h-3.5 w-3.5" />
             <span>{t("settings.capture.changeFolder")}</span>
           </button>
-        </div>
-        <div
-          data-testid="settings-ocr-pack-row"
-          className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
-              <Scan className="h-3.5 w-3.5 text-sky-text" weight="bold" />
-              <span>{t("settings.ocr.title")}</span>
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {ocrError ? (
-                <span className="text-status-error">{ocrError}</span>
-              ) : ocrStatus?.state === "installing" ? (
-                <span className="tabular-nums text-sky-text">
-                  {ocrStatus.message ??
-                    tx("Installing Vietnamese OCR pack...", "Đang cài đặt gói OCR Tiếng Việt...")}
-                </span>
-              ) : ocrStatus?.vietnameseReady ? (
-                tx(
-                  "Ready for Capture OCR (O) with full Vietnamese and English text recognition.",
-                  "Sẵn sàng cho Capture OCR (O), nhận diện chuẩn xác cả tiếng Việt có dấu và tiếng Anh.",
-                )
-              ) : (
-                tx(
-                  "Windows built-in OCR only reads English. Install the offline Vietnamese OCR pack (~32 MB) for accurate diacritics.",
-                  "OCR mặc định của Windows chỉ đọc được tiếng Anh. Cài gói OCR ngoại tuyến (~32 MB) để nhận diện tiếng Việt có dấu chính xác.",
-                )
-              )}
-            </div>
-          </div>
+        </Row>
+      </Section>
 
-          {ocrStatus?.vietnameseReady ? (
-            <div className="flex shrink-0 items-center gap-2">
-              <span
-                data-testid="settings-ocr-ready-badge"
-                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
-              >
-                <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-                <span>{t("settings.ocr.ready")}</span>
-              </span>
-              <button
-                type="button"
-                data-testid="settings-remove-ocr-btn"
-                disabled={removingOcr}
-                onClick={() => void handleRemoveOcrPack()}
-                title={tx(
-                  "Remove downloaded Vietnamese OCR models & Tesseract",
-                  "Xóa mô hình OCR Tiếng Việt đã tải và gỡ Tesseract",
-                )}
-                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error disabled:opacity-50"
-              >
-                {removingOcr ? (
-                  <>
-                    <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                    <span>{t("settings.ocr.removing")}</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash className="h-3.5 w-3.5" />
-                    <span>{t("settings.ocr.remove")}</span>
-                  </>
-                )}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              data-testid="settings-install-ocr-btn"
-              disabled={ocrStatus?.state === "installing"}
-              onClick={() => void handleInstallOcrPack()}
-              className={ACTION_BTN_CLASS}
-            >
-              {ocrStatus?.state === "installing" ? (
-                <>
-                  <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
-                  <span className="tabular-nums">
-                    {ocrStatus.progress !== null
-                      ? tx(
-                          `Installing (${Math.round(ocrStatus.progress)}%)`,
-                          `Đang cài (${Math.round(ocrStatus.progress)}%)`,
-                        )
-                      : tx("Installing...", "Đang cài...")}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
-                  <span>{t("settings.ocr.install")}</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Keyboard Shortcuts Reference */}
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel p-4">
-        <div className="mb-3 flex items-center gap-2.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-soft text-sky-text">
-            <Keyboard className="h-4 w-4" weight="duotone" />
-          </span>
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.shortcuts.title")}
-            </div>
-            <div className="text-xs text-ink-muted">
-              {t("settings.shortcuts.hint")}
-            </div>
-          </div>
-        </div>
-        <ShortcutsCheatsheet
-          islandShortcut={status?.globalShortcut ?? "Alt+K"}
-          captureShortcut={captureShortcut}
-        />
-      </div>
-
-      {/* Smart Boost (Opt-in Background Optimizer) */}
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-performance"
+        title={t("settings.nav.performance")}
+        description={t("settings.section.performance.desc")}
+        icon={<Sparkle className="h-4 w-4" weight="duotone" />}
+      >
         <SwitchRow
           title={t("settings.smartBoost.title")}
           description={t("settings.smartBoost.desc")}
@@ -636,37 +665,33 @@ export function SettingsView({
             void onUpdateSmartBoost(!smartBoostEnabled, smartBoostThreshold)
           }
         />
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div>
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.smartBoost.threshold")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {t("settings.smartBoost.thresholdDesc")}
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {[80, 85, 90].map((pct) => (
-              <button
-                key={pct}
-                type="button"
-                onClick={() => void onUpdateSmartBoost(smartBoostEnabled, pct)}
-                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
-                  smartBoostThreshold === pct
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
-              >
-                {pct}%
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+        <Row>
+          <RowText
+            title={t("settings.smartBoost.threshold")}
+            description={t("settings.smartBoost.thresholdDesc")}
+          />
+          <SegmentedControl
+            ariaLabel="Smart Boost RAM threshold"
+            value={String(smartBoostThreshold)}
+            options={[80, 85, 90].map((pct) => ({
+              id: String(pct),
+              label: `${pct}%`,
+            }))}
+            onChange={(pct) =>
+              void onUpdateSmartBoost(smartBoostEnabled, Number(pct))
+            }
+          />
+        </Row>
+      </Section>
 
-      {/* Downloads & Media */}
-      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-downloads"
+        title={t("settings.nav.downloads")}
+        description={t("settings.section.downloads.desc")}
+        icon={<DownloadSimple className="h-4 w-4" weight="duotone" />}
+      >
+        <Row>
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
               {t("settings.downloads.folder")}
@@ -683,7 +708,7 @@ export function SettingsView({
             <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
             <span>{t("settings.capture.changeFolder")}</span>
           </button>
-        </div>
+        </Row>
 
         <SwitchRow
           title={t("settings.downloads.autoCategorize")}
@@ -692,82 +717,173 @@ export function SettingsView({
           onChange={() => void onToggleAutoCategorize()}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.downloads.connections")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {tx(
-                "16 maximizes throttled servers · 8 runs steadier on Gigabit fiber.",
-                "16 luồng tối đa tốc độ máy chủ giới hạn băng thông · 8 luồng ổn định trên cáp quang Gigabit.",
-              )}
-            </div>
-          </div>
-          <div
-            role="group"
-            aria-label="Max parallel connections"
-            className="flex items-center gap-1.5"
-          >
-            {[4, 8, 16].map((count) => (
+        <Row>
+          <RowText
+            title={t("settings.downloads.connections")}
+            description={tx(
+              "16 maximizes throttled servers · 8 runs steadier on Gigabit fiber.",
+              "16 luồng tối đa tốc độ máy chủ giới hạn băng thông · 8 luồng ổn định trên cáp quang Gigabit.",
+            )}
+          />
+          <SegmentedControl
+            ariaLabel="Max parallel connections"
+            value={String(downloadConnections)}
+            options={[4, 8, 16].map((count) => ({
+              id: String(count),
+              label: String(count),
+            }))}
+            onChange={(count) =>
+              void onUpdateDownloadConnections(Number(count))
+            }
+          />
+        </Row>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-components"
+        title={t("settings.nav.components")}
+        description={t("settings.section.components.desc")}
+        icon={<FolderOpen className="h-4 w-4" weight="duotone" />}
+      >
+        {/* FFmpeg */}
+        <div className="px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <RowText
+              title={t("settings.downloads.ffmpeg")}
+              description={
+                ffmpeg?.installed
+                  ? (ffmpeg.path ?? t("settings.components.ffmpegDesc"))
+                  : t("settings.components.ffmpegDesc")
+              }
+            />
+            {ffmpeg?.installed ? (
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
+                  <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
+                  <span>
+                    {ffmpeg.source === "system"
+                      ? t("settings.downloads.ffmpegSystem")
+                      : t("settings.components.ready")}
+                  </span>
+                </span>
+                {ffmpeg.source === "managed" && (
+                  <button
+                    type="button"
+                    data-testid="settings-remove-ffmpeg-btn"
+                    disabled={removingFfmpeg}
+                    onClick={() => void handleRemoveFfmpeg()}
+                    className={DANGER_BTN_CLASS}
+                  >
+                    {removingFfmpeg ? (
+                      <>
+                        <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                        <span>{t("settings.ocr.removing")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash className="h-3.5 w-3.5" />
+                        <span>{t("settings.components.remove")}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </span>
+            ) : (
               <button
-                key={count}
                 type="button"
-                aria-pressed={downloadConnections === count}
-                onClick={() => void onUpdateDownloadConnections(count)}
-                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent ${
-                  downloadConnections === count
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
+                onClick={() => void onInstallFfmpeg()}
+                disabled={ffmpegInstalling}
+                className={ACTION_BTN_CLASS}
               >
-                {count}
+                {ffmpegInstalling ? (
+                  <>
+                    <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+                    <span>{t("settings.components.installing")}</span>
+                  </>
+                ) : (
+                  <>
+                    <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
+                    <span>{t("settings.components.install")}</span>
+                  </>
+                )}
               </button>
-            ))}
+            )}
           </div>
+          {ffmpegInstalling && (
+            <div
+              role="progressbar"
+              aria-label="FFmpeg installation progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={
+                ffmpeg?.progress !== null && ffmpeg?.progress !== undefined
+                  ? Math.round(ffmpeg.progress)
+                  : undefined
+              }
+              className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-track"
+            >
+              <div
+                className="h-full rounded-full bg-sky-accent transition-[width] duration-300"
+                style={{ width: `${Math.max(6, ffmpeg?.progress ?? 6)}%` }}
+              />
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-ink">
-              {t("settings.downloads.ffmpeg")}
-            </div>
-            <div className="mt-0.5 text-xs text-ink-muted">
-              {ffmpeg?.installed
-                ? (ffmpeg.path ??
+        {/* OCR pack */}
+        <div data-testid="settings-ocr-pack-row" className="px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                <Scan className="h-3.5 w-3.5 text-sky-text" weight="bold" />
+                <span>{t("settings.ocr.title")}</span>
+              </div>
+              <div className="mt-0.5 text-xs text-ink-muted">
+                {ocrError ? (
+                  <span className="inline-flex items-center gap-1 text-status-error">
+                    <WarningCircle className="h-3 w-3" />
+                    {ocrError}
+                  </span>
+                ) : ocrInstalling ? (
+                  <span className="tabular-nums text-sky-text">
+                    {ocrStatus?.message ?? t("settings.components.installing")}
+                  </span>
+                ) : ocrStatus?.vietnameseReady ? (
                   tx(
-                    "FFmpeg ready for high-resolution video muxing & screen recording.",
-                    "FFmpeg sẵn sàng cho ghép video 4K và quay màn hình GIF/MP4.",
-                  ))
-                : tx(
-                    "Optional static FFmpeg binary downloaded on demand into %LocalAppData%\\kestrel\\bin.",
-                    "Công cụ FFmpeg tùy chọn được tải theo yêu cầu vào %LocalAppData%\\kestrel\\bin.",
-                  )}
+                    "Ready for Capture OCR (O) with full Vietnamese and English text recognition.",
+                    "Sẵn sàng cho Capture OCR (O), nhận diện chuẩn xác cả tiếng Việt có dấu và tiếng Anh.",
+                  )
+                ) : (
+                  <span>
+                    {t("settings.components.ocrDesc")}{" "}
+                    {tx("(~32 MB)", "(~32 MB)")}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-          {ffmpeg?.installed ? (
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-ready">
-                <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
-                <span>
-                  {ffmpeg.source === "system"
-                    ? t("settings.downloads.ffmpegSystem")
-                    : t("settings.downloads.ffmpegInstalled")}
+
+            {ocrStatus?.vietnameseReady ? (
+              <span className="flex shrink-0 items-center gap-2">
+                <span
+                  data-testid="settings-ocr-ready-badge"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-status-ready-soft px-3 text-xs font-medium text-status-ready"
+                >
+                  <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+                  <span>{t("settings.ocr.ready")}</span>
                 </span>
-              </span>
-              {ffmpeg.source === "managed" && (
                 <button
                   type="button"
-                  data-testid="settings-remove-ffmpeg-btn"
-                  disabled={removingFfmpeg}
-                  onClick={() => void handleRemoveFfmpeg()}
+                  data-testid="settings-remove-ocr-btn"
+                  disabled={removingOcr}
+                  onClick={() => void handleRemoveOcrPack()}
                   title={tx(
-                    "Remove Kestrel's managed FFmpeg binary",
-                    "Xóa file FFmpeg do Kestrel tải về",
+                    "Remove downloaded Vietnamese OCR models & Tesseract",
+                    "Xóa mô hình OCR Tiếng Việt đã tải và gỡ Tesseract",
                   )}
-                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error disabled:opacity-50"
+                  className={DANGER_BTN_CLASS}
                 >
-                  {removingFfmpeg ? (
+                  {removingOcr ? (
                     <>
                       <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                       <span>{t("settings.ocr.removing")}</span>
@@ -775,58 +891,100 @@ export function SettingsView({
                   ) : (
                     <>
                       <Trash className="h-3.5 w-3.5" />
-                      <span>{t("settings.ocr.remove")}</span>
+                      <span>{t("settings.components.remove")}</span>
                     </>
                   )}
                 </button>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void onInstallFfmpeg()}
-              disabled={
-                ffmpeg?.state === "downloading" ||
-                ffmpeg?.state === "extracting"
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-testid="settings-install-ocr-btn"
+                disabled={ocrInstalling}
+                onClick={() => void handleInstallOcrPack()}
+                className={ACTION_BTN_CLASS}
+              >
+                {ocrInstalling ? (
+                  <>
+                    <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
+                    <span className="tabular-nums">
+                      {ocrStatus?.progress !== null &&
+                      ocrStatus?.progress !== undefined
+                        ? tx(
+                            `Installing (${Math.round(ocrStatus.progress)}%)`,
+                            `Đang cài (${Math.round(ocrStatus.progress)}%)`,
+                          )
+                        : t("settings.components.installing")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
+                    <span>{t("settings.components.install")}</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+          {ocrInstalling && (
+            <div
+              role="progressbar"
+              aria-label="OCR pack installation progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={
+                ocrStatus?.progress !== null && ocrStatus?.progress !== undefined
+                  ? Math.round(ocrStatus.progress)
+                  : undefined
               }
-              className={ACTION_BTN_CLASS}
+              className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-track"
             >
-              {ffmpeg?.state === "downloading" ||
-              ffmpeg?.state === "extracting" ? (
-                <>
-                  <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                  <span>{tx("Installing...", "Đang cài...")}</span>
-                </>
-              ) : (
-                <span>{t("settings.downloads.ffmpegInstall")}</span>
-              )}
-            </button>
+              <div
+                className="h-full rounded-full bg-sky-accent transition-[width] duration-300"
+                style={{ width: `${Math.max(6, ocrStatus?.progress ?? 6)}%` }}
+              />
+            </div>
           )}
         </div>
-      </div>
+      </Section>
 
-      {/* Updates & Runtime */}
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-          <div>
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-shortcuts"
+        title={t("settings.nav.shortcuts")}
+        description={t("settings.shortcuts.hint")}
+        icon={<Keyboard className="h-4 w-4" weight="duotone" />}
+      >
+        <div className="px-4 py-3.5">
+          <ShortcutsCheatsheet
+            islandShortcut={islandShortcut}
+            captureShortcut={captureShortcut}
+          />
+        </div>
+      </Section>
+
+      {/* ---------------------------------------------------------------- */}
+      <Section
+        id="settings-help"
+        title={t("settings.nav.help")}
+        description={t("settings.section.help.desc")}
+        icon={<Globe className="h-4 w-4" weight="duotone" />}
+      >
+        <Row>
+          <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-ink">
-              Kestrel v{status?.appVersion ?? "0.1.5"}
+              Kestrel v{status?.appVersion ?? __APP_VERSION__}
             </div>
             <div className="mt-0.5 text-xs text-ink-muted">
               {updateInfo?.message ??
-                tx(
-                  `Running on ${status?.platform ?? "initializing"} · Closing Dashboard releases WebView2 RAM.`,
-                  `Đang chạy trên ${status?.platform ?? "khởi tạo"} · Đóng Dashboard sẽ giải phóng toàn bộ RAM WebView2.`,
+                t("settings.version.platform").replace(
+                  "{platform}",
+                  status?.platform ?? tx("initializing", "khởi tạo"),
                 )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="settings-replay-onboarding-btn"
-              onClick={onReplayOnboarding}
-              className={ACTION_BTN_CLASS}
-            >
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onReplayOnboarding} className={ACTION_BTN_CLASS}>
               <Sparkle className="h-3.5 w-3.5 text-sky-text" weight="duotone" />
               <span>{t("settings.onboarding.replay")}</span>
             </button>
@@ -846,8 +1004,8 @@ export function SettingsView({
               )}
             </button>
           </div>
-        </div>
-      </div>
+        </Row>
+      </Section>
     </section>
   );
 }

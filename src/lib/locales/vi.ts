@@ -69,6 +69,48 @@ export const vi: Record<TranslationKey, string> = {
   "settings.updates.checkAgain": "Kiểm tra lại",
   "settings.onboarding.replay": "Xem lại hướng dẫn",
 
+  // Settings section headers & quick navigation
+  "settings.nav.appearance": "Giao diện",
+  "settings.nav.island": "Dynamic Island",
+  "settings.nav.capture": "Chụp màn hình",
+  "settings.nav.performance": "Hiệu năng",
+  "settings.nav.downloads": "Tải xuống",
+  "settings.nav.components": "Thành phần tùy chọn",
+  "settings.nav.shortcuts": "Phím tắt",
+  "settings.nav.help": "Trợ giúp & Cập nhật",
+  "settings.section.appearance.desc":
+    "Ngôn ngữ giao diện, màu sắc chủ đề và diện mạo Dynamic Island.",
+  "settings.section.island.desc":
+    "Vị trí neo của Island, cùng hành vi khởi động và tự ẩn.",
+  "settings.section.capture.desc":
+    "Phím tắt và thư mục lưu ảnh chụp, bản ghi màn hình.",
+  "settings.section.performance.desc":
+    "Tự động giải phóng RAM ngầm.",
+  "settings.section.downloads.desc":
+    "Thư mục lưu, tự sắp xếp và số luồng tải song song.",
+  "settings.section.components.desc":
+    "Chỉ tải khi tính năng cần dùng tới.",
+  "settings.section.help.desc":
+    "Phiên bản, cập nhật và bảng phím tắt.",
+  "settings.islandDock.floating": "Vị trí tự do",
+  "settings.islandDock.floatingHint":
+    "Island đang ở vị trí bạn kéo thả. Chọn một mốc cố định để neo lại.",
+  "settings.components.ffmpegDesc":
+    "Ghép video 1080p/4K, chuyển định dạng trên Shelf và quay MP4/GIF.",
+  "settings.components.ocrDesc":
+    "Tesseract 5 LSTM ngoại tuyến giúp OCR đọc đúng tiếng Việt có dấu.",
+  "settings.components.install": "Cài đặt",
+  "settings.components.remove": "Xóa",
+  "settings.components.ready": "Sẵn sàng",
+  "settings.components.installing": "Đang cài...",
+  "settings.components.notInstalled": "Chưa cài",
+  "settings.hotkeyRow": "Phím tắt toàn cục",
+  "settings.hotkeyRowDesc":
+    "Bật Dynamic Island hoặc bắt đầu chụp từ bất kỳ ứng dụng nào.",
+  "settings.shortcuts.open": "Mở danh sách phím tắt",
+  "settings.version.platform":
+    "Đang chạy trên {platform} · Đóng Dashboard sẽ giải phóng RAM WebView2.",
+
   // Dynamic Island
   "island.capture": "Chụp ảnh",
   "island.shelf": "Kệ file",
