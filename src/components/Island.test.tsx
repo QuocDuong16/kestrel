@@ -894,6 +894,43 @@ describe("Island", () => {
     expect(captureSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("falls back to ±10s seek buttons when the source app has no next/previous queue", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getMediaStatus").mockResolvedValue({
+      active: true,
+      title: "Blinding Lights",
+      artist: "The Weeknd",
+      sourceApp: "YouTube",
+      playbackState: "playing",
+      canNext: false,
+      canPrevious: false,
+      thumbnailDataUrl: null,
+      positionSeconds: 30,
+      durationSeconds: 200,
+    });
+    const seekSpy = vi
+      .spyOn(tauriBridge, "controlMediaSeek")
+      .mockResolvedValue(null);
+
+    render(<Island />);
+    expect(await screen.findByTestId("island-media-pill")).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+
+    // No dead prev/next buttons: they are replaced by working ±10s controls.
+    expect(
+      screen.queryByRole("button", { name: "Next track" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("island-media-forward-btn"));
+    await waitFor(() => {
+      expect(seekSpy).toHaveBeenCalledWith(40);
+    });
+    fireEvent.click(screen.getByTestId("island-media-rewind-btn"));
+    await waitFor(() => {
+      // The forward seek updated the position optimistically (30 → 40), so rewind lands on 30.
+      expect(seekSpy).toHaveBeenLastCalledWith(30);
+    });
+  });
+
   it("hides the activity tab switcher in pure idle mode", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
 

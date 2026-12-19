@@ -3,12 +3,14 @@ import { useState } from "react";
 import {
   VinylRecord,
   DownloadSimple,
+  FastForward,
   Package,
   Paperclip,
   Pause,
   PushPin,
   PushPinSlash,
   Play,
+  Rewind,
   SkipBack,
   SkipForward,
   SpeakerHigh,
@@ -26,6 +28,10 @@ import type {
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
+
+const SEEK_STEP_SECONDS = 5;
+const SEEK_STEP_LARGE_SECONDS = 10;
+const SEEK_STEP_SHIFT_SECONDS = 10;
 
 function formatMediaClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -84,6 +90,21 @@ export function IslandMediaCard({
   const { tx } = useI18n();
   // While the user drags the timeline, show their draft position instead of SMTC's.
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
+
+  const duration = media.durationSeconds ?? 0;
+  const seekable = onSeek !== undefined && duration > 0;
+  const currentPosition = Math.min(
+    duration,
+    seekDraft ?? livePositionSec ?? media.positionSeconds ?? 0,
+  );
+
+  /** Seeks relative to the current position (used by ±10s buttons and arrow keys). */
+  const seekRelative = (delta: number) => {
+    if (!seekable) return;
+    const target = Math.max(0, Math.min(duration, currentPosition + delta));
+    if (target !== currentPosition) onSeek?.(target);
+  };
+
   return (
     <>
       {media.thumbnailDataUrl && (
@@ -182,15 +203,10 @@ export function IslandMediaCard({
         </div>
       </div>
 
-      {media.durationSeconds !== null && media.durationSeconds > 0 ? (
+      {duration > 0 ? (
         (() => {
-          const duration = media.durationSeconds;
-          const played = Math.min(
-            duration,
-            seekDraft ?? livePositionSec ?? media.positionSeconds ?? 0,
-          );
+          const played = currentPosition;
           const percent = Math.max(2, Math.min(100, (played / duration) * 100));
-          const seekable = Boolean(onSeek);
           const commitSeek = () => {
             if (seekDraft === null) return;
             onSeek?.(seekDraft);
@@ -201,7 +217,22 @@ export function IslandMediaCard({
               <span className="min-w-8 shrink-0 text-left">
                 {formatMediaClock(played)}
               </span>
-              <div className="group relative flex h-4 flex-1 items-center">
+              <div
+                className="group relative flex h-4 flex-1 items-center"
+                data-testid="island-media-timeline"
+                onDoubleClick={(event) => {
+                  if (!seekable) return;
+                  // YouTube-style double-click: left half rewinds, right half skips ahead.
+                  event.stopPropagation();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const middle = rect.left + rect.width / 2;
+                  seekRelative(
+                    event.clientX < middle
+                      ? -SEEK_STEP_LARGE_SECONDS
+                      : SEEK_STEP_LARGE_SECONDS,
+                  );
+                }}
+              >
                 {seekable && (
                   <input
                     type="range"
@@ -213,8 +244,21 @@ export function IslandMediaCard({
                     aria-valuetext={`${formatMediaClock(played)} / ${formatMediaClock(duration)}`}
                     onChange={(event) => setSeekDraft(Number(event.target.value))}
                     onPointerUp={commitSeek}
-                    onKeyUp={commitSeek}
                     onBlur={commitSeek}
+                    onKeyDown={(event) => {
+                      // Native arrows move 1s; make them useful: 5s, or 10s with Shift.
+                      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                        event.preventDefault();
+                        const step = event.shiftKey
+                          ? SEEK_STEP_SHIFT_SECONDS
+                          : SEEK_STEP_SECONDS;
+                        seekRelative(
+                          event.key === "ArrowLeft" ? -step : step,
+                        );
+                      } else if (event.key === "Enter") {
+                        commitSeek();
+                      }
+                    }}
                     className="peer absolute inset-0 z-10 h-4 w-full cursor-pointer appearance-none bg-transparent opacity-0"
                   />
                 )}
@@ -273,18 +317,42 @@ export function IslandMediaCard({
 
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!media.canPrevious}
-            onClick={(event) => {
-              event.stopPropagation();
-              onStep("previous");
-            }}
-            aria-label="Previous track"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover disabled:opacity-40"
-          >
-            <SkipBack className="h-3.5 w-3.5" weight="fill" />
-          </button>
+          {media.canPrevious && media.canNext ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onStep("previous");
+              }}
+              aria-label="Previous track"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover"
+            >
+              <SkipBack className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          ) : seekable ? (
+            <button
+              type="button"
+              data-testid="island-media-rewind-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                seekRelative(-SEEK_STEP_LARGE_SECONDS);
+              }}
+              aria-label={tx("Rewind 10 seconds", "Tua lại 10 giây")}
+              title={tx("Rewind 10 seconds", "Tua lại 10 giây")}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover"
+            >
+              <Rewind className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Previous track"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink opacity-40"
+            >
+              <SkipBack className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -324,18 +392,42 @@ export function IslandMediaCard({
             </AnimatePresence>
           </button>
 
-          <button
-            type="button"
-            disabled={!media.canNext}
-            onClick={(event) => {
-              event.stopPropagation();
-              onStep("next");
-            }}
-            aria-label="Next track"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover disabled:opacity-40"
-          >
-            <SkipForward className="h-3.5 w-3.5" weight="fill" />
-          </button>
+          {media.canPrevious && media.canNext ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onStep("next");
+              }}
+              aria-label="Next track"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover"
+            >
+              <SkipForward className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          ) : seekable ? (
+            <button
+              type="button"
+              data-testid="island-media-forward-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                seekRelative(SEEK_STEP_LARGE_SECONDS);
+              }}
+              aria-label={tx("Forward 10 seconds", "Tua tới 10 giây")}
+              title={tx("Forward 10 seconds", "Tua tới 10 giây")}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink transition-colors hover:bg-island-chip-hover"
+            >
+              <FastForward className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Next track"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-island-chip-border bg-island-chip text-island-ink opacity-40"
+            >
+              <SkipForward className="h-3.5 w-3.5" weight="fill" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
