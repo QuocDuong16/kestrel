@@ -1237,8 +1237,20 @@ export function CleanerView({
                 ? `${formatBytes(glance.memoryUsedBytes)} / ${formatBytes(glance.memoryTotalBytes)}`
                 : tx("Measuring memory...", "Đang đo bộ nhớ...")}
             </span>
-            <span>{tx("Safe background trim", "Tối ưu nền an toàn")}</span>
+            <span className={ramHigh ? "font-medium text-sunset-text" : ""}>
+              {ramHigh
+                ? tx("High usage", "Đang dùng nhiều")
+                : tx("Comfortable", "Còn thoải mái")}
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab("processes")}
+            className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-sky-text transition-colors hover:text-ink"
+          >
+            <AppWindow className="h-3 w-3" />
+            <span>{tx("See what's using RAM", "Xem ứng dụng dùng RAM")}</span>
+          </button>
         </div>
 
         <div className="px-4 py-2.5">
@@ -1283,11 +1295,30 @@ export function CleanerView({
                     )
                   : ""}
               </span>
+              <span aria-hidden="true" className="text-border-strong">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSelectSubTab("large")}
+                className="inline-flex cursor-pointer items-center gap-1 font-medium text-sky-text transition-colors hover:text-ink"
+              >
+                <ChartPieSlice className="h-3 w-3" />
+                <span>{tx("Analyze", "Phân tích")}</span>
+              </button>
               <button
                 type="button"
                 data-testid="cleaner-empty-recycle-bin-btn"
                 onClick={() => void handleOpenRecycleModal()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border-subtle bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                aria-label={tx(
+                  `Empty Recycle Bin (${recycleBin.itemCount} items, ${formatBytes(recycleBin.sizeBytes)})`,
+                  `Dọn Thùng rác (${recycleBin.itemCount} mục, ${formatBytes(recycleBin.sizeBytes)})`,
+                )}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  recycleBin.sizeBytes > 0
+                    ? "border-sunset-accent/45 bg-sunset-soft text-sunset-text hover:border-sunset-accent"
+                    : "border-border-subtle bg-subtle text-ink-secondary hover:border-border-strong hover:text-ink"
+                }`}
               >
                 <Trash className="h-3 w-3" />
                 <span>
@@ -1564,6 +1595,10 @@ export function CleanerView({
               return next;
             });
           }}
+          onSelectAll={() =>
+            setDevSelectedPaths(new Set(devArtifacts.map((a) => a.path)))
+          }
+          onClearSelection={() => setDevSelectedPaths(new Set())}
           onRevealPath={(path) => void handleRevealPath(path)}
           onTrashSelected={() => void handleTrashDevProjects()}
         />

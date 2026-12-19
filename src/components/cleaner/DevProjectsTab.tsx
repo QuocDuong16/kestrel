@@ -4,6 +4,7 @@ import {
   FolderPlus,
   CircleNotch,
   ArrowsClockwise,
+  MagnifyingGlass,
   Trash,
   X,
 } from "@phosphor-icons/react";
@@ -31,6 +32,8 @@ interface DevProjectsTabProps {
   onChangeMinAge: (days: number) => void;
   onScan: () => void;
   onTogglePath: (path: string) => void;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
   onRevealPath: (path: string) => void;
   onTrashSelected: () => void;
 }
@@ -93,6 +96,8 @@ export function DevProjectsTab({
   onChangeMinAge,
   onScan,
   onTogglePath,
+  onSelectAll,
+  onClearSelection,
   onRevealPath,
   onTrashSelected,
 }: DevProjectsTabProps) {
@@ -157,8 +162,9 @@ export function DevProjectsTab({
                 <button
                   type="button"
                   onClick={() => onRemoveRoot(root)}
+                  disabled={scanning || trashing}
                   aria-label={`Remove ${root}`}
-                  className="cursor-pointer text-ink-muted hover:text-ink"
+                  className="cursor-pointer text-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -173,20 +179,28 @@ export function DevProjectsTab({
             <span className="mr-1 text-[11px] font-medium text-ink-muted">
               {tx("Untouched for:", "Không sửa trong:")}
             </span>
-            {AGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.days}
-                type="button"
-                onClick={() => onChangeMinAge(opt.days)}
-                className={`h-7 cursor-pointer rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors ${
-                  minAgeDays === opt.days
-                    ? "border-sky-accent bg-sky-soft text-sky-text"
-                    : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
-                }`}
-              >
-                {tx(opt.label, opt.labelVi)}
-              </button>
-            ))}
+            <div
+              role="group"
+              aria-label={tx("Minimum age filter", "Bộ lọc thời gian tối thiểu")}
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {AGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.days}
+                  type="button"
+                  aria-pressed={minAgeDays === opt.days}
+                  disabled={scanning || trashing}
+                  onClick={() => onChangeMinAge(opt.days)}
+                  className={`h-7 cursor-pointer rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50 ${
+                    minAgeDays === opt.days
+                      ? "border-sky-accent bg-sky-soft text-sky-text"
+                      : "border-border-subtle bg-recessed text-ink-secondary hover:border-border-strong hover:text-ink"
+                  }`}
+                >
+                  {tx(opt.label, opt.labelVi)}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -194,7 +208,7 @@ export function DevProjectsTab({
               type="button"
               onClick={onScan}
               disabled={scanning || trashing || roots.length === 0}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-3 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ArrowsClockwise
                 className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
@@ -210,7 +224,7 @@ export function DevProjectsTab({
               data-testid="dev-projects-trash-btn"
               onClick={onTrashSelected}
               disabled={scanning || trashing || selectedPaths.size === 0}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted disabled:opacity-100"
             >
               {trashing ? (
                 <CircleNotch className="h-3.5 w-3.5 animate-spin" />
@@ -316,16 +330,67 @@ export function DevProjectsTab({
           </div>
         </div>
       ) : artifacts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">
-          <span>
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-center text-xs text-ink-muted">
+          <MagnifyingGlass className="h-5 w-5 opacity-70" />
+          <p className="font-medium text-ink-secondary">
             {tx(
-              "No matching project artifact folders found for the current age filter.",
-              "Không tìm thấy thư mục build nào khớp bộ lọc thời gian hiện tại.",
+              "No matching project artifact folders found.",
+              "Không tìm thấy thư mục build nào phù hợp.",
             )}
-          </span>
+          </p>
+          <p className="max-w-sm">
+            {tx(
+              "Try widening the age filter to Any age, or add another workspace folder.",
+              "Thử nới bộ lọc thời gian về Mọi thời điểm, hoặc thêm thư mục dự án khác.",
+            )}
+          </p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-panel">
+          {/* Results summary + bulk selection */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-panel-alt px-4 py-2 text-[11.5px]">
+            <span className="inline-flex items-center gap-2 text-ink-secondary">
+              <span className="font-semibold text-ink">
+                {artifacts.length}{" "}
+                {tx("folders", "thư mục")}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                {formatBytes(
+                  artifacts.reduce((sum, a) => sum + a.sizeBytes, 0),
+                )}
+              </span>
+              {selectedPaths.size > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-sky-text">
+                    {tx(
+                      `${selectedPaths.size} selected (${formatBytes(selectedBytes)})`,
+                      `đã chọn ${selectedPaths.size} (${formatBytes(selectedBytes)})`,
+                    )}
+                  </span>
+                </>
+              )}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onSelectAll}
+                disabled={trashing}
+                className="inline-flex h-6 cursor-pointer items-center rounded-md border border-border-subtle bg-panel px-2 font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {tx("Select all", "Chọn tất cả")}
+              </button>
+              <button
+                type="button"
+                onClick={onClearSelection}
+                disabled={trashing || selectedPaths.size === 0}
+                className="inline-flex h-6 cursor-pointer items-center rounded-md border border-border-subtle bg-panel px-2 font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {tx("Clear", "Bỏ chọn")}
+              </button>
+            </span>
+          </div>
           <ul className="divide-y divide-border-subtle">
             {artifacts.map((art) => {
               const checked = selectedPaths.has(art.path);
