@@ -341,6 +341,40 @@ pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
     Ok(fallback)
 }
 
+pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
+    let _com = ComMtaGuard::enter();
+    let session =
+        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+
+    let seekable = session
+        .GetPlaybackInfo()
+        .ok()
+        .and_then(|info| info.Controls().ok())
+        .and_then(|controls| controls.IsPlaybackPositionEnabled().ok())
+        .unwrap_or(false);
+    if !seekable {
+        return Err(
+            "This app does not allow seeking from outside players (no timeline control)."
+                .to_string(),
+        );
+    }
+
+    let ticks = i64::try_from(position_secs)
+        .ok()
+        .and_then(|secs| secs.checked_mul(TICKS_PER_SECOND))
+        .ok_or_else(|| "Requested seek position is out of range.".to_string())?;
+
+    session
+        .TryChangePlaybackPositionAsync(ticks)
+        .map_err(|err| format!("SMTC seek failed: {err}"))?
+        .join()
+        .map_err(|err| format!("SMTC seek join failed: {err}"))?;
+
+    // SMTC reports the new position asynchronously; give it a beat before re-reading.
+    std::thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session())
+}
+
 pub fn media_next() -> Result<MediaSessionInfo, String> {
     let _com = ComMtaGuard::enter();
     let session =

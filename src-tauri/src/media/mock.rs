@@ -30,6 +30,18 @@ pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
     Ok(query_media_session())
 }
 
+pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
+    if let Ok(mut guard) = mock_session().lock()
+        && guard.active
+    {
+        let max = guard.duration_seconds;
+        let clamped = max.map_or(position_secs, |m| position_secs.min(m));
+        guard.position_seconds = Some(clamped);
+    }
+    debug!("media/mock: seeked to {position_secs}s");
+    Ok(query_media_session())
+}
+
 pub fn media_next() -> Result<MediaSessionInfo, String> {
     debug!("media/mock: skipped to next track");
     Ok(query_media_session())

@@ -1576,6 +1576,17 @@ export async function controlMediaNext(): Promise<MediaSessionInfo | null> {
   return invoke<MediaSessionInfo>("control_media_next");
 }
 
+export async function controlMediaSeek(
+  positionSecs: number,
+): Promise<MediaSessionInfo | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<MediaSessionInfo>("control_media_seek", {
+    positionSecs: Math.max(0, Math.round(positionSecs)),
+  });
+}
+
 export async function controlMediaPrevious(): Promise<MediaSessionInfo | null> {
   if (!isTauriRuntime()) {
     return null;

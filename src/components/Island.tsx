@@ -32,6 +32,7 @@ import {
   controlMediaNext,
   controlMediaPlayPause,
   controlMediaPrevious,
+  controlMediaSeek,
   convertShelfItems,
   copyShelfItems,
   dismissInterceptDownload,
@@ -881,6 +882,34 @@ export function Island() {
       });
     }
   }, [applyIncomingMedia, showToast]);
+
+  const handleMediaSeek = useCallback(
+    async (positionSecs: number) => {
+      const duration = media.durationSeconds;
+      const target =
+        duration && duration > 0
+          ? Math.max(0, Math.min(duration, Math.round(positionSecs)))
+          : Math.max(0, Math.round(positionSecs));
+      // Optimistic update: keep the bar where the user dropped it until SMTC catches up.
+      mediaOptimisticLockUntilRef.current = Date.now() + OPTIMISTIC_MEDIA_LOCK_MS;
+      setLivePositionSec(target);
+      try {
+        const updated = await controlMediaSeek(target);
+        if (updated) {
+          mediaOptimisticLockUntilRef.current = 0;
+          applyIncomingMedia(updated, true);
+        }
+      } catch (err) {
+        mediaOptimisticLockUntilRef.current = 0;
+        showToast({
+          kind: "error",
+          title:
+            err instanceof Error ? err.message : "Seeking is not supported here",
+        });
+      }
+    },
+    [applyIncomingMedia, media.durationSeconds, showToast],
+  );
 
   const handleMediaStep = useCallback(
     async (direction: "next" | "previous") => {
@@ -2242,6 +2271,9 @@ export function Island() {
                   onTogglePin={handleTogglePin}
                   onStep={(dir) => {
                     void handleMediaStep(dir);
+                  }}
+                  onSeek={(secs) => {
+                    void handleMediaSeek(secs);
                   }}
                   onPlayPause={() => {
                     void handleMediaPlayPause();

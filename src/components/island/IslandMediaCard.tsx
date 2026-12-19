@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { useState } from "react";
 import {
   VinylRecord,
   DownloadSimple,
@@ -53,6 +54,7 @@ interface IslandMediaCardProps {
   onOpenShelf: () => void;
   onTogglePin: () => void;
   onStep: (direction: "next" | "previous") => void;
+  onSeek?: (positionSecs: number) => void;
   onPlayPause: () => void;
   onDownloadMedia: () => void;
   onOpenDashboard: (tab: DashboardTab) => void;
@@ -74,11 +76,14 @@ export function IslandMediaCard({
   onOpenShelf,
   onTogglePin,
   onStep,
+  onSeek,
   onPlayPause,
   onDownloadMedia,
   onOpenDashboard,
 }: IslandMediaCardProps) {
   const { tx } = useI18n();
+  // While the user drags the timeline, show their draft position instead of SMTC's.
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
   return (
     <>
       {media.thumbnailDataUrl && (
@@ -178,34 +183,65 @@ export function IslandMediaCard({
       </div>
 
       {media.durationSeconds !== null && media.durationSeconds > 0 ? (
-        <div className="relative z-10 flex items-center gap-2 text-[11px] text-island-ink-muted tabular-nums">
-          <span className="w-8 shrink-0 text-left">
-            {formatMediaClock(livePositionSec ?? media.positionSeconds ?? 0)}
-          </span>
-          <div className="h-1 flex-1 overflow-hidden rounded-full bg-island-track">
-            <div
-              className={`h-full rounded-full transition-[width] duration-500 ${
-                media.playbackState === "playing"
-                  ? "bg-gradient-to-r from-island-sky via-island-ink to-island-sunset"
-                  : "bg-island-sunset/65"
-              }`}
-              style={{
-                width: `${Math.max(
-                  2,
-                  Math.min(
-                    100,
-                    ((livePositionSec ?? media.positionSeconds ?? 0) /
-                      media.durationSeconds) *
-                      100,
-                  ),
-                )}%`,
-              }}
-            />
-          </div>
-          <span className="w-8 shrink-0 text-right">
-            {formatMediaClock(media.durationSeconds)}
-          </span>
-        </div>
+        (() => {
+          const duration = media.durationSeconds;
+          const played = Math.min(
+            duration,
+            seekDraft ?? livePositionSec ?? media.positionSeconds ?? 0,
+          );
+          const percent = Math.max(2, Math.min(100, (played / duration) * 100));
+          const seekable = Boolean(onSeek);
+          const commitSeek = () => {
+            if (seekDraft === null) return;
+            onSeek?.(seekDraft);
+            setSeekDraft(null);
+          };
+          return (
+            <div className="relative z-10 flex items-center gap-2 text-[11px] text-island-ink-muted tabular-nums">
+              <span className="min-w-8 shrink-0 text-left">
+                {formatMediaClock(played)}
+              </span>
+              <div className="group relative flex h-4 flex-1 items-center">
+                {seekable && (
+                  <input
+                    type="range"
+                    min={0}
+                    max={duration}
+                    step={1}
+                    value={Math.round(played)}
+                    aria-label={tx("Seek playback position", "Tua vị trí phát")}
+                    aria-valuetext={`${formatMediaClock(played)} / ${formatMediaClock(duration)}`}
+                    onChange={(event) => setSeekDraft(Number(event.target.value))}
+                    onPointerUp={commitSeek}
+                    onKeyUp={commitSeek}
+                    onBlur={commitSeek}
+                    className="peer absolute inset-0 z-10 h-4 w-full cursor-pointer appearance-none bg-transparent opacity-0"
+                  />
+                )}
+                <div className="absolute inset-x-0 h-1 overflow-hidden rounded-full bg-island-track peer-focus-visible:ring-2 peer-focus-visible:ring-island-sky peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-island-bg">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${
+                      media.playbackState === "playing"
+                        ? "bg-gradient-to-r from-island-sky via-island-ink to-island-sunset"
+                        : "bg-island-sunset/65"
+                    }`}
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-island-ink shadow-sm transition-transform ${
+                    seekable ? "scale-0 group-hover:scale-100 peer-focus-visible:scale-100" : ""
+                  }`}
+                  style={{ left: `${percent}%` }}
+                />
+              </div>
+              <span className="min-w-8 shrink-0 text-right">
+                {formatMediaClock(duration)}
+              </span>
+            </div>
+          );
+        })()
       ) : (
         <div className="relative z-10 flex items-center gap-2.5 text-[11px] text-island-ink-muted">
           <span className="inline-flex shrink-0 items-center gap-1.5">
