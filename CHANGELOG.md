@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.4] - 2026-12-19
+
+### Improved
+- **Live Dev Projects Scan Progress (`scanner.rs`, `types.rs`, `commands.rs`, `mod.rs`, `tauri.ts`, `CleanerView.tsx`, `DevProjectsTab.tsx`)**: The workspace artifact scan no longer blocks behind a bare spinner. Rust now streams `cleaner:dev-projects-progress` events (a walk tick every 200 folders plus per-artifact measurements) and the tab renders the current phase, an indeterminate shimmer bar, the folder being processed, and live scanned/found/measured counters.
+- **Clearer Deep Cleanup Action Toolbar (`DeepCleanupTab.tsx`)**: Regrouped the controls into a single card with the three secondary actions (`Select Safe`, `Clear`, `Rescan`) merged into one segmented control, moved the **Scan as Admin** callout into its own full-width banner, and turned the selected size into a badge inside the primary CTA so the button keeps a stable width.
+- **High-Contrast Capture Cursors (`capture/cursors.ts`, `ScreenshotOverlay.tsx`)**: Capture mode now uses purpose-drawn two-tone cursors (black halo + white core) per tool and resize handle instead of the flat native pointer, keeping the cursor legible over the dark scrim and light screenshot regions on any background.
+
 ## [0.10.3] - 2026-12-18
 
 ### Fixed
