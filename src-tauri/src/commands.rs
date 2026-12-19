@@ -20,8 +20,8 @@ use crate::health::{
     StartupAppItem, UsageTraceCleanReport,
 };
 use crate::media::{
-    MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous,
-    media_seek, query_media_session,
+    MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous, media_seek,
+    query_media_session,
 };
 use crate::settings::{
     AppSettings, IslandPosition, SettingsStore, normalize_capture_shortcut,
