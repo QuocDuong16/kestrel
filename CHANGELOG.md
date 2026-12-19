@@ -4,6 +4,11 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.6] - 2026-12-19
+
+### Improved
+- **Adaptive Media Controls & Timeline Skip Gestures (`IslandMediaCard.tsx`)**: When the source app reports no queue (e.g. YouTube in Chrome), the previously always-dimmed Prev/Next buttons are replaced by working **−10s / +10s** seek buttons; apps with a real queue (Spotify) keep track skipping. Double-clicking the left or right half of the timeline seeks ∓10s, and arrow keys on the focused slider move 5s (10s with Shift) instead of 1s.
+
 ## [0.10.5] - 2026-12-19
 
 ### Added
