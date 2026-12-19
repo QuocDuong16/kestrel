@@ -82,8 +82,7 @@ describe("Dashboard", () => {
     });
   });
 
-  it("regenerates the persistent bridge token when clicking Regenerate", async () => {
-    const regenSpy = vi
+  it("regenerates the persistent bridge token when clicking Regenerate", async () => {    const regenSpy = vi
       .spyOn(tauriBridge, "regenerateBridgeToken")
       .mockResolvedValue({
         bridgeUrl: "http://127.0.0.1:47921",
@@ -96,11 +95,14 @@ describe("Dashboard", () => {
 
     render(<Dashboard initialTab="downloads" />);
 
+    fireEvent.click(await screen.findByTestId("downloads-extension-toggle"));
     const regenBtn = await screen.findByRole("button", { name: /regenerate/i });
     await waitFor(() => {
       expect(regenBtn).toBeEnabled();
     });
     fireEvent.click(regenBtn);
+    // Regenerating revokes the old token, so it requires an explicit confirmation.
+    fireEvent.click(await screen.findByTestId("downloads-regenerate-confirm"));
 
     await waitFor(() => {
       expect(regenSpy).toHaveBeenCalledTimes(1);
@@ -116,6 +118,7 @@ describe("Dashboard", () => {
 
     render(<Dashboard initialTab="downloads" />);
 
+    fireEvent.click(await screen.findByTestId("downloads-extension-toggle"));
     const extBtn = await screen.findByRole("button", {
       name: /Get Extension \(\.zip\)/i,
     });
@@ -126,7 +129,7 @@ describe("Dashboard", () => {
     });
   });
 
-  it("downloads FFmpeg on demand when clicking Download FFmpeg (for 1080p/4K)", async () => {
+  it("downloads FFmpeg on demand when clicking Install FFmpeg", async () => {
     const installSpy = vi.spyOn(tauriBridge, "installFfmpeg").mockResolvedValue({
       installed: true,
       path: "C:\\Users\\dev\\AppData\\Local\\kestrel\\bin\\ffmpeg.exe",
@@ -140,16 +143,14 @@ describe("Dashboard", () => {
     render(<Dashboard initialTab="downloads" />);
 
     const btn = await screen.findByRole("button", {
-      name: /Download FFmpeg \(for 1080p\/4K\)/i,
+      name: /Install FFmpeg/i,
     });
     fireEvent.click(btn);
 
     await waitFor(() => {
       expect(installSpy).toHaveBeenCalledTimes(1);
     });
-    expect(
-      await screen.findByText(/FFmpeg ready \(1080p\/4K\)/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByTitle(/ffmpeg\.exe/i)).toBeInTheDocument();
   });
 
   it("checks for updates, shows release notes banner, and triggers Update & Restart", async () => {

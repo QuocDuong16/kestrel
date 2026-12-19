@@ -1,4 +1,5 @@
 import {
+  ArrowsClockwise,
   Copy,
   CircleNotch,
   Keyboard,
@@ -52,6 +53,7 @@ export function TitleBar({
 }: TitleBarProps) {
   const { t, tx } = useI18n();
   const [maximized, setMaximized] = useState(false);
+  const [bridgeCopied, setBridgeCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -153,9 +155,27 @@ export function TitleBar({
             <span className="text-ink-muted lg:hidden">
               {tx("Bridge", "Cầu nối")}
             </span>
-            <span className="font-mono text-[11px] text-ink tabular-nums">
+            <button
+              type="button"
+              data-testid="titlebar-bridge-address"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(bridge?.bridgeUrl ?? `http://${bridgeAddress}`)
+                  .then(() => {
+                    setBridgeCopied(true);
+                    window.setTimeout(() => setBridgeCopied(false), 1800);
+                  });
+              }}
+              title={tx("Click to copy", "Bấm để chép")}
+              className="cursor-pointer rounded font-mono text-[11px] text-ink tabular-nums transition-colors hover:text-sky-text"
+            >
               {bridgeAddress}
-            </span>
+            </button>
+            {bridgeCopied && (
+              <span className="text-[10.5px] font-medium text-status-ready">
+                {tx("copied", "đã chép")}
+              </span>
+            )}
           </span>
 
           <span
@@ -164,9 +184,20 @@ export function TitleBar({
           />
 
           <span className="inline-flex shrink-0 items-center gap-1.5 text-ink-secondary tabular-nums">
-            <span>
+            {downloads.activeCount > 0 && (
+              <span>
+                {formatSpeed(downloads.totalSpeedBytesPerSec)}
+              </span>
+            )}
+            <span
+              className={
+                downloads.activeCount > 0
+                  ? "text-ink"
+                  : "text-ink-muted"
+              }
+            >
               {downloads.activeCount > 0
-                ? formatSpeed(downloads.totalSpeedBytesPerSec)
+                ? tx("active", "đang tải")
                 : downloads.aria2Ready
                   ? t("titlebar.nativeReady")
                   : tx("standby", "chờ")}
@@ -179,8 +210,10 @@ export function TitleBar({
 
         <button
           type="button"
+          data-testid="titlebar-update-btn"
           onClick={onCheckForUpdates}
           disabled={checkingUpdate || installingUpdate}
+          aria-label={t("titlebar.checkUpdates")}
           title={
             updateInfo && !updateInfo.available
               ? updateInfo.message
@@ -189,15 +222,15 @@ export function TitleBar({
                   "Kiểm tra GitHub Releases xem có bản Kestrel mới hơn không",
                 )
           }
-          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
+          className="relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border-subtle bg-subtle text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
         >
           {checkingUpdate ? (
-            <>
-              <CircleNotch className="h-3 w-3 animate-spin" />
-              <span>{t("titlebar.checking")}</span>
-            </>
+            <CircleNotch className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <span>{t("titlebar.checkUpdates")}</span>
+            <ArrowsClockwise className="h-3.5 w-3.5" weight="duotone" />
+          )}
+          {updateInfo?.available && (
+            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sunset-accent ring-2 ring-chrome" />
           )}
         </button>
 

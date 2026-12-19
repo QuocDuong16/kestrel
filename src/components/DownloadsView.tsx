@@ -12,6 +12,8 @@ import {
   Link,
   ListPlus,
   CircleNotch,
+  Clipboard,
+  CaretDown,
   DotsThreeVertical,
   Pause,
   Play,
@@ -51,6 +53,7 @@ import {
   type BridgeInfo,
   type DownloadItem,
   type DownloadsSnapshot,
+  type DownloadQualityPreset,
   type FfmpegStatus,
   type PostActionCountdownEvent,
   type PostDownloadAction,
@@ -84,7 +87,11 @@ interface DownloadsViewProps {
   actionError: string | null;
   copiedMode: "token" | "pairing" | null;
   regeneratingToken: boolean;
-  onAddDownload: (url: string, filename?: string) => Promise<void>;
+  onAddDownload: (
+    url: string,
+    filename?: string,
+    qualityPreset?: DownloadQualityPreset,
+  ) => Promise<void>;
   onCopyToken: (mode: "token" | "pairing") => Promise<void>;
   onRegenerateToken: () => Promise<void>;
   onDownloadExtension: () => Promise<void>;
@@ -113,6 +120,28 @@ function computeClampedMenuPosition(clientX: number, clientY: number) {
     x: Math.max(12, Math.min(clientX, maxX)),
     y: Math.max(12, Math.min(clientY, maxY)),
   };
+}
+
+function detectLinkSource(url: string): {
+  label: string;
+  labelVi: string;
+  kind: "video" | "file" | "web";
+} | null {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  let host: string;
+  try {
+    host = new URL(trimmed).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (/(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|vimeo\.com|twitter\.com|x\.com)$/.test(host)) {
+    return { label: "Video link · engine picks stream", labelVi: "Link video · tự chọn luồng", kind: "video" };
+  }
+  if (/\.(zip|7z|rar|iso|exe|msi|dmg|tar|gz|mp4|mkv|mp3|pdf|png|jpg)$/i.test(trimmed)) {
+    return { label: "Direct file · multi-connection", labelVi: "Tệp trực tiếp · tải đa luồng", kind: "file" };
+  }
+  return { label: "Web address", labelVi: "Địa chỉ web", kind: "web" };
 }
 
 export function DownloadsView({
@@ -157,6 +186,14 @@ export function DownloadsView({
   );
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [filenameOpen, setFilenameOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [qualityPreset, setQualityPreset] =
+    useState<DownloadQualityPreset>("best");
+  const [footerOpen, setFooterOpen] = useState(false);
+  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [bridgeCopied, setBridgeCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -290,13 +327,29 @@ export function DownloadsView({
     }
     setSubmitting(true);
     try {
-      await onAddDownload(trimmedUrl, filenameDraft.trim() || undefined);
+      await onAddDownload(
+        trimmedUrl,
+        filenameDraft.trim() || undefined,
+        isVideoLink ? qualityPreset : undefined,
+      );
       setUrlDraft("");
       setFilenameDraft("");
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text.trim()) setUrlDraft(text.trim());
+    } catch {
+      // Clipboard read may be blocked; the user can still paste manually.
+    }
+  };
+
+  const linkSource = detectLinkSource(urlDraft);
+  const isVideoLink = linkSource?.kind === "video";
 
   return (
     <section
@@ -323,7 +376,7 @@ export function DownloadsView({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs text-ink-secondary"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ready-dot" />
-                <span>{tx("FFmpeg ready (1080p/4K)", "FFmpeg sẵn sàng (1080p/4K)")}</span>
+                <span>FFmpeg</span>
               </span>
             ) : (
               <button
@@ -334,10 +387,10 @@ export function DownloadsView({
                   ffmpeg?.state === "extracting"
                 }
                 title={tx(
-                  "Download FFmpeg into %LocalAppData%\\kestrel\\bin for 1080p/4K yt-dlp merging",
-                  "Tải FFmpeg vào %LocalAppData%\\kestrel\\bin để ghép video 1080p/4K & quay màn hình",
+                  "1080p/4K video merging needs FFmpeg. Install it now (~30 MB).",
+                  "Ghép video 1080p/4K cần FFmpeg. Cài ngay (~30 MB).",
                 )}
-                className={SUBTLE_BTN_CLASS}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-sunset-accent/50 bg-sunset-soft px-2.5 text-xs font-medium text-sunset-text transition-colors hover:border-sunset-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {ffmpeg?.state === "downloading" ||
                 ffmpeg?.state === "extracting" ? (
@@ -345,101 +398,174 @@ export function DownloadsView({
                     <CircleNotch className="h-3.5 w-3.5 animate-spin" />
                     <span className="tabular-nums">
                       {ffmpeg.state === "extracting"
-                        ? tx("Extracting FFmpeg...", "Đang giải nén FFmpeg...")
+                        ? tx("Extracting...", "Đang giải nén...")
                         : ffmpeg.progress !== null
-                          ? tx(
-                              `Downloading FFmpeg (${Math.round(ffmpeg.progress)}%)`,
-                              `Đang tải FFmpeg (${Math.round(ffmpeg.progress)}%)`,
-                            )
-                          : tx("Downloading FFmpeg...", "Đang tải FFmpeg...")}
+                          ? `${Math.round(ffmpeg.progress)}%`
+                          : tx("Installing...", "Đang cài...")}
                     </span>
                   </>
                 ) : (
                   <>
-                    <FilmStrip className="h-3.5 w-3.5 text-sunset-text" />
-                    <span>
-                      {tx(
-                        "Download FFmpeg (for 1080p/4K)",
-                        "Cài FFmpeg (cho 1080p/4K)",
-                      )}
-                    </span>
+                    <FilmStrip className="h-3.5 w-3.5" />
+                    <span>{tx("Install FFmpeg", "Cài FFmpeg")}</span>
                   </>
                 )}
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => void onPickDownloadFolder()}
-              title={
-                bridge?.defaultDownloadDir
-                  ? tx(
-                      `Save folder: ${bridge.defaultDownloadDir}`,
-                      `Thư mục lưu: ${bridge.defaultDownloadDir}`,
-                    )
-                  : tx("Change default download folder", "Đổi thư mục tải xuống mặc định")
-              }
-              className={SUBTLE_BTN_CLASS}
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-ink-secondary" />
-              <span>{tx("Change Folder", "Đổi thư mục")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void onOpenDownloadFolder()}
-              className={SUBTLE_BTN_CLASS}
-            >
-              <span>{tx("Open Folder", "Mở thư mục")}</span>
-            </button>
+            {/* Split button: main half opens the folder, caret half changes it */}
+            <div className="inline-flex h-8 items-stretch overflow-hidden rounded-lg border border-border-subtle bg-panel">
+              <button
+                type="button"
+                onClick={() => void onOpenDownloadFolder()}
+                title={
+                  bridge?.defaultDownloadDir
+                    ? tx(
+                        `Open ${bridge.defaultDownloadDir}`,
+                        `Mở ${bridge.defaultDownloadDir}`,
+                      )
+                    : tx("Open download folder", "Mở thư mục tải xuống")
+                }
+                className="inline-flex min-w-0 max-w-[220px] cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-subtle-hover"
+              >
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                <span className="truncate font-mono text-[11px] text-ink-secondary">
+                  {bridge?.defaultDownloadDir
+                    ? bridge.defaultDownloadDir.split(/[\\/]/).filter(Boolean).pop()
+                    : tx("Downloads folder", "Thư mục tải xuống")}
+                </span>
+              </button>
+              <span aria-hidden="true" className="w-px bg-border-subtle" />
+              <button
+                type="button"
+                onClick={() => void onPickDownloadFolder()}
+                aria-label={tx("Change download folder", "Đổi thư mục tải xuống")}
+                title={tx("Change download folder", "Đổi thư mục tải xuống")}
+                className="inline-flex w-7 cursor-pointer items-center justify-center text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink"
+              >
+                <CaretDown className="h-3 w-3" />
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-          <input
-            type="url"
-            value={urlDraft}
-            onChange={(event) => setUrlDraft(event.target.value)}
-            placeholder={tx(
-              "Paste direct file URL or YouTube / TikTok link...",
-              "Dán đường dẫn tệp trực tiếp hoặc link YouTube / TikTok...",
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex min-w-[240px] flex-1 items-center gap-2 border-b border-border-strong pb-1.5 transition-colors focus-within:border-sky-accent">
+              <Link className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+              <input
+                type="url"
+                value={urlDraft}
+                onChange={(event) => setUrlDraft(event.target.value)}
+                placeholder={tx(
+                  "Paste direct file URL or YouTube / TikTok link...",
+                  "Dán đường dẫn tệp trực tiếp hoặc link YouTube / TikTok...",
+                )}
+                aria-label="Download URL"
+                required
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-ink-muted focus:outline-none"
+              />
+              {urlDraft && (
+                <button
+                  type="button"
+                  onClick={() => setUrlDraft("")}
+                  aria-label={tx("Clear URL", "Xóa link")}
+                  className="shrink-0 cursor-pointer rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboard()}
+                aria-label={tx("Paste from clipboard", "Dán từ bộ nhớ tạm")}
+                title={tx("Paste from clipboard", "Dán từ bộ nhớ tạm")}
+                className="shrink-0 cursor-pointer rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
+              >
+                <Clipboard className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="downloads-filename-toggle"
+              onClick={() => setFilenameOpen((prev) => !prev)}
+              aria-expanded={filenameOpen}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 text-xs font-medium text-ink-secondary transition-colors hover:text-ink"
+            >
+              <span>{tx("Options", "Tùy chọn")}</span>
+              <CaretDown
+                className={`h-3 w-3 transition-transform ${filenameOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              data-testid="downloads-batch-toggle"
+              onClick={() => setBatchOpen((prev) => !prev)}
+              title={tx(
+                "Import multiple URLs at once (one link per line)",
+                "Nhập nhiều đường dẫn cùng lúc (mỗi dòng 1 link)",
+              )}
+              className={SUBTLE_BTN_CLASS}
+            >
+              <ListPlus className="h-3.5 w-3.5 text-ink-secondary" />
+              <span>{tx("Batch", "Tải hàng loạt")}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || !urlDraft.trim()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <span>
+                {submitting
+                  ? tx("Adding...", "Đang thêm...")
+                  : tx("Download", "Tải xuống")}
+              </span>
+            </button>
+          </div>
+
+          {/* Source recognition + optional per-link options */}
+          <div className="flex min-h-5 flex-wrap items-center gap-2 text-[11.5px] text-ink-muted">
+            {linkSource && (
+              <span
+                data-testid="downloads-source-chip"
+                className="inline-flex items-center gap-1.5 rounded-md bg-recessed px-1.5 py-0.5 font-medium text-ink-secondary"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-accent" />
+                {tx(linkSource.label, linkSource.labelVi)}
+              </span>
             )}
-            aria-label="Download URL"
-            required
-            className="min-w-[240px] flex-1 border-b border-border-strong bg-transparent pb-1.5 text-[13.5px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
-          />
-          <input
-            type="text"
-            value={filenameDraft}
-            onChange={(event) => setFilenameDraft(event.target.value)}
-            placeholder={tx("Filename (optional)", "Tên tệp (tùy chọn)")}
-            aria-label="Optional filename"
-            className="w-48 border-b border-border-subtle bg-transparent pb-1.5 text-[13px] text-ink placeholder:text-ink-muted transition-colors focus:border-sky-accent focus:outline-none"
-          />
-          <button
-            type="button"
-            data-testid="downloads-batch-toggle"
-            onClick={() => setBatchOpen((prev) => !prev)}
-            title={tx(
-              "Import multiple URLs at once (one link per line)",
-              "Nhập nhiều đường dẫn cùng lúc (mỗi dòng 1 link)",
+            {filenameOpen && (
+              <input
+                type="text"
+                value={filenameDraft}
+                onChange={(event) => setFilenameDraft(event.target.value)}
+                placeholder={tx("Filename (optional)", "Tên tệp (tùy chọn)")}
+                aria-label="Optional filename"
+                className="w-56 rounded-md border border-border-subtle bg-recessed px-2 py-0.5 text-[11.5px] text-ink placeholder:text-ink-muted focus:border-sky-accent focus:outline-none"
+              />
             )}
-            className={SUBTLE_BTN_CLASS}
-          >
-            <ListPlus className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>{tx("Batch", "Tải hàng loạt")}</span>
-          </button>
-          <button
-            type="submit"
-            disabled={submitting || !urlDraft.trim()}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-4 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <span>
-              {submitting
-                ? tx("Adding...", "Đang thêm...")
-                : tx("Download", "Tải xuống")}
-            </span>
-          </button>
+            {filenameOpen && isVideoLink && (
+              <label className="inline-flex items-center gap-1.5">
+                <span>{tx("Quality", "Chất lượng")}</span>
+                <select
+                  aria-label="Video quality"
+                  data-testid="downloads-quality-select"
+                  value={qualityPreset}
+                  onChange={(e) =>
+                    setQualityPreset(e.target.value as DownloadQualityPreset)
+                  }
+                  className="cursor-pointer rounded-md border border-border-subtle bg-panel px-1.5 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+                >
+                  <option value="best">{tx("Best", "Tốt nhất")}</option>
+                  <option value="1080p">1080p</option>
+                  <option value="720p">720p</option>
+                  <option value="audio">{tx("Audio only", "Chỉ âm thanh")}</option>
+                </select>
+              </label>
+            )}
+          </div>
         </div>
 
         {/* Batch URL Importer Drawer */}
@@ -502,74 +628,111 @@ export function DownloadsView({
           </div>
         )}
 
-        {/* Compact IDM Pro Queue Controls: Speed Limiter · Parallel Queue · Post-Download Action */}
+        {/* Compact IDM Pro Queue Controls, collapsed into one popover */}
         <div
           data-testid="downloads-queue-controls"
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-[11.5px] text-ink-secondary"
+          className="relative flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5 text-[11.5px] text-ink-secondary"
         >
-          <label className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="downloads-quick-settings-toggle"
+            onClick={() => setQuickSettingsOpen((prev) => !prev)}
+            aria-expanded={quickSettingsOpen}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover"
+          >
             <Gauge className="h-3.5 w-3.5 text-sky-text" />
-            <span>{tx("Speed Limit", "Giới hạn tốc độ")}</span>
-            <select
-              aria-label="Global download speed limit"
-              data-testid="downloads-speed-limit-select"
-              value={speedLimitBps}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                setSpeedLimitBps(next);
-                void setDownloadSpeedLimit(next).catch(() => {});
-              }}
-              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
-            >
-              <option value={0}>{tx("Unlimited", "Không giới hạn")}</option>
-              <option value={2 * 1024 * 1024}>2 MB/s</option>
-              <option value={5 * 1024 * 1024}>5 MB/s</option>
-              <option value={10 * 1024 * 1024}>10 MB/s</option>
-              <option value={25 * 1024 * 1024}>25 MB/s</option>
-              <option value={50 * 1024 * 1024}>50 MB/s</option>
-            </select>
-          </label>
+            <span>
+              {speedLimitBps === 0
+                ? tx("Unlimited", "Không giới hạn")
+                : `${Math.round(speedLimitBps / (1024 * 1024))} MB/s`}
+              {" · "}
+              {maxConcurrent}
+              {tx(" parallel", " song song")}
+              {" · "}
+              {postAction === "none"
+                ? tx("no post action", "không thao tác")
+                : postAction === "sleep"
+                  ? tx("sleep", "ngủ máy")
+                  : tx("shutdown", "tắt máy")}
+            </span>
+            <CaretDown
+              className={`h-3 w-3 transition-transform ${quickSettingsOpen ? "rotate-180" : ""}`}
+            />
+          </button>
 
-          <label className="inline-flex items-center gap-1.5">
-            <StackSimple className="h-3.5 w-3.5 text-sky-text" />
-            <span>{tx("Queue", "Hàng đợi")}</span>
-            <select
-              aria-label="Max concurrent downloads"
-              data-testid="downloads-max-concurrent-select"
-              value={maxConcurrent}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                setMaxConcurrent(next);
-                void setMaxConcurrentDownloads(next).catch(() => {});
-              }}
-              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
-            >
-              <option value={1}>{tx("1 at a time", "1 tệp mỗi lần")}</option>
-              <option value={2}>{tx("2 parallel", "2 tệp song song")}</option>
-              <option value={3}>{tx("3 parallel", "3 tệp song song")}</option>
-              <option value={5}>{tx("5 parallel", "5 tệp song song")}</option>
-            </select>
-          </label>
+          {quickSettingsOpen && (
+            <div className="absolute top-8 left-0 z-30 flex w-64 flex-col gap-2.5 rounded-xl border border-border-strong bg-panel p-3 text-[11.5px] text-ink-secondary">
+              <label className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Gauge className="h-3.5 w-3.5 text-sky-text" />
+                  {tx("Speed Limit", "Giới hạn tốc độ")}
+                </span>
+                <select
+                  aria-label="Global download speed limit"
+                  data-testid="downloads-speed-limit-select"
+                  value={speedLimitBps}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setSpeedLimitBps(next);
+                    void setDownloadSpeedLimit(next).catch(() => {});
+                  }}
+                  className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+                >
+                  <option value={0}>{tx("Unlimited", "Không giới hạn")}</option>
+                  <option value={2 * 1024 * 1024}>2 MB/s</option>
+                  <option value={5 * 1024 * 1024}>5 MB/s</option>
+                  <option value={10 * 1024 * 1024}>10 MB/s</option>
+                  <option value={25 * 1024 * 1024}>25 MB/s</option>
+                  <option value={50 * 1024 * 1024}>50 MB/s</option>
+                </select>
+              </label>
 
-          <label className="inline-flex items-center gap-1.5">
-            <Power className="h-3.5 w-3.5 text-sunset-text" />
-            <span>{tx("When done", "Khi tải xong")}</span>
-            <select
-              aria-label="Action when download queue finishes"
-              data-testid="downloads-post-action-select"
-              value={postAction}
-              onChange={(e) => {
-                const next = e.target.value as PostDownloadAction;
-                setPostAction(next);
-                void setPostDownloadAction(next).catch(() => {});
-              }}
-              className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
-            >
-              <option value="none">{tx("Do nothing", "Không làm gì")}</option>
-              <option value="sleep">{tx("Sleep PC", "Ngủ máy (Sleep)")}</option>
-              <option value="shutdown">{tx("Shut down PC", "Tắt máy (Shutdown)")}</option>
-            </select>
-          </label>
+              <label className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <StackSimple className="h-3.5 w-3.5 text-sky-text" />
+                  {tx("Queue", "Hàng đợi")}
+                </span>
+                <select
+                  aria-label="Max concurrent downloads"
+                  data-testid="downloads-max-concurrent-select"
+                  value={maxConcurrent}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setMaxConcurrent(next);
+                    void setMaxConcurrentDownloads(next).catch(() => {});
+                  }}
+                  className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+                >
+                  <option value={1}>{tx("1 at a time", "1 tệp mỗi lần")}</option>
+                  <option value={2}>{tx("2 parallel", "2 tệp song song")}</option>
+                  <option value={3}>{tx("3 parallel", "3 tệp song song")}</option>
+                  <option value={5}>{tx("5 parallel", "5 tệp song song")}</option>
+                </select>
+              </label>
+
+              <label className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Power className="h-3.5 w-3.5 text-sunset-text" />
+                  {tx("When done", "Khi tải xong")}
+                </span>
+                <select
+                  aria-label="Action when download queue finishes"
+                  data-testid="downloads-post-action-select"
+                  value={postAction}
+                  onChange={(e) => {
+                    const next = e.target.value as PostDownloadAction;
+                    setPostAction(next);
+                    void setPostDownloadAction(next).catch(() => {});
+                  }}
+                  className="cursor-pointer rounded-md border border-border-subtle bg-panel px-2 py-0.5 text-[11.5px] font-medium text-ink focus:border-sky-accent focus:outline-none"
+                >
+                  <option value="none">{tx("Do nothing", "Không làm gì")}</option>
+                  <option value="sleep">{tx("Sleep PC", "Ngủ máy (Sleep)")}</option>
+                  <option value="shutdown">{tx("Shut down PC", "Tắt máy (Shutdown)")}</option>
+                </select>
+              </label>
+            </div>
+          )}
 
           {batchStatus && (
             <span className="inline-flex items-center gap-1 font-medium text-status-ready">
@@ -1030,82 +1193,169 @@ export function DownloadsView({
         )}
       </div>
 
-      {/* Compound endpoint bar for Chrome Extension pairing */}
-      <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-panel p-2.5">
-        <div className="flex min-w-0 items-center overflow-hidden rounded-lg border border-border-subtle bg-recessed text-xs">
-          <span className="border-r border-border-subtle bg-panel-alt px-2.5 py-1.5 font-mono text-[11px] text-ink-secondary">
-            {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
-          </span>
-          <span className="truncate px-2.5 py-1.5 text-[11.5px] text-ink">
-            {tx("Chrome Extension Bridge", "Cầu nối Tiện ích Chrome")}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void onDownloadExtension()}
-            title={tx(
-              "Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions",
-              "Tải tiện ích Kestrel cho Chrome (.zip) và nạp vào chrome://extensions",
-            )}
-            className={COMPACT_BTN_CLASS}
-          >
-            <DownloadSimple className="h-3 w-3 text-sky-text" />
-            <span>{tx("Get Extension (.zip)", "Tải Extension (.zip)")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onCopyToken("token")}
-            disabled={!bridge}
-            className={COMPACT_BTN_CLASS}
-          >
-            {copiedMode === "token" ? (
-              <>
-                <Check className="h-3 w-3 text-status-ready" />
-                <span>{tx("Token Copied", "Đã chép Token")}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3 w-3 text-ink-secondary" />
-                <span>{tx("Copy Token", "Chép Token")}</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onCopyToken("pairing")}
-            disabled={!bridge}
-            className={COMPACT_BTN_CLASS}
-          >
-            {copiedMode === "pairing" ? (
-              <>
-                <Check className="h-3 w-3 text-status-ready" />
-                <span>{tx("Copied", "Đã chép")}</span>
-              </>
-            ) : (
-              <span>{tx("Copy Connect JSON", "Chép JSON kết nối")}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onRegenerateToken()}
-            disabled={!bridge || regeneratingToken}
-            title={tx(
-              "Generate a new secret token and revoke the previous one",
-              "Tạo mã bảo mật mới và hủy mã cũ",
-            )}
-            className={COMPACT_BTN_CLASS}
-          >
-            <ArrowsClockwise
-              className={`h-3 w-3 text-ink-secondary ${regeneratingToken ? "animate-spin" : ""}`}
+      {/* Collapsible Chrome Extension pairing bar */}
+      <footer className="flex flex-col rounded-xl border border-border-subtle bg-panel">
+        <button
+          type="button"
+          data-testid="downloads-extension-toggle"
+          onClick={() => setFooterOpen((prev) => !prev)}
+          aria-expanded={footerOpen}
+          className="flex cursor-pointer items-center justify-between gap-3 px-2.5 py-2 text-left"
+        >
+          <span className="flex min-w-0 items-center gap-2 text-xs">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-ready-dot"
+              title={tx("Bridge listening", "Cầu nối đang chạy")}
             />
-            <span>{tx("Regenerate", "Tạo mã mới")}</span>
-          </button>
-        </div>
+            <span className="font-medium text-ink">
+              {tx("Chrome Extension", "Tiện ích Chrome")}
+            </span>
+            <span className="truncate font-mono text-[11px] text-ink-secondary">
+              {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
+            </span>
+          </span>
+          <CaretDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform ${footerOpen ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {footerOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                const address = bridge?.bridgeUrl ?? "http://127.0.0.1:47921";
+                void navigator.clipboard.writeText(address).then(() => {
+                  setBridgeCopied(true);
+                  window.setTimeout(() => setBridgeCopied(false), 1800);
+                });
+              }}
+              title={tx("Click to copy the bridge address", "Bấm để chép địa chỉ cầu nối")}
+              className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11.5px] text-ink-secondary transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <span className="truncate font-mono">
+                {bridge?.bridgeUrl ?? "http://127.0.0.1:47921"}
+              </span>
+              {bridgeCopied ? (
+                <Check className="h-3 w-3 shrink-0 text-status-ready" />
+              ) : (
+                <Copy className="h-3 w-3 shrink-0" />
+              )}
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void onDownloadExtension()}
+                title={tx(
+                  "Download Kestrel Chrome Extension (.zip) and load unpacked in chrome://extensions",
+                  "Tải tiện ích Kestrel cho Chrome (.zip) và nạp vào chrome://extensions",
+                )}
+                className={COMPACT_BTN_CLASS}
+              >
+                <DownloadSimple className="h-3 w-3 text-sky-text" />
+                <span>{tx("Get Extension (.zip)", "Tải Extension (.zip)")}</span>
+              </button>
+
+              {/* Copy dropdown: token + connect JSON live behind one trigger */}
+              <div className="relative">
+                <button
+                  type="button"
+                  data-testid="downloads-copy-menu-toggle"
+                  onClick={() => setCopyMenuOpen((prev) => !prev)}
+                  disabled={!bridge}
+                  aria-expanded={copyMenuOpen}
+                  className={COMPACT_BTN_CLASS}
+                >
+                  {copiedMode ? (
+                    <>
+                      <Check className="h-3 w-3 text-status-ready" />
+                      <span>{tx("Copied", "Đã chép")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3 text-ink-secondary" />
+                      <span>{tx("Copy", "Chép")}</span>
+                      <CaretDown className="h-2.5 w-2.5" />
+                    </>
+                  )}
+                </button>
+                {copyMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 bottom-8 z-30 w-52 rounded-lg border border-border-strong bg-panel p-1 text-xs"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setCopyMenuOpen(false);
+                        void onCopyToken("token");
+                      }}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Copy className="h-3 w-3 text-ink-secondary" />
+                      <span>{tx("Copy Token", "Chép Token")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setCopyMenuOpen(false);
+                        void onCopyToken("pairing");
+                      }}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Link className="h-3 w-3 text-ink-secondary" />
+                      <span>{tx("Copy Connect JSON", "Chép JSON kết nối")}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Destructive: revoking the old token breaks connected extensions */}
+              {confirmRegenerate ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-status-error-border bg-status-error-soft px-2 py-1 text-[11px] font-medium text-status-error">
+                  <span>{tx("Revoke old token?", "Thu hồi mã cũ?")}</span>
+                  <button
+                    type="button"
+                    data-testid="downloads-regenerate-confirm"
+                    onClick={() => {
+                      setConfirmRegenerate(false);
+                      void onRegenerateToken();
+                    }}
+                    className="cursor-pointer rounded bg-status-error-cta px-1.5 py-0.5 text-[11px] font-semibold text-status-error-cta-ink hover:bg-status-error-cta-hover"
+                  >
+                    {tx("Revoke", "Thu hồi")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRegenerate(false)}
+                    className="cursor-pointer text-[11px] underline-offset-2 hover:underline"
+                  >
+                    {tx("Cancel", "Hủy")}
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRegenerate(true)}
+                  disabled={!bridge || regeneratingToken}
+                  title={tx(
+                    "Generate a new secret token and revoke the previous one",
+                    "Tạo mã bảo mật mới và hủy mã cũ",
+                  )}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-subtle px-2.5 text-[11.5px] font-medium text-ink-secondary transition-colors hover:border-status-error-border hover:bg-status-error-soft hover:text-status-error disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ArrowsClockwise
+                    className={`h-3 w-3 ${regeneratingToken ? "animate-spin" : ""}`}
+                  />
+                  <span>{tx("Regenerate", "Tạo mã mới")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </footer>
 
       {/* IDM-style floating right-click context menu */}

@@ -308,10 +308,14 @@ export function Dashboard({
   }, [syncFromSettings]);
 
   const handleAddDownload = useCallback(
-    async (url: string, filename?: string) => {
+    async (
+      url: string,
+      filename?: string,
+      qualityPreset?: AddDownloadInput["qualityPreset"],
+    ) => {
       setActionError(null);
       try {
-        await addDownload({ url, filename });
+        await addDownload({ url, filename, qualityPreset });
       } catch (err) {
         setActionError(err instanceof Error ? err.message : String(err));
       }
