@@ -15,6 +15,7 @@ use std::path::Path;
 use types::{ElevatedCleanerOutput, ElevatedCleanerScanOutput};
 
 pub const CLEANER_PROGRESS_EVENT: &str = "cleaner:progress";
+pub const DEV_PROJECTS_PROGRESS_EVENT: &str = "cleaner:dev-projects-progress";
 
 #[cfg(not(target_os = "windows"))]
 pub use mock::{
@@ -35,7 +36,7 @@ pub(crate) use win::{
 };
 
 pub use processes::{end_running_app, list_running_apps};
-pub use scanner::{scan_dev_projects, scan_large_files, trash_cleaner_paths};
+pub use scanner::{scan_dev_projects_with_progress, scan_large_files, trash_cleaner_paths};
 pub use types::{
     BoostResult, DeepCleanReport, DeepCleanScanResult, DevProjectArtifact, DriveSpaceInfo,
     EndProcessResult, LargeFileItem, RunningAppGroup,

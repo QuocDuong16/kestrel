@@ -3343,6 +3343,15 @@ export interface DiskScanProgressEvent {
   detail: string;
 }
 
+export interface DevScanProgressEvent {
+  root: string;
+  phase: string;
+  scannedDirs: number;
+  foundArtifacts: number;
+  measuredBytes: number;
+  currentPath: string;
+}
+
 export interface RecycleBinInfo {
   sizeBytes: number;
   itemCount: number;
@@ -3907,6 +3916,17 @@ export async function onDiskProgress(
     return () => {};
   }
   return listen<DiskScanProgressEvent>("disk:progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onDevScanProgress(
+  handler: (event: DevScanProgressEvent) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<DevScanProgressEvent>("cleaner:dev-projects-progress", (event) => {
     handler(event.payload);
   });
 }

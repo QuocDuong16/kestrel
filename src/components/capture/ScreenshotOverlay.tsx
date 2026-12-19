@@ -26,6 +26,7 @@ import {
 } from "../../lib/tauri";
 import { CaptureContextMenu } from "./CaptureContextMenu";
 import { CaptureToolbar } from "./CaptureToolbar";
+import { captureCursor } from "./cursors";
 import { EyedropperLoupe, type SampledPixelPatch } from "./EyedropperLoupe";
 import {
   clampSelection,
@@ -119,33 +120,6 @@ function applyResize(
   if (handle.includes("s")) bottom += dy;
 
   return clampSelection(normalizeRect(left, top, right, bottom), maxW, maxH);
-}
-
-function cursorForToolOrHandle(
-  tool: CaptureTool,
-  handle: ResizeHandle | null,
-): string {
-  if (tool !== "select") {
-    return tool === "text" ? "text" : "crosshair";
-  }
-  switch (handle) {
-    case "nw":
-    case "se":
-      return "nwse-resize";
-    case "ne":
-    case "sw":
-      return "nesw-resize";
-    case "n":
-    case "s":
-      return "ns-resize";
-    case "e":
-    case "w":
-      return "ew-resize";
-    case "move":
-      return "move";
-    default:
-      return "crosshair";
-  }
 }
 
 export function ScreenshotOverlay() {
@@ -1206,7 +1180,7 @@ export function ScreenshotOverlay() {
         onMouseUp={handleMouseUp}
         onDoubleClick={handleDoubleClick}
         style={{
-          cursor: cursorForToolOrHandle(activeTool, hoverHandle),
+          cursor: captureCursor(activeTool, hoverHandle),
         }}
         className="fixed inset-0 z-10 block h-full w-full"
       />

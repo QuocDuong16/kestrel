@@ -6,7 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use super::rules::{classify_dev_artifact_dir, is_temp_file_old_enough};
-use super::types::{CleanupTargetFailure, DeepCleanReport, DevProjectArtifact, LargeFileItem};
+use super::types::{
+    CleanupTargetFailure, DeepCleanReport, DevProjectArtifact, DevScanProgressEvent, LargeFileItem,
+};
 use crate::uninstaller::safety::{is_blocked_fs_path, normalize_windows_path};
 
 const MAX_DIR_MEASURE_ENTRIES: usize = 25_000;
@@ -187,11 +189,16 @@ pub fn clean_directory_contents(root: &Path, respect_min_age: bool) -> (u64, usi
 }
 
 /// Scans user-selected Workspace roots for stale `target/`, `node_modules/`, `.next/`, and `dist/`
-/// directories (verified by sibling `Cargo.toml` / `package.json`) older than `min_age_days`.
-pub fn scan_dev_projects(
+/// directories (verified by sibling `Cargo.toml` / `package.json`) older than `min_age_days`,
+/// reporting live progress for each walked root and measured folder.
+pub fn scan_dev_projects_with_progress<F>(
     roots: &[String],
     min_age_days: u64,
-) -> Result<Vec<DevProjectArtifact>, String> {
+    mut on_progress: F,
+) -> Result<Vec<DevProjectArtifact>, String>
+where
+    F: FnMut(DevScanProgressEvent),
+{
     let now = now_secs();
     let mut results = Vec::new();
     let mut seen = HashSet::new();
@@ -201,11 +208,24 @@ pub fn scan_dev_projects(
         if !root_path.is_dir() {
             continue;
         }
+        let mut scanned_dirs = 0u64;
+        let mut measured_bytes = 0u64;
         let mut stack = vec![(root_path, 0usize)];
         while let Some((dir, depth)) = stack.pop() {
             let Ok(entries) = fs::read_dir(&dir) else {
                 continue;
             };
+            scanned_dirs += 1;
+            if scanned_dirs.is_multiple_of(200) {
+                on_progress(DevScanProgressEvent {
+                    root: raw_root.clone(),
+                    phase: "walking".to_string(),
+                    scanned_dirs,
+                    found_artifacts: results.len(),
+                    measured_bytes,
+                    current_path: dir.display().to_string(),
+                });
+            }
             for entry in entries.flatten() {
                 let path = entry.path();
                 let Ok(meta) = entry.metadata() else {
@@ -227,6 +247,14 @@ pub fn scan_dev_projects(
                     {
                         continue;
                     }
+                    on_progress(DevScanProgressEvent {
+                        root: raw_root.clone(),
+                        phase: "measuring".to_string(),
+                        scanned_dirs,
+                        found_artifacts: results.len(),
+                        measured_bytes,
+                        current_path: path_str.clone(),
+                    });
                     let mod_secs = meta
                         .modified()
                         .ok()
@@ -238,6 +266,7 @@ pub fn scan_dev_projects(
                         continue;
                     }
                     let (size_bytes, _) = measure_directory(&path, false);
+                    measured_bytes = measured_bytes.saturating_add(size_bytes);
                     if size_bytes < 1024 * 1024 {
                         continue;
                     }
@@ -404,7 +433,7 @@ pub fn trash_cleaner_paths(paths: &[String]) -> Result<DeepCleanReport, String> 
 mod tests {
     use std::fs;
 
-    use super::{clean_directory_contents, scan_dev_projects};
+    use super::{clean_directory_contents, scan_dev_projects_with_progress};
 
     #[test]
     fn clean_directory_contents_skips_fresh_files_when_age_guard_is_enabled() {
@@ -441,8 +470,14 @@ mod tests {
         )
         .expect("write artifact");
 
-        let found = scan_dev_projects(&[ws.display().to_string()], 0).expect("scan dev");
+        let mut progress_events = Vec::new();
+        let found = scan_dev_projects_with_progress(&[ws.display().to_string()], 0, |evt| {
+            progress_events.push(evt);
+        })
+        .expect("scan dev");
         assert_eq!(found.len(), 1);
+        assert!(!progress_events.is_empty());
+        assert!(progress_events.iter().any(|e| e.phase == "measuring"));
         assert_eq!(found[0].project_name, "sample-app");
         assert_eq!(found[0].kind, "rust-target");
         assert!(found[0].size_bytes >= 2 * 1024 * 1024);

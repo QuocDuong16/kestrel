@@ -136,6 +136,20 @@ pub struct DevProjectArtifact {
     pub age_days: u64,
 }
 
+/// Live progress emitted on `cleaner:dev-projects-progress` while scanning workspace roots.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevScanProgressEvent {
+    /// Workspace root currently being walked.
+    pub root: String,
+    /// `walking` while enumerating directories, `measuring` while sizing a build folder.
+    pub phase: String,
+    pub scanned_dirs: u64,
+    pub found_artifacts: usize,
+    pub measured_bytes: u64,
+    pub current_path: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LargeFileItem {

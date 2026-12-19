@@ -873,12 +873,17 @@ pub async fn close_and_clean_target(target_id: String) -> Result<DeepCleanReport
 
 #[tauri::command]
 pub async fn scan_dev_projects(
+    app: AppHandle,
     roots: Vec<String>,
     min_age_days: u64,
 ) -> Result<Vec<DevProjectArtifact>, String> {
-    tokio::task::spawn_blocking(move || cleaner::scan_dev_projects(&roots, min_age_days))
-        .await
-        .map_err(|err| format!("Dev projects scan task failed: {err}"))?
+    tokio::task::spawn_blocking(move || {
+        cleaner::scan_dev_projects_with_progress(&roots, min_age_days, |evt| {
+            let _ = app.emit(cleaner::DEV_PROJECTS_PROGRESS_EVENT, evt);
+        })
+    })
+    .await
+    .map_err(|err| format!("Dev projects scan task failed: {err}"))?
 }
 
 #[tauri::command]

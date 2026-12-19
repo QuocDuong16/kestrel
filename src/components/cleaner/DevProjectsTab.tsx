@@ -11,13 +11,18 @@ import { useMemo } from "react";
 
 import { formatBytes } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
-import type { DeepCleanReport, DevProjectArtifact } from "../../lib/tauri";
+import type {
+  DeepCleanReport,
+  DevProjectArtifact,
+  DevScanProgressEvent,
+} from "../../lib/tauri";
 
 interface DevProjectsTabProps {
   roots: string[];
   minAgeDays: number;
   artifacts: DevProjectArtifact[];
   scanning: boolean;
+  progress: DevScanProgressEvent | null;
   trashing: boolean;
   selectedPaths: Set<string>;
   report: DeepCleanReport | null;
@@ -52,11 +57,34 @@ function kindLabel(kind: string): string {
   }
 }
 
+function StatChip({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-subtle bg-recessed px-2 py-1 text-[11px]">
+      <span className="text-ink-muted">{label}</span>
+      <span
+        className={`truncate font-semibold text-ink ${mono ? "font-mono" : "tabular-nums"}`}
+        title={value}
+      >
+        {value}
+      </span>
+    </span>
+  );
+}
+
 export function DevProjectsTab({
   roots,
   minAgeDays,
   artifacts,
   scanning,
+  progress,
   trashing,
   selectedPaths,
   report,
@@ -233,14 +261,59 @@ export function DevProjectsTab({
           </p>
         </div>
       ) : scanning ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-secondary">
-          <CircleNotch className="h-5 w-5 animate-spin text-sky-text" />
-          <span>
-            {tx(
-              "Scanning workspace manifests and measuring folders...",
-              "Đang quét dự án và đo dung lượng thư mục...",
+        <div
+          data-testid="dev-projects-scanning"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-panel p-4"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-ink">
+              <CircleNotch className="h-4 w-4 shrink-0 animate-spin text-sky-text" />
+              <span className="truncate">
+                {progress?.phase === "measuring"
+                  ? tx("Measuring build folder size...", "Đang đo dung lượng thư mục build...")
+                  : tx("Walking workspace folders...", "Đang duyệt thư mục dự án...")}
+              </span>
+            </div>
+            {progress && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
+                {progress.scannedDirs.toLocaleString()}{" "}
+                {tx("folders scanned", "thư mục đã quét")}
+              </span>
             )}
-          </span>
+          </div>
+
+          {/* Indeterminate shimmer bar: total work is unknown until the walk finishes */}
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-recessed">
+            <div className="kestrel-scan-shimmer h-full w-1/3 rounded-full bg-sky-accent" />
+          </div>
+
+          {progress?.currentPath && (
+            <p
+              className="truncate font-mono text-[11px] text-ink-muted"
+              title={progress.currentPath}
+            >
+              {progress.currentPath}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatChip
+              label={tx("Artifacts found", "Thư mục tìm thấy")}
+              value={String(progress?.foundArtifacts ?? 0)}
+            />
+            <StatChip
+              label={tx("Measured", "Đã đo")}
+              value={formatBytes(progress?.measuredBytes ?? 0)}
+            />
+            {progress?.root && (
+              <StatChip
+                label={tx("Scanning", "Đang quét")}
+                value={progress.root}
+                mono
+              />
+            )}
+          </div>
         </div>
       ) : artifacts.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border-subtle bg-panel py-12 text-xs text-ink-muted">

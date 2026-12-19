@@ -340,6 +340,17 @@ body.kestrel-dashboard-window {
   50% { opacity: 0.45; transform: scale(0.82); }
 }
 
+/* Indeterminate scan bar for long-running workspace walks */
+@keyframes kestrel-scan-shimmer {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(410%); }
+}
+
+.kestrel-scan-shimmer {
+  animation: kestrel-scan-shimmer 1.4s ease-in-out infinite;
+  will-change: transform;
+}
+
 .kestrel-eq-bar {
   transform-origin: center center;
   will-change: transform;

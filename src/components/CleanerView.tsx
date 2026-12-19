@@ -39,6 +39,7 @@ import {
   listDiskVolumes,
   listRunningApps,
   onDeepCleanProgress,
+  onDevScanProgress,
   onDiskDupProgress,
   onDiskProgress,
   onHealthProgress,
@@ -60,6 +61,7 @@ import {
   type DeepCleanReport,
   type DeepCleanScanResult,
   type DevProjectArtifact,
+  type DevScanProgressEvent,
   type DiskChildrenPage,
   type DiskNodeItem,
   type DiskScanProgressEvent,
@@ -222,6 +224,9 @@ export function CleanerView({
   const [devMinAge, setDevMinAge] = useState<number>(14);
   const [devArtifacts, setDevArtifacts] = useState<DevProjectArtifact[]>([]);
   const [devScanning, setDevScanning] = useState(false);
+  const [devProgress, setDevProgress] = useState<DevScanProgressEvent | null>(
+    null,
+  );
   const [devTrashing, setDevTrashing] = useState(false);
   const [devSelectedPaths, setDevSelectedPaths] = useState<Set<string>>(
     () => new Set(),
@@ -396,12 +401,22 @@ export function CleanerView({
       unlistenDup = fn;
     });
 
+    let unlistenDev: (() => void) | null = null;
+    void onDevScanProgress((evt) => {
+      if (active) {
+        setDevProgress(evt);
+      }
+    }).then((fn) => {
+      unlistenDev = fn;
+    });
+
     return () => {
       active = false;
       if (unlistenProgress) unlistenProgress();
       if (unlistenHealth) unlistenHealth();
       if (unlistenDisk) unlistenDisk();
       if (unlistenDup) unlistenDup();
+      if (unlistenDev) unlistenDev();
     };
   }, []);
 
@@ -650,6 +665,7 @@ export function CleanerView({
         return;
       }
       setDevScanning(true);
+      setDevProgress(null);
       setErrorMsg(null);
       try {
         const items = await scanDevProjects(targetRoots, targetAge);
@@ -659,6 +675,7 @@ export function CleanerView({
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
         setDevScanning(false);
+        setDevProgress(null);
       }
     },
     [devMinAge, devRoots],
@@ -1526,6 +1543,7 @@ export function CleanerView({
           minAgeDays={devMinAge}
           artifacts={devArtifacts}
           scanning={devScanning}
+          progress={devProgress}
           trashing={devTrashing}
           selectedPaths={devSelectedPaths}
           report={devReport}

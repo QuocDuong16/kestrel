@@ -133,110 +133,132 @@ export function DeepCleanupTab({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Compact single-row action toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
-          <span>{tx("Cleanup Targets", "Hạng mục dọn dẹp")}</span>
-          {scanResult && (
-            <span className="rounded-md bg-panel px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
-              {tx(
-                `${formatBytes(scanResult.totalReclaimableBytes)} found`,
-                `Tìm thấy ${formatBytes(scanResult.totalReclaimableBytes)}`,
-              )}
-            </span>
-          )}
-          {scanResult?.elevatedScan ? (
-            <span
-              data-testid="deep-clean-admin-verified-badge"
-              className="inline-flex items-center gap-1 rounded-md bg-status-ready-soft px-2 py-0.5 text-[11px] font-medium text-status-ready"
-            >
-              <ShieldCheck className="h-3 w-3" weight="fill" />
-              <span>{tx("Admin Verified", "Đã quét quyền Admin")}</span>
-            </span>
-          ) : (
-            protectedTargetsCount > 0 &&
-            !cleaning && (
+      {/* Action toolbar: summary on the left, grouped secondary actions + primary CTA on the right */}
+      <div className="flex flex-col gap-2 rounded-xl border border-border-subtle bg-panel px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
+            <span>{tx("Cleanup Targets", "Hạng mục dọn dẹp")}</span>
+            {scanResult && (
+              <span className="rounded-md bg-recessed px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+                {tx(
+                  `${formatBytes(scanResult.totalReclaimableBytes)} found`,
+                  `Tìm thấy ${formatBytes(scanResult.totalReclaimableBytes)}`,
+                )}
+              </span>
+            )}
+            {scanResult?.elevatedScan && (
+              <span
+                data-testid="deep-clean-admin-verified-badge"
+                className="inline-flex items-center gap-1 rounded-md bg-status-ready-soft px-2 py-0.5 text-[11px] font-medium text-status-ready"
+              >
+                <ShieldCheck className="h-3 w-3" weight="fill" />
+                <span>{tx("Admin Verified", "Đã quét quyền Admin")}</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Segmented secondary actions */}
+            <div className="inline-flex h-8 items-stretch overflow-hidden rounded-lg border border-border-subtle bg-panel">
               <button
                 type="button"
-                data-testid="admin-scan-callout"
-                onClick={onRescanAdmin ?? onRescan}
+                onClick={onSelectRecommended}
+                disabled={scanning || cleaning || !scanResult}
+                title={tx(
+                  "Select the targets Kestrel recommends cleaning",
+                  "Chọn các mục Kestrel đề xuất dọn",
+                )}
+                className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-subtle-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Sparkle className="h-3.5 w-3.5 text-sky-text" />
+                <span>{tx("Select Safe", "Chọn an toàn")}</span>
+              </button>
+              <span aria-hidden className="w-px bg-border-subtle" />
+              <button
+                type="button"
+                onClick={onClearSelection}
+                disabled={scanning || cleaning || selectedIds.size === 0}
+                title={tx("Clear the current selection", "Bỏ chọn toàn bộ mục hiện tại")}
+                className="inline-flex cursor-pointer items-center px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {tx("Clear", "Bỏ chọn")}
+              </button>
+              <span aria-hidden className="w-px bg-border-subtle" />
+              <button
+                type="button"
+                data-testid="deep-clean-rescan-btn"
+                onClick={onRescan}
                 disabled={scanning || cleaning}
                 title={tx(
-                  "Scan protected Windows System Junk folders with Administrator permission (UAC)",
-                  "Quét thư mục rác hệ thống Windows được bảo vệ với quyền Quản trị (UAC)",
+                  "Rescan safe caches & Windows System Junk (Admin)",
+                  "Quét lại cache an toàn & rác hệ thống Windows (Admin)",
                 )}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-accent/45 bg-sky-soft px-2 py-0.5 text-[11px] font-medium text-sky-text transition-colors hover:border-sky-accent disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-subtle-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <ShieldCheck className="h-3 w-3" weight="duotone" />
+                <ArrowsClockwise
+                  className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {scanning ? tx("Scanning...", "Đang quét...") : tx("Rescan", "Quét lại")}
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="deep-clean-execute-btn"
+              onClick={onExecuteClean}
+              disabled={scanning || cleaning || selectedIds.size === 0}
+              className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg bg-cta px-3 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {cleaning ? (
+                <CircleNotch className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {cleaning
+                  ? tx("Cleaning...", "Đang dọn...")
+                  : tx("Clean Selected", "Dọn mục đã chọn")}
+              </span>
+              {!cleaning && (
+                <span className="rounded-md bg-cta-ink/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums">
+                  {formatBytes(selectedBytes)}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Admin callout gets its own row instead of crowding the action buttons */}
+        {!scanResult?.elevatedScan &&
+          protectedTargetsCount > 0 &&
+          !cleaning && (
+            <button
+              type="button"
+              data-testid="admin-scan-callout"
+              onClick={onRescanAdmin ?? onRescan}
+              disabled={scanning || cleaning}
+              title={tx(
+                "Scan protected Windows System Junk folders with Administrator permission (UAC)",
+                "Quét thư mục rác hệ thống Windows được bảo vệ với quyền Quản trị (UAC)",
+              )}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-sky-accent/40 bg-sky-soft px-2.5 py-1.5 text-[11.5px] font-medium text-sky-text transition-colors hover:border-sky-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" weight="duotone" />
                 <span>
                   {tx(
                     `${protectedTargetsCount} protected · Scan as Admin`,
                     `${protectedTargetsCount} mục được bảo vệ · Quét quyền Admin`,
                   )}
                 </span>
-              </button>
-            )
+              </span>
+              <span className="shrink-0 text-[11px] opacity-80">
+                {tx("Requires UAC →", "Cần quyền UAC →")}
+              </span>
+            </button>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onSelectRecommended}
-            disabled={scanning || cleaning || !scanResult}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
-          >
-            <Sparkle className="h-3.5 w-3.5 text-sky-text" />
-            <span>{tx("Select Safe", "Chọn an toàn")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClearSelection}
-            disabled={scanning || cleaning || selectedIds.size === 0}
-            className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
-          >
-            {tx("Clear", "Bỏ chọn")}
-          </button>
-          <button
-            type="button"
-            data-testid="deep-clean-rescan-btn"
-            onClick={onRescan}
-            disabled={scanning || cleaning}
-            title={tx(
-              "Rescan safe caches & Windows System Junk (Admin)",
-              "Quét lại cache an toàn & rác hệ thống Windows (Admin)",
-            )}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-subtle-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-accent disabled:opacity-50"
-          >
-            <ArrowsClockwise
-              className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`}
-            />
-            <span>
-              {scanning ? tx("Scanning...", "Đang quét...") : tx("Rescan", "Quét lại")}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-testid="deep-clean-execute-btn"
-            onClick={onExecuteClean}
-            disabled={scanning || cleaning || selectedIds.size === 0}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-accent disabled:opacity-50"
-          >
-            {cleaning ? (
-              <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {cleaning
-                ? tx("Cleaning...", "Đang dọn...")
-                : tx(
-                    `Clean Selected (${formatBytes(selectedBytes)})`,
-                    `Dọn mục đã chọn (${formatBytes(selectedBytes)})`,
-                  )}
-            </span>
-          </button>
-        </div>
       </div>
 
       {/* Live Cleanup Progress Bar */}
