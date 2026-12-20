@@ -4,6 +4,11 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.10.7] - 2026-12-20
+
+### Added
+- **Jump Live Streams Back to the Live Edge (`media/win.rs`, `media/mock.rs`, `commands.rs`, `lib.rs`, `tauri.ts`, `Island.tsx`, `IslandMediaCard.tsx`)**: Live streams report no duration, so the Island kept the animated wave and locked the timeline; after pausing and resuming, a stream could drift minutes behind and there was no way to catch up. The wave row now carries a **LIVE** button that calls the new `control_media_seek_to_live` command, which seeks a hair behind SMTC's timeline end (`TryChangePlaybackPositionAsync`) so the player jumps back to the newest content. Players that expose no live position or reject the seek surface a clear error.
+
 ## [0.10.6] - 2026-12-19
 
 ### Improved
