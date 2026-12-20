@@ -1587,6 +1587,14 @@ export async function controlMediaSeek(
   });
 }
 
+/** Jumps a live stream back to its newest point (the live edge). */
+export async function controlMediaSeekToLive(): Promise<MediaSessionInfo | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<MediaSessionInfo>("control_media_seek_to_live");
+}
+
 export async function controlMediaPrevious(): Promise<MediaSessionInfo | null> {
   if (!isTauriRuntime()) {
     return null;

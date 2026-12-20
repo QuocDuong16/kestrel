@@ -54,9 +54,15 @@ impl Default for MediaSessionInfo {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub use mock::{media_next, media_play_pause, media_previous, media_seek, query_media_session};
+pub use mock::{
+    media_next, media_play_pause, media_previous, media_seek, media_seek_to_live,
+    query_media_session,
+};
 #[cfg(target_os = "windows")]
-pub use win::{media_next, media_play_pause, media_previous, media_seek, query_media_session};
+pub use win::{
+    media_next, media_play_pause, media_previous, media_seek, media_seek_to_live,
+    query_media_session,
+};
 
 /// Formats raw Windows SMTC `SourceAppUserModelId` into a clean display label.
 #[cfg(any(target_os = "windows", test))]

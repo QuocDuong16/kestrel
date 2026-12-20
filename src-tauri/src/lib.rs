@@ -198,6 +198,7 @@ pub fn run() {
             commands::get_media_status,
             commands::control_media_play_pause,
             commands::control_media_seek,
+            commands::control_media_seek_to_live,
             commands::control_media_next,
             commands::control_media_previous,
             commands::list_installed_apps,

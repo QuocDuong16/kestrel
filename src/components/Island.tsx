@@ -33,6 +33,7 @@ import {
   controlMediaPlayPause,
   controlMediaPrevious,
   controlMediaSeek,
+  controlMediaSeekToLive,
   convertShelfItems,
   copyShelfItems,
   dismissInterceptDownload,
@@ -910,6 +911,25 @@ export function Island() {
     },
     [applyIncomingMedia, media.durationSeconds, showToast],
   );
+
+  // Live streams have no fixed duration, so seeking by seconds is impossible. Instead we jump
+  // the player back to the live edge, which catches a paused-then-resumed stream up to newest.
+  const handleMediaSeekToLive = useCallback(async () => {
+    mediaOptimisticLockUntilRef.current = Date.now() + OPTIMISTIC_MEDIA_LOCK_MS;
+    try {
+      const updated = await controlMediaSeekToLive();
+      mediaOptimisticLockUntilRef.current = 0;
+      if (updated) {
+        applyIncomingMedia(updated, true);
+      }
+    } catch (err) {
+      mediaOptimisticLockUntilRef.current = 0;
+      showToast({
+        kind: "error",
+        title: err instanceof Error ? err.message : "Cannot jump to live",
+      });
+    }
+  }, [applyIncomingMedia, showToast]);
 
   const handleMediaStep = useCallback(
     async (direction: "next" | "previous") => {
@@ -2275,6 +2295,13 @@ export function Island() {
                   onSeek={(secs) => {
                     void handleMediaSeek(secs);
                   }}
+                  onSeekToLive={
+                    media.active && media.durationSeconds === null
+                      ? () => {
+                          void handleMediaSeekToLive();
+                        }
+                      : undefined
+                  }
                   onPlayPause={() => {
                     void handleMediaPlayPause();
                   }}

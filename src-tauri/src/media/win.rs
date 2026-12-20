@@ -375,6 +375,40 @@ pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
     Ok(query_media_session())
 }
 
+/// Jumps a live stream back to its newest point (the live edge).
+///
+/// Live streams have no fixed duration, so the Island hides the regular seek bar and there is
+/// nothing to scrub to. SMTC still reports the timeline end as the live edge, so seeking just
+/// behind it catches the stream up after a pause.
+pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
+    let _com = ComMtaGuard::enter();
+    let session =
+        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+
+    let timeline = session
+        .GetTimelineProperties()
+        .map_err(|err| format!("SMTC timeline unavailable: {err}"))?;
+    let start_ticks = timeline.StartTime().map(|t| t.duration).unwrap_or(0);
+    let end_ticks = timeline.EndTime().map(|t| t.duration).unwrap_or(0);
+    if end_ticks <= start_ticks {
+        return Err("This stream does not expose a live position to jump to.".to_string());
+    }
+
+    // Aim a hair behind the live edge so the player accepts the seek instead of rejecting it.
+    let target_ticks = end_ticks.saturating_sub(TICKS_PER_SECOND / 2);
+    let accepted = session
+        .TryChangePlaybackPositionAsync(target_ticks)
+        .map_err(|err| format!("SMTC live seek failed: {err}"))?
+        .join()
+        .map_err(|err| format!("SMTC live seek join failed: {err}"))?;
+    if !accepted {
+        return Err("The player rejected the jump back to live.".to_string());
+    }
+
+    std::thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session())
+}
+
 pub fn media_next() -> Result<MediaSessionInfo, String> {
     let _com = ComMtaGuard::enter();
     let session =

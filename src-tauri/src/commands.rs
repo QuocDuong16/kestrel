@@ -21,7 +21,7 @@ use crate::health::{
 };
 use crate::media::{
     MediaPlaybackState, MediaSessionInfo, media_next, media_play_pause, media_previous, media_seek,
-    query_media_session,
+    media_seek_to_live, query_media_session,
 };
 use crate::settings::{
     AppSettings, IslandPosition, SettingsStore, normalize_capture_shortcut,
@@ -530,6 +530,15 @@ pub async fn control_media_seek(
     let updated = tokio::task::spawn_blocking(move || media_seek(position_secs))
         .await
         .map_err(|err| format!("media seek task failed: {err}"))??;
+    crate::media::emit_media_snapshot(&app, &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn control_media_seek_to_live(app: AppHandle) -> Result<MediaSessionInfo, String> {
+    let updated = tokio::task::spawn_blocking(media_seek_to_live)
+        .await
+        .map_err(|err| format!("media live seek task failed: {err}"))??;
     crate::media::emit_media_snapshot(&app, &updated);
     Ok(updated)
 }

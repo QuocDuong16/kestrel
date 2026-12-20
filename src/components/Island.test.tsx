@@ -931,6 +931,38 @@ describe("Island", () => {
     });
   });
 
+  it("jumps a live stream back to the live edge instead of seeking by seconds", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getMediaStatus").mockResolvedValue({
+      active: true,
+      title: "Lofi Girl live",
+      artist: "",
+      sourceApp: "YouTube",
+      playbackState: "playing",
+      canNext: false,
+      canPrevious: false,
+      thumbnailDataUrl: null,
+      positionSeconds: 120,
+      durationSeconds: null,
+    });
+    const liveSpy = vi
+      .spyOn(tauriBridge, "controlMediaSeekToLive")
+      .mockResolvedValue(null);
+
+    render(<Island />);
+    expect(await screen.findByTestId("island-media-pill")).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByTestId("dynamic-island"));
+
+    // A live stream has no duration: no scrub bar, but a LIVE jump button.
+    expect(
+      screen.queryByTestId("island-media-timeline"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("island-media-live-btn"));
+    await waitFor(() => {
+      expect(liveSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("hides the activity tab switcher in pure idle mode", async () => {
     vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
 

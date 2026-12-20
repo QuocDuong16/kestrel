@@ -42,6 +42,17 @@ pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
     Ok(query_media_session())
 }
 
+pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
+    if let Ok(mut guard) = mock_session().lock()
+        && guard.active
+    {
+        // Live streams have no duration; jumping to live keeps the mock position at the end.
+        guard.position_seconds = guard.duration_seconds;
+    }
+    debug!("media/mock: jumped back to live edge");
+    Ok(query_media_session())
+}
+
 pub fn media_next() -> Result<MediaSessionInfo, String> {
     debug!("media/mock: skipped to next track");
     Ok(query_media_session())

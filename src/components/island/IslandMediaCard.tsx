@@ -61,6 +61,8 @@ interface IslandMediaCardProps {
   onTogglePin: () => void;
   onStep: (direction: "next" | "previous") => void;
   onSeek?: (positionSecs: number) => void;
+  /** Jumps a live stream back to its newest point; shown when the stream has no seekable duration. */
+  onSeekToLive?: () => void;
   onPlayPause: () => void;
   onDownloadMedia: () => void;
   onOpenDashboard: (tab: DashboardTab) => void;
@@ -83,6 +85,7 @@ export function IslandMediaCard({
   onTogglePin,
   onStep,
   onSeek,
+  onSeekToLive,
   onPlayPause,
   onDownloadMedia,
   onOpenDashboard,
@@ -311,7 +314,27 @@ export function IslandMediaCard({
             )}
           </div>
 
-          <span className="shrink-0 text-island-ink-faint">{media.sourceApp}</span>
+          {onSeekToLive ? (
+            <button
+              type="button"
+              data-testid="island-media-live-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onSeekToLive();
+              }}
+              aria-label={tx("Jump to live", "Nhảy về live")}
+              title={tx(
+                "Jump back to the newest point of this stream",
+                "Nhảy về điểm mới nhất của luồng stream",
+              )}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-island-chip-border bg-island-chip px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-island-ink-secondary transition-colors hover:border-island-sunset/45 hover:bg-island-sunset/15 hover:text-island-ink"
+            >
+              <span className="h-1 w-1 rounded-full bg-island-sunset" />
+              LIVE
+            </button>
+          ) : (
+            <span className="shrink-0 text-island-ink-faint">{media.sourceApp}</span>
+          )}
         </div>
       )}
 
