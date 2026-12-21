@@ -9,6 +9,7 @@ import {
   Microphone,
   MicrophoneSlash,
   Paperclip,
+  Broadcast,
   SpeakerHigh,
   SpeakerSlash,
   Stop,
@@ -28,6 +29,7 @@ import type {
   RecordingStatus,
   ShelfItem,
   SystemHudEvent,
+  TraceStatusSnapshot,
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
 import { KestrelMark } from "../KestrelMark";
@@ -42,6 +44,7 @@ interface IslandSideNotchProps {
   primaryItem: DownloadItem | null;
   hudEvent?: SystemHudEvent | null;
   recording?: RecordingStatus | null;
+  activeTrace?: TraceStatusSnapshot | null;
   privacy?: PrivacySnapshot | null;
   toast: IslandToast | null;
   hasMedia: boolean;
@@ -50,6 +53,7 @@ interface IslandSideNotchProps {
   shelfItems: ShelfItem[];
   focusTimer: FocusTimerState;
   onStopRecording?: () => void;
+  onFinishTrace?: () => void;
   onStartDrag: (event: React.MouseEvent) => void;
 }
 
@@ -67,6 +71,7 @@ export function IslandSideNotch({
   primaryItem,
   hudEvent = null,
   recording = null,
+  activeTrace = null,
   privacy = null,
   toast,
   hasMedia,
@@ -75,6 +80,7 @@ export function IslandSideNotch({
   shelfItems,
   focusTimer,
   onStopRecording,
+  onFinishTrace,
   onStartDrag,
 }: IslandSideNotchProps) {
   const { tx } = useI18n();
@@ -146,6 +152,41 @@ export function IslandSideNotch({
         ) : (
           dragGrip
         )}
+      </motion.div>
+    );
+  }
+
+  if (activeTrace?.active) {
+    const m = Math.floor(activeTrace.elapsedSecs / 60)
+      .toString()
+      .padStart(2, "0");
+    const s = (activeTrace.elapsedSecs % 60).toString().padStart(2, "0");
+    return (
+      <motion.div
+        key="notch-tracing"
+        data-testid="island-side-notch"
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full flex-col items-center justify-between py-2.5"
+      >
+        <Broadcast className="h-4 w-4 text-island-sky" weight="bold" />
+        <span className="font-mono text-[11px] font-bold tabular-nums text-island-ink">
+          {m}:{s}
+        </span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onFinishTrace?.();
+          }}
+          aria-label="Finish installation trace"
+          title={tx("Finish & save trace", "Hoàn tất & lưu theo dõi")}
+          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-island-sky-soft text-island-sky transition-colors hover:bg-island-sky hover:text-island-cta-ink"
+        >
+          <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+        </button>
       </motion.div>
     );
   }

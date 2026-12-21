@@ -7,6 +7,7 @@ import {
   Paperclip,
   PushPin,
   PushPinSlash,
+  Broadcast,
   Sparkle,
   Stop,
   Timer,
@@ -20,6 +21,7 @@ import type {
   RecordingStatus,
   SystemGlance,
   SystemStatus,
+  TraceStatusSnapshot,
 } from "../../lib/tauri";
 import { KestrelMark } from "../KestrelMark";
 import { SystemGlanceStrip } from "../SystemGlanceStrip";
@@ -31,6 +33,7 @@ interface IslandIdleCardProps {
   glance: SystemGlance | null;
   privacy?: PrivacySnapshot | null;
   recording?: RecordingStatus | null;
+  activeTrace?: TraceStatusSnapshot | null;
   pinned: boolean;
   shelfCount: number;
   boosting: boolean;
@@ -39,6 +42,7 @@ interface IslandIdleCardProps {
   onCaptureScreen: () => void;
   onToggleMicMute?: () => void;
   onStopRecording?: () => void;
+  onFinishTrace?: () => void;
   onOpenShelf: () => void;
   onOpenFocus: () => void;
   focusActiveLabel?: string | null;
@@ -53,6 +57,7 @@ export function IslandIdleCard({
   glance,
   privacy = null,
   recording = null,
+  activeTrace = null,
   pinned,
   shelfCount,
   boosting,
@@ -61,6 +66,7 @@ export function IslandIdleCard({
   onCaptureScreen,
   onToggleMicMute,
   onStopRecording,
+  onFinishTrace,
   onOpenShelf,
   onOpenFocus,
   focusActiveLabel,
@@ -101,6 +107,27 @@ export function IslandIdleCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {activeTrace?.active && onFinishTrace && (
+            <button
+              type="button"
+              data-testid="island-card-finish-trace-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onFinishTrace();
+              }}
+              title={tx(
+                `Finish tracing ${activeTrace.appName} (+${activeTrace.filesDetected + activeTrace.dirsDetected} items)`,
+                `Hoàn tất theo dõi ${activeTrace.appName} (+${activeTrace.filesDetected + activeTrace.dirsDetected} mục)`,
+              )}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-island-cta-ink"
+            >
+              <Broadcast className="h-3.5 w-3.5 shrink-0" weight="bold" />
+              <span className="tabular-nums">
+                +{activeTrace.filesDetected + activeTrace.dirsDetected} ·{" "}
+                {tx("Finish", "Xong")}
+              </span>
+            </button>
+          )}
           {isRecording && onStopRecording && (
             <button
               type="button"

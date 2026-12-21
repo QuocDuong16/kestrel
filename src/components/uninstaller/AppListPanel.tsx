@@ -3,6 +3,7 @@ import {
   CircleNotch,
   DotsThreeVertical,
   MagnifyingGlass,
+  Broadcast,
   Sparkle,
   Trash,
 } from "@phosphor-icons/react";
@@ -10,7 +11,7 @@ import type { MouseEvent } from "react";
 
 import { formatBytes } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
-import type { InstalledApp } from "../../lib/tauri";
+import type { InstalledApp, TracedProgram } from "../../lib/tauri";
 import { AppIconBadge } from "./UninstallerShared";
 import {
   SELECT_CLASS,
@@ -19,13 +20,13 @@ import {
   isKnownStoreBloatware,
   type SizeFilter,
   type SortOrder,
-  type UninstallerSubTab,
 } from "./types";
 
 interface AppListPanelProps {
-  subTab: Exclude<UninstallerSubTab, "shortcuts">;
+  subTab: "desktop" | "store";
   loading: boolean;
   filteredApps: InstalledApp[];
+  tracedByAppId?: Map<string, TracedProgram>;
   publishers: string[];
   searchQuery: string;
   publisherFilter: string;
@@ -53,6 +54,7 @@ export function AppListPanel({
   subTab,
   loading,
   filteredApps,
+  tracedByAppId,
   publishers,
   searchQuery,
   publisherFilter,
@@ -316,6 +318,15 @@ export function AppListPanel({
                       {bloat && (
                         <span className="shrink-0 rounded bg-sunset-soft px-1.5 py-0.5 text-[11px] font-medium text-sunset-text">
                           Bloatware
+                        </span>
+                      )}
+                      {tracedByAppId?.has(app.id) && (
+                        <span
+                          data-testid={`app-traced-badge-${app.id}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-soft px-1.5 py-0.5 text-[11px] font-medium text-sky-text"
+                        >
+                          <Broadcast className="h-3 w-3" />
+                          <span>{tx("Traced", "Đã theo dõi")}</span>
                         </span>
                       )}
                       {app.displayVersion && (

@@ -974,4 +974,124 @@ describe("Island", () => {
       screen.queryByTestId("island-activity-tabs"),
     ).not.toBeInTheDocument();
   });
+
+  it("shows live Installation Monitor tracing pill on Dynamic Island and finishes with 1 click", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    vi.spyOn(tauriBridge, "getActiveTraceStatus").mockResolvedValue({
+      active: true,
+      sessionId: "trace-island-1",
+      appName: "OBS Studio",
+      installerPath: "C:\\Downloads\\OBS-Setup.exe",
+      mode: "installer",
+      startedAtMs: Date.now() - 42_000,
+      elapsedSecs: 42,
+      filesDetected: 118,
+      dirsDetected: 14,
+      watchedRoots: ["C:\\Program Files"],
+      installerExited: false,
+    });
+    const finishSpy = vi
+      .spyOn(tauriBridge, "finishInstallTrace")
+      .mockResolvedValue({
+        id: "trace-island-1",
+        displayName: "OBS Studio",
+        publisher: "OBS Project",
+        displayVersion: "30.2.3",
+        installerPath: "C:\\Downloads\\OBS-Setup.exe",
+        iconDataUrl: null,
+        matchedAppId: null,
+        installLocation: "C:\\Program Files\\obs-studio",
+        uninstallString: null,
+        tracedAtMs: Date.now(),
+        durationSecs: 42,
+        files: [],
+        registryEntries: [],
+        totalSizeBytes: 0,
+      });
+
+    render(<Island />);
+
+    const pill = await screen.findByTestId("island-tracing-pill");
+    expect(pill).toHaveTextContent("+132");
+    expect(pill).toHaveTextContent("00:42");
+
+    fireEvent.click(screen.getByTestId("island-finish-trace-btn"));
+    await waitFor(() => {
+      expect(finishSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("offers 1-click Install & Trace on completed .exe downloads in IslandCompletedCard", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    let progressCb: ((snap: tauriBridge.DownloadsSnapshot) => void) | null =
+      null;
+    vi.spyOn(tauriBridge, "onDownloadsProgress").mockImplementation(
+      async (handler) => {
+        progressCb = handler;
+        return () => {};
+      },
+    );
+    const startTraceSpy = vi
+      .spyOn(tauriBridge, "startInstallTrace")
+      .mockResolvedValue({
+        active: true,
+        sessionId: "trace-dl-1",
+        appName: "OBS Setup",
+        installerPath: "C:\\Users\\demo\\Downloads\\OBS-Setup.exe",
+        mode: "installer",
+        startedAtMs: Date.now(),
+        elapsedSecs: 0,
+        filesDetected: 5,
+        dirsDetected: 1,
+        watchedRoots: ["C:\\Program Files"],
+        installerExited: false,
+      });
+
+    render(<Island />);
+    await waitFor(() => {
+      expect(progressCb).not.toBeNull();
+    });
+
+    const completedExe: tauriBridge.DownloadItem = {
+      id: "dl-exe-1",
+      gid: "dl-exe-1",
+      engine: "aria2",
+      url: "https://example.com/OBS-Setup.exe",
+      filename: "OBS-Setup.exe",
+      saveDir: "C:\\Users\\demo\\Downloads",
+      filePath: "C:\\Users\\demo\\Downloads\\OBS-Setup.exe",
+      totalBytes: 85_000_000,
+      completedBytes: 85_000_000,
+      speedBytesPerSec: 0,
+      progress: 100,
+      etaSeconds: null,
+      connections: 0,
+      status: "complete",
+      errorMessage: null,
+      createdAtMs: Date.now(),
+    };
+
+    progressCb!({
+      items: [completedExe],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 100,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    const island = screen.getByTestId("dynamic-island");
+    fireEvent.mouseEnter(island);
+
+    const traceBtn = await screen.findByTestId("island-completed-install-trace");
+    fireEvent.click(traceBtn);
+
+    await waitFor(() => {
+      expect(startTraceSpy).toHaveBeenCalledWith({
+        mode: "installer",
+        installerPath: "C:\\Users\\demo\\Downloads\\OBS-Setup.exe",
+      });
+    });
+  });
 });

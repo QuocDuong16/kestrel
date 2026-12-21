@@ -14,6 +14,7 @@ import {
   MicrophoneSlash,
   Paperclip,
   Power,
+  Broadcast,
   SpeakerHigh,
   SpeakerLow,
   SpeakerSlash,
@@ -37,6 +38,7 @@ import type {
   RecordingStatus,
   ShelfItem,
   SystemHudEvent,
+  TraceStatusSnapshot,
 } from "../../lib/tauri";
 import { AudioVisualizer } from "../AudioVisualizer";
 import { KestrelMark } from "../KestrelMark";
@@ -71,6 +73,7 @@ interface IslandCompactPillsProps {
   hudEvent?: SystemHudEvent | null;
   postActionCountdown?: PostActionCountdownEvent | null;
   recording?: RecordingStatus | null;
+  activeTrace?: TraceStatusSnapshot | null;
   privacy?: PrivacySnapshot | null;
   toast: IslandToast | null;
   hasMedia: boolean;
@@ -85,6 +88,7 @@ interface IslandCompactPillsProps {
   onHudToggleMute?: () => void;
   onToggleMicMute?: () => void;
   onStopRecording?: () => void;
+  onFinishTrace?: () => void;
   onCancelPostAction?: () => void;
 }
 
@@ -98,6 +102,7 @@ export function IslandCompactPills({
   hudEvent = null,
   postActionCountdown = null,
   recording = null,
+  activeTrace = null,
   privacy = null,
   toast,
   hasMedia,
@@ -112,6 +117,7 @@ export function IslandCompactPills({
   onHudToggleMute,
   onToggleMicMute,
   onStopRecording,
+  onFinishTrace,
   onCancelPostAction,
 }: IslandCompactPillsProps) {
   const { tx } = useI18n();
@@ -217,6 +223,41 @@ export function IslandCompactPills({
             <span>{tx("Stop", "Dừng")}</span>
           </button>
         )}
+      </motion.div>
+    );
+  }
+
+  if (activeTrace?.active) {
+    const totalCount = activeTrace.filesDetected + activeTrace.dirsDetected;
+    return (
+      <motion.div
+        key="pill-tracing"
+        data-testid="island-tracing-pill"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.94 }}
+        transition={{ duration: 0.14, ease: "easeOut" }}
+        className="flex h-full w-full items-center justify-between gap-2 px-3"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-island-sky motion-reduce:animate-none" />
+          <Broadcast className="h-3.5 w-3.5 shrink-0 text-island-sky" weight="bold" />
+          <span className="truncate font-mono text-[11.5px] font-semibold tabular-nums text-island-ink">
+            +{totalCount} · {formatRecTime(activeTrace.elapsedSecs)}
+          </span>
+        </div>
+        <button
+          type="button"
+          data-testid="island-finish-trace-btn"
+          onClick={(event) => {
+            event.stopPropagation();
+            onFinishTrace?.();
+          }}
+          aria-label="Finish installation trace"
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full bg-island-sky-soft px-2.5 text-[11px] font-semibold text-island-sky transition-colors hover:bg-island-sky hover:text-island-cta-ink"
+        >
+          {tx("Finish", "Xong")}
+        </button>
       </motion.div>
     );
   }

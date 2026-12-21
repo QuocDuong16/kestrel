@@ -530,4 +530,159 @@ describe("UninstallerView", () => {
       await screen.findByText(/Batch Uninstall Complete \(2\/2\)/i),
     ).toBeInTheDocument();
   });
+
+  it("starts and finishes an Installation Monitor trace, displays Traced badges, and uninstalls using scanTracedLeftovers", async () => {
+    const sampleTrace: tauriBridge.TracedProgram = {
+      id: "trace-vlc-1",
+      displayName: "VLC media player",
+      publisher: "VideoLAN",
+      displayVersion: "3.0.21",
+      installerPath: "C:\\Downloads\\vlc-3.0.21-win64.exe",
+      iconDataUrl: null,
+      matchedAppId: "hklm-vlc",
+      installLocation: "C:\\Program Files\\VideoLAN\\VLC",
+      uninstallString: "\"C:\\Program Files\\VideoLAN\\VLC\\uninstall.exe\"",
+      tracedAtMs: 1_700_000_000_000,
+      durationSecs: 24,
+      files: [
+        {
+          path: "C:\\Program Files\\VideoLAN\\VLC",
+          isDir: true,
+          sizeBytes: 120_000_000,
+          childCount: 84,
+        },
+        {
+          path: "C:\\Users\\dev\\Desktop\\VLC.lnk",
+          isDir: false,
+          sizeBytes: 1_400,
+          childCount: 0,
+        },
+      ],
+      registryEntries: [
+        {
+          path: "HKLM\\SOFTWARE\\VideoLAN\\VLC",
+          valueName: null,
+          isKey: true,
+        },
+      ],
+      totalSizeBytes: 120_001_400,
+    };
+
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue(SAMPLE_APPS);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    const listTracedSpy = vi
+      .spyOn(tauriBridge, "listTracedPrograms")
+      .mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "getActiveTraceStatus").mockResolvedValue(
+      tauriBridge.EMPTY_TRACE_STATUS,
+    );
+    const startTraceSpy = vi
+      .spyOn(tauriBridge, "startInstallTrace")
+      .mockResolvedValue({
+        active: true,
+        sessionId: "trace-vlc-1",
+        appName: "VLC media player",
+        installerPath: null,
+        mode: "manual",
+        startedAtMs: Date.now(),
+        elapsedSecs: 5,
+        filesDetected: 32,
+        dirsDetected: 4,
+        watchedRoots: ["C:\\Program Files"],
+        installerExited: false,
+      });
+    const finishTraceSpy = vi
+      .spyOn(tauriBridge, "finishInstallTrace")
+      .mockImplementation(async () => {
+        listTracedSpy.mockResolvedValue([sampleTrace]);
+        return sampleTrace;
+      });
+    const scanTracedSpy = vi
+      .spyOn(tauriBridge, "scanTracedLeftovers")
+      .mockResolvedValue({
+        appId: "hklm-vlc",
+        appName: "VLC media player",
+        scanMode: "moderate",
+        items: [
+          {
+            id: "traced-dir-1",
+            kind: "directory",
+            path: "C:\\Program Files\\VideoLAN\\VLC",
+            confidence: "high",
+            reason: "Recorded during traced installation",
+            sizeBytes: 120_000_000,
+          },
+        ],
+        skippedBlockedCount: 0,
+        totalReclaimableBytes: 120_000_000,
+        registryKeyCount: 0,
+        registryValueCount: 0,
+        folderCount: 1,
+        fileCount: 0,
+      });
+    vi.spyOn(tauriBridge, "savePendingUninstallSession").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "createPreUninstallRestorePoint").mockResolvedValue({
+      created: true,
+      note: "Restore point created.",
+    });
+    vi.spyOn(tauriBridge, "runNativeUninstaller").mockResolvedValue({
+      appId: "hklm-vlc",
+      launchedCommand: "uninstall.exe",
+      exitCode: 0,
+      succeeded: true,
+      message: "Uninstaller finished.",
+    });
+
+    render(<UninstallerView />);
+    expect(await screen.findByText("VLC media player")).toBeInTheDocument();
+
+    // Open Trace Install modal, switch to Manual Trace, start
+    fireEvent.click(screen.getByTestId("uninstaller-trace-install-btn"));
+    fireEvent.click(screen.getByRole("radio", { name: /Manual Trace/i }));
+    fireEvent.change(screen.getByLabelText("Program name"), {
+      target: { value: "VLC media player" },
+    });
+    fireEvent.click(screen.getByTestId("trace-modal-start-btn"));
+
+    await waitFor(() => {
+      expect(startTraceSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: "manual",
+          customName: "VLC media player",
+        }),
+      );
+    });
+
+    // Active trace banner appears with Finish & Save
+    expect(await screen.findByTestId("active-trace-banner")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("active-trace-finish-btn"));
+
+    await waitFor(() => {
+      expect(finishTraceSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Automatically switches to Traced Programs tab and shows saved trace
+    expect(
+      await screen.findByRole("button", { name: "Uninstall traced VLC media player" }),
+    ).toBeInTheDocument();
+
+    // Switch back to Desktop Apps -> matching app displays Traced badge
+    fireEvent.click(screen.getByRole("tab", { name: /Desktop Apps/i }));
+    expect(
+      await screen.findByTestId("app-traced-badge-hklm-vlc"),
+    ).toBeInTheDocument();
+
+    // Uninstall matching Desktop App -> Step 2 uses scanTracedLeftovers
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall VLC media player" }));
+    expect(await screen.findByText(/Uninstall VLC media player\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText(/Using Traced Installation Log/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Scan" }));
+
+    await waitFor(() => {
+      expect(scanTracedSpy).toHaveBeenCalledWith("trace-vlc-1", true, "moderate");
+    });
+  });
 });

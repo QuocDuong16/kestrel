@@ -18,6 +18,7 @@ import {
   Pause,
   Play,
   Power,
+  Broadcast,
   ArrowsClockwise,
   ArrowCounterClockwise,
   StackSimple,
@@ -50,6 +51,7 @@ import {
   setDownloadSpeedLimit,
   setMaxConcurrentDownloads,
   setPostDownloadAction,
+  startInstallTrace,
   type BridgeInfo,
   type DownloadItem,
   type DownloadsSnapshot,
@@ -186,6 +188,8 @@ export function DownloadsView({
   );
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [traceLaunchError, setTraceLaunchError] = useState<string | null>(null);
+  const [tracingItemId, setTracingItemId] = useState<string | null>(null);
   const [filenameOpen, setFilenameOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [qualityPreset, setQualityPreset] =
@@ -318,6 +322,46 @@ export function DownloadsView({
       // Ignore clipboard permission errors in restricted contexts.
     }
   }, []);
+
+  const handleInstallAndTraceDownload = useCallback(
+    async (item: DownloadItem) => {
+      const saveDir = item.saveDir?.trim();
+      const filename = item.filename?.trim();
+      if (!saveDir || !filename) {
+        setTraceLaunchError(
+          tx(
+            "Cannot locate downloaded installer path.",
+            "Không tìm thấy đường dẫn tệp cài đặt đã tải.",
+          ),
+        );
+        return;
+      }
+      const sep =
+        saveDir.includes("\\") || /^[A-Za-z]:/.test(saveDir) ? "\\" : "/";
+      const installerPath = `${saveDir.replace(/[\\/]+$/, "")}${sep}${filename}`;
+      setTraceLaunchError(null);
+      setTracingItemId(item.id);
+      try {
+        await startInstallTrace({
+          mode: "installer",
+          installerPath,
+        });
+        const notice = tx(
+          `Tracing ${filename} — finish from Dynamic Island or Uninstaller`,
+          `Đang theo dõi ${filename} — bấm Hoàn tất trên Island hoặc Gỡ ứng dụng`,
+        );
+        setClipboardNotice(notice);
+        window.setTimeout(() => {
+          setClipboardNotice((cur) => (cur === notice ? null : cur));
+        }, 5000);
+      } catch (err) {
+        setTraceLaunchError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setTracingItemId(null);
+      }
+    },
+    [tx],
+  );
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -774,13 +818,13 @@ export function DownloadsView({
         </div>
       )}
 
-      {(actionError || downloads.aria2Error) && (
+      {(actionError || downloads.aria2Error || traceLaunchError) && (
         <div
           role="alert"
           className="flex items-center gap-2 rounded-lg border border-status-error-border bg-status-error-soft px-3 py-2 text-xs text-status-error"
         >
           <WarningCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>{actionError ?? downloads.aria2Error}</span>
+          <span>{actionError ?? traceLaunchError ?? downloads.aria2Error}</span>
         </div>
       )}
 
@@ -1022,6 +1066,26 @@ export function DownloadsView({
                               ) : (
                                 <Pause className="h-3.5 w-3.5" />
                               )}
+                            </button>
+                          )}
+
+                          {isComplete && /\.(exe|msi)$/i.test(item.filename) && (
+                            <button
+                              type="button"
+                              data-testid="download-install-trace-btn"
+                              disabled={tracingItemId === item.id}
+                              onClick={() =>
+                                void handleInstallAndTraceDownload(item)
+                              }
+                              aria-label={`Install and trace ${item.filename}`}
+                              title={tx(
+                                "Launch installer under Kestrel Installation Monitor so it can be cleanly uninstalled later",
+                                "Chạy bộ cài dưới chế độ Theo dõi cài đặt của Kestrel để sau này gỡ sạch 100%",
+                              )}
+                              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-sky-accent/45 bg-sky-soft/60 px-2 text-[11px] font-semibold text-sky-text transition-colors hover:border-sky-accent hover:bg-sky-soft disabled:opacity-50"
+                            >
+                              <Broadcast className="h-3.5 w-3.5 shrink-0" weight="bold" />
+                              <span>{tx("Install & Trace", "Cài & Theo dõi")}</span>
                             </button>
                           )}
 

@@ -3,8 +3,11 @@ import {
   LinkBreak,
   Monitor,
   ArrowsClockwise,
+  Broadcast,
   ShieldCheck,
   ShoppingBag,
+  StopCircle,
+  X,
 } from "@phosphor-icons/react";
 import {
   useCallback,
@@ -17,26 +20,48 @@ import {
 
 import { useI18n } from "../lib/i18n";
 import {
+  cancelInstallTrace,
   checkMsiHealth,
   checkRunningProcesses,
   clearPendingUninstallSession,
   closeRunningProcesses,
   createPreUninstallRestorePoint,
+  deleteTracedProgram,
+  EMPTY_TRACE_STATUS,
   executeLeftoverCleanup,
+  exportTracedProgramJson,
+  finishInstallTrace,
+  getActiveTraceStatus,
+  importTracedProgramJson,
   listInstalledApps,
   listPendingUninstallSessions,
   listStoreApps,
+  listTracedPrograms,
+  onInstallTraceProgress,
   runNativeUninstaller,
   savePendingUninstallSession,
   scanAppLeftovers,
+  scanTracedLeftovers,
+  startInstallTrace,
+  updateTracedProgramItems,
   type CleanupReport,
   type InstalledApp,
   type PendingUninstallSession,
   type ScanMode,
+  type TracedFileEntry,
+  type TracedProgram,
+  type TracedRegistryEntry,
+  type TraceStartRequest,
+  type TraceStatusSnapshot,
 } from "../lib/tauri";
 import { BrokenShortcutsPanel } from "./BrokenShortcutsPanel";
 import { AppListPanel } from "./uninstaller/AppListPanel";
 import { BatchUninstallPanel } from "./uninstaller/BatchUninstallPanel";
+import { TraceInstallModal } from "./uninstaller/TraceInstallModal";
+import {
+  TraceInspectorModal,
+  TracedProgramsPanel,
+} from "./uninstaller/TracedProgramsPanel";
 import {
   AppContextMenu,
   ResumePendingBanner,
@@ -52,9 +77,12 @@ import {
   SUBTLE_BTN_CLASS,
   computeClampedMenuPosition,
   formatDisplayAppName,
+  formatTraceElapsed,
   isKnownStoreBloatware,
+  matchTracedProgramForApp,
   mergeCleanupReports,
   minKbForSizeFilter,
+  syntheticAppFromTrace,
   type AppMenuState,
   type SizeFilter,
   type SortOrder,
@@ -77,6 +105,17 @@ export function UninstallerView({
   const [storeApps, setStoreApps] = useState<InstalledApp[]>([]);
   const [storeLoaded, setStoreLoaded] = useState(false);
   const [loadingStore, setLoadingStore] = useState(false);
+  const [tracedPrograms, setTracedPrograms] = useState<TracedProgram[]>([]);
+  const [loadingTraced, setLoadingTraced] = useState(false);
+  const [activeTrace, setActiveTrace] =
+    useState<TraceStatusSnapshot>(EMPTY_TRACE_STATUS);
+  const [traceModalOpen, setTraceModalOpen] = useState(false);
+  const [traceBusy, setTraceBusy] = useState(false);
+  const [inspectingTrace, setInspectingTrace] = useState<TracedProgram | null>(
+    null,
+  );
+  const [savingTraceEdit, setSavingTraceEdit] = useState(false);
+  const [traceNotice, setTraceNotice] = useState<string | null>(null);
   const [pendingSessions, setPendingSessions] = useState<
     PendingUninstallSession[]
   >([]);
@@ -113,16 +152,30 @@ export function UninstallerView({
     }
   }, []);
 
+  const loadTracedList = useCallback(async () => {
+    setLoadingTraced(true);
+    try {
+      const list = await listTracedPrograms();
+      setTracedPrograms(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingTraced(false);
+    }
+  }, []);
+
   const loadAppsAndSessions = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [list, sessions] = await Promise.all([
+      const [list, sessions, traces] = await Promise.all([
         listInstalledApps(),
         listPendingUninstallSessions(),
+        listTracedPrograms().catch(() => []),
       ]);
       setApps(list);
       setPendingSessions(sessions);
+      setTracedPrograms(traces);
       if (storeLoaded) {
         const storeList = await listStoreApps();
         setStoreApps(storeList);
@@ -153,11 +206,18 @@ export function UninstallerView({
   useEffect(() => {
     let active = true;
     const pendingTarget = initialTargetRef.current;
-    void Promise.all([listInstalledApps(), listPendingUninstallSessions()])
-      .then(([list, sessions]) => {
+    void Promise.all([
+      listInstalledApps(),
+      listPendingUninstallSessions(),
+      listTracedPrograms().catch(() => []),
+      getActiveTraceStatus().catch(() => EMPTY_TRACE_STATUS),
+    ])
+      .then(([list, sessions, traces, traceStatus]) => {
         if (!active) return;
         setApps(list);
         setPendingSessions(sessions);
+        setTracedPrograms(traces);
+        setActiveTrace(traceStatus);
         setError(null);
         if (pendingTarget) {
           initialTargetRef.current = null;
@@ -233,8 +293,50 @@ export function UninstallerView({
     };
   }, [contextMenu]);
 
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let active = true;
+    void onInstallTraceProgress((snapshot) => {
+      if (!active) return;
+      setActiveTrace(snapshot);
+      if (!snapshot.active) {
+        void listTracedPrograms()
+          .then((list) => {
+            if (active) setTracedPrograms(list);
+          })
+          .catch(() => {});
+      }
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  const tracedByAppId = useMemo(() => {
+    const map = new Map<string, TracedProgram>();
+    for (const app of apps) {
+      const found = matchTracedProgramForApp(app, tracedPrograms);
+      if (found) {
+        map.set(app.id, found);
+      }
+    }
+    return map;
+  }, [apps, tracedPrograms]);
+
   const activeApps = subTab === "store" ? storeApps : apps;
-  const activeLoading = subTab === "store" ? loadingStore : loading;
+  const activeLoading =
+    subTab === "store"
+      ? loadingStore
+      : subTab === "traced"
+        ? loadingTraced
+        : loading;
 
   const publishers = useMemo(() => {
     const unique = new Set<string>();
@@ -441,30 +543,226 @@ export function UninstallerView({
     [],
   );
 
-  // Step 1: Open confirmation screen + check running processes & MSI health in parallel
-  const handleStartWizard = useCallback(async (app: InstalledApp) => {
+  const handleStartInstallTrace = useCallback(
+    async (request: TraceStartRequest) => {
+      setTraceBusy(true);
+      setError(null);
+      setTraceNotice(null);
+      try {
+        const snapshot = await startInstallTrace(request);
+        setActiveTrace(snapshot);
+        setTraceModalOpen(false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setTraceBusy(false);
+      }
+    },
+    [],
+  );
+
+  const handleFinishInstallTrace = useCallback(async () => {
+    setTraceBusy(true);
     setError(null);
-    setStage({
-      kind: "confirm-uninstall",
-      app,
-      processes: [],
-      msiHealth: null,
-      checkingProcesses: true,
-      createRestorePoint: true,
-      closeProcessesFirst: true,
-      busy: false,
-      busyLabel: "",
-    });
-    const [running, msiHealth] = await Promise.all([
-      checkRunningProcesses(app).catch(() => []),
-      checkMsiHealth(app).catch(() => null),
-    ]);
-    setStage((prev) =>
-      prev.kind === "confirm-uninstall" && prev.app.id === app.id
-        ? { ...prev, processes: running, msiHealth, checkingProcesses: false }
-        : prev,
-    );
+    try {
+      const saved = await finishInstallTrace();
+      setActiveTrace(EMPTY_TRACE_STATUS);
+      setTracedPrograms((prev) => [
+        saved,
+        ...prev.filter((p) => p.id !== saved.id),
+      ]);
+      setSubTab("traced");
+      setTraceNotice(
+        tx(
+          `Saved trace for "${saved.displayName}" (${saved.files.length} paths · ${saved.registryEntries.length} Registry entries).`,
+          `Đã lưu nhật ký "${saved.displayName}" (${saved.files.length} đường dẫn · ${saved.registryEntries.length} mục Registry).`,
+        ),
+      );
+      void loadAppsAndSessions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTraceBusy(false);
+    }
+  }, [loadAppsAndSessions, tx]);
+
+  const handleCancelInstallTrace = useCallback(async () => {
+    setTraceBusy(true);
+    setError(null);
+    try {
+      await cancelInstallTrace();
+      setActiveTrace(EMPTY_TRACE_STATUS);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTraceBusy(false);
+    }
   }, []);
+
+  const handleSaveTraceEdit = useCallback(
+    async (
+      traceId: string,
+      files: TracedFileEntry[],
+      registryEntries: TracedRegistryEntry[],
+    ) => {
+      setSavingTraceEdit(true);
+      setError(null);
+      try {
+        const updated = await updateTracedProgramItems(
+          traceId,
+          files,
+          registryEntries,
+        );
+        setTracedPrograms((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p)),
+        );
+        setInspectingTrace(updated);
+        setTraceNotice(
+          tx(
+            `Updated trace log for "${updated.displayName}".`,
+            `Đã cập nhật nhật ký của "${updated.displayName}".`,
+          ),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSavingTraceEdit(false);
+      }
+    },
+    [tx],
+  );
+
+  const handleDeleteTrace = useCallback(
+    async (traceId: string) => {
+      setError(null);
+      try {
+        await deleteTracedProgram(traceId);
+        setTracedPrograms((prev) => prev.filter((p) => p.id !== traceId));
+        setInspectingTrace((prev) => (prev?.id === traceId ? null : prev));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const handleExportTrace = useCallback(
+    async (program: TracedProgram) => {
+      setError(null);
+      try {
+        const savedPath = await exportTracedProgramJson(
+          program.id,
+          program.displayName,
+        );
+        if (savedPath) {
+          setTraceNotice(
+            tx(
+              `Exported trace log to ${savedPath}`,
+              `Đã xuất nhật ký ra ${savedPath}`,
+            ),
+          );
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [tx],
+  );
+
+  const handleImportTrace = useCallback(async () => {
+    setError(null);
+    try {
+      const imported = await importTracedProgramJson();
+      if (imported) {
+        setTracedPrograms((prev) => [imported, ...prev]);
+        setTraceNotice(
+          tx(
+            `Imported trace log for "${imported.displayName}".`,
+            `Đã nhập nhật ký của "${imported.displayName}".`,
+          ),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [tx]);
+
+  // Step 1: Open confirmation screen + check running processes & MSI health in parallel
+  const handleStartWizard = useCallback(
+    async (app: InstalledApp, explicitTrace?: TracedProgram | null) => {
+      const linkedTrace =
+        explicitTrace ?? matchTracedProgramForApp(app, tracedPrograms);
+      setError(null);
+      setStage({
+        kind: "confirm-uninstall",
+        app,
+        tracedProgram: linkedTrace,
+        processes: [],
+        msiHealth: null,
+        checkingProcesses: true,
+        createRestorePoint: true,
+        closeProcessesFirst: true,
+        busy: false,
+        busyLabel: "",
+      });
+      const [running, msiHealth] = await Promise.all([
+        checkRunningProcesses(app).catch(() => []),
+        checkMsiHealth(app).catch(() => null),
+      ]);
+      setStage((prev) =>
+        prev.kind === "confirm-uninstall" && prev.app.id === app.id
+          ? { ...prev, processes: running, msiHealth, checkingProcesses: false }
+          : prev,
+      );
+    },
+    [tracedPrograms],
+  );
+
+  const handleStartTracedUninstall = useCallback(
+    (program: TracedProgram) => {
+      setInspectingTrace(null);
+      const matchedInstalled =
+        (program.matchedAppId
+          ? apps.find((a) => a.id === program.matchedAppId)
+          : undefined) ??
+        apps.find(
+          (a) =>
+            a.displayName.trim().toLowerCase() ===
+            program.displayName.trim().toLowerCase(),
+        );
+
+      if (matchedInstalled) {
+        void handleStartWizard(matchedInstalled, program);
+        return;
+      }
+
+      const synthetic = syntheticAppFromTrace(program);
+      if (program.uninstallString) {
+        void handleStartWizard(synthetic, program);
+        return;
+      }
+
+      // No native uninstaller registered (e.g. portable app / plugin pack) -> jump directly to Step 2
+      setError(null);
+      setStage({
+        kind: "uninstall-and-scan",
+        sessionId: `trace-uninst-${Date.now()}`,
+        app: synthetic,
+        tracedProgram: program,
+        includeHeuristic: true,
+        resumedAfterReboot: false,
+        restorePointCreated: false,
+        restorePointNote: tx(
+          "No built-in uninstaller registered — using Traced Installation Log directly.",
+          "Không có trình gỡ cài đặt gốc — sử dụng trực tiếp Nhật ký theo dõi cài đặt.",
+        ),
+        nativeResult: null,
+        scanMode: "moderate",
+        scanning: false,
+      });
+    },
+    [apps, handleStartWizard, tx],
+  );
 
   // Helper that executes a read-only dry-run leftover scan and routes to Step 3 / Step 4 / Done
   const runScanIntoReview = useCallback(
@@ -474,8 +772,16 @@ export function UninstallerView({
       restorePointCreated: boolean,
       restorePointNote: string,
       scanMode: ScanMode,
+      tracedProgram?: TracedProgram | null,
+      includeHeuristic = true,
     ) => {
-      const scan = await scanAppLeftovers(app, scanMode);
+      const scan = tracedProgram
+        ? await scanTracedLeftovers(
+            tracedProgram.id,
+            includeHeuristic,
+            scanMode,
+          )
+        : await scanAppLeftovers(app, scanMode);
       const registryItems = scan.items.filter(
         (i) => i.kind === "registryKey" || i.kind === "registryValue",
       );
@@ -547,7 +853,13 @@ export function UninstallerView({
   const handleConfirmBeginUninstall = useCallback(
     async (forceSkipNative = false) => {
       if (stage.kind !== "confirm-uninstall") return;
-      const { app, processes, createRestorePoint, closeProcessesFirst } = stage;
+      const {
+        app,
+        tracedProgram,
+        processes,
+        createRestorePoint,
+        closeProcessesFirst,
+      } = stage;
       const sessionId = `uninst-${Date.now()}`;
       setError(null);
 
@@ -640,6 +952,8 @@ export function UninstallerView({
             rpCreated,
             rpNote,
             "moderate",
+            tracedProgram,
+            true,
           );
           return;
         }
@@ -665,6 +979,8 @@ export function UninstallerView({
             kind: "uninstall-and-scan",
             sessionId,
             app,
+            tracedProgram,
+            includeHeuristic: true,
             resumedAfterReboot: false,
             restorePointCreated: rpCreated,
             restorePointNote: rpNote,
@@ -678,6 +994,8 @@ export function UninstallerView({
             rpCreated,
             rpNote,
             "moderate",
+            tracedProgram,
+            true,
           );
           return;
         }
@@ -686,6 +1004,8 @@ export function UninstallerView({
           kind: "uninstall-and-scan",
           sessionId,
           app,
+          tracedProgram,
+          includeHeuristic: true,
           resumedAfterReboot: false,
           restorePointCreated: rpCreated,
           restorePointNote: rpNote,
@@ -752,6 +1072,8 @@ export function UninstallerView({
     const {
       sessionId,
       app,
+      tracedProgram,
+      includeHeuristic,
       restorePointCreated,
       restorePointNote,
       scanMode,
@@ -760,7 +1082,13 @@ export function UninstallerView({
     setStage({ ...stage, scanning: true });
 
     try {
-      const scan = await scanAppLeftovers(app, scanMode);
+      const scan = tracedProgram
+        ? await scanTracedLeftovers(
+            tracedProgram.id,
+            includeHeuristic ?? true,
+            scanMode,
+          )
+        : await scanAppLeftovers(app, scanMode);
       const registryItems = scan.items.filter(
         (i) => i.kind === "registryKey" || i.kind === "registryValue",
       );
@@ -1001,26 +1329,107 @@ export function UninstallerView({
           </span>
         </div>
 
-        {stage.kind === "list" && subTab !== "shortcuts" && (
-          <button
-            type="button"
-            onClick={() =>
-              void (subTab === "store"
-                ? loadStoreAppsList()
-                : loadAppsAndSessions())
-            }
-            disabled={activeLoading}
-            className={SUBTLE_BTN_CLASS}
-          >
-            <ArrowsClockwise
-              className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
-            />
-            <span>{tx("Refresh", "Làm mới")}</span>
-          </button>
+        {stage.kind === "list" && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="uninstaller-trace-install-btn"
+              disabled={activeTrace.active}
+              onClick={() => setTraceModalOpen(true)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+            >
+              <Broadcast className="h-3.5 w-3.5" weight="bold" />
+              <span>{tx("Trace Install...", "Cài & Theo dõi...")}</span>
+            </button>
+            {subTab !== "shortcuts" && (
+              <button
+                type="button"
+                onClick={() =>
+                  void (subTab === "store"
+                    ? loadStoreAppsList()
+                    : subTab === "traced"
+                      ? loadTracedList()
+                      : loadAppsAndSessions())
+                }
+                disabled={activeLoading}
+                className={SUBTLE_BTN_CLASS}
+              >
+                <ArrowsClockwise
+                  className={`h-3.5 w-3.5 text-ink-secondary ${activeLoading ? "animate-spin" : ""}`}
+                />
+                <span>{tx("Refresh", "Làm mới")}</span>
+              </button>
+            )}
+          </div>
         )}
       </header>
 
-      {/* Unified underline sub-tabs: Desktop Apps · Store Apps · Broken Shortcuts */}
+      {/* Live Installation Monitor Banner */}
+      {activeTrace.active && (
+        <div
+          data-testid="active-trace-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-accent/50 bg-sky-soft/45 px-4 py-2.5"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-accent opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-sky-accent" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
+                <span className="truncate">
+                  {tx(
+                    `Tracing installation: ${activeTrace.appName}`,
+                    `Đang theo dõi cài đặt: ${activeTrace.appName}`,
+                  )}
+                </span>
+                <span className="rounded bg-panel px-1.5 py-0.5 font-mono text-[11px] text-sky-text tabular-nums">
+                  {formatTraceElapsed(activeTrace.elapsedSecs)}
+                </span>
+                {activeTrace.installerExited && (
+                  <span className="rounded bg-status-ready-soft px-1.5 py-0.5 text-[11px] font-medium text-status-ready">
+                    {tx(
+                      "Installer exited — ready to finish",
+                      "Bộ cài đã đóng — sẵn sàng lưu",
+                    )}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
+                {tx(
+                  `+${activeTrace.filesDetected} files · +${activeTrace.dirsDetected} folders detected across ${activeTrace.watchedRoots.length} roots. Complete the setup wizard, then click Finish & Save.`,
+                  `Đã ghi +${activeTrace.filesDetected} tệp · +${activeTrace.dirsDetected} thư mục trên ${activeTrace.watchedRoots.length} vùng theo dõi. Hãy cài xong rồi bấm Hoàn tất & Lưu.`,
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-testid="active-trace-cancel-btn"
+              disabled={traceBusy}
+              onClick={() => void handleCancelInstallTrace()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-subtle-hover hover:text-ink disabled:opacity-50"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>{tx("Cancel", "Hủy")}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="active-trace-finish-btn"
+              disabled={traceBusy}
+              onClick={() => void handleFinishInstallTrace()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-cta px-3.5 text-xs font-semibold text-cta-ink transition-colors hover:bg-cta-hover disabled:opacity-50"
+            >
+              <StopCircle className="h-3.5 w-3.5" weight="fill" />
+              <span>{tx("Finish & Save Trace", "Hoàn tất & Lưu")}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unified underline sub-tabs: Desktop Apps · Store Apps · Traced Programs · Broken Shortcuts */}
       {stage.kind === "list" && (
         <div
           role="tablist"
@@ -1068,6 +1477,25 @@ export function UninstallerView({
           <button
             type="button"
             role="tab"
+            data-testid="uninstaller-traced-tab"
+            aria-selected={subTab === "traced"}
+            onClick={() => handleSelectSubTab("traced")}
+            className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
+              subTab === "traced"
+                ? "border-sky-accent text-ink"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <Broadcast className="h-3.5 w-3.5 shrink-0" />
+            <span>{tx("Traced Programs", "Đã theo dõi")}</span>
+            <span className="rounded-full bg-recessed px-1.5 py-0.5 text-[11px] tabular-nums text-ink-muted">
+              {tracedPrograms.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={subTab === "shortcuts"}
             onClick={() => handleSelectSubTab("shortcuts")}
             className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-xs font-medium transition-colors ${
@@ -1106,11 +1534,33 @@ export function UninstallerView({
         <BrokenShortcutsPanel />
       )}
 
-      {stage.kind === "list" && subTab !== "shortcuts" && (
+      {stage.kind === "list" && subTab === "traced" && (
+        <TracedProgramsPanel
+          programs={tracedPrograms}
+          loading={loadingTraced}
+          traceActive={activeTrace.active}
+          notice={traceNotice}
+          onOpenNewTrace={() => setTraceModalOpen(true)}
+          onInspect={(program) => setInspectingTrace(program)}
+          onUninstall={handleStartTracedUninstall}
+          onExport={(program) => {
+            void handleExportTrace(program);
+          }}
+          onImport={() => {
+            void handleImportTrace();
+          }}
+          onDelete={(id) => {
+            void handleDeleteTrace(id);
+          }}
+        />
+      )}
+
+      {stage.kind === "list" && (subTab === "desktop" || subTab === "store") && (
         <AppListPanel
           subTab={subTab}
           loading={activeLoading}
           filteredApps={filteredApps}
+          tracedByAppId={subTab === "desktop" ? tracedByAppId : undefined}
           publishers={publishers}
           searchQuery={searchQuery}
           publisherFilter={publisherFilter}
@@ -1195,6 +1645,9 @@ export function UninstallerView({
         <WizardUninstallScanStep
           stage={stage}
           onSelectMode={(mode) => setStage({ ...stage, scanMode: mode })}
+          onToggleIncludeHeuristic={(checked) =>
+            setStage({ ...stage, includeHeuristic: checked })
+          }
           onCancel={() => {
             void handleCancelWizard(stage.sessionId);
           }}
@@ -1249,6 +1702,27 @@ export function UninstallerView({
             void handleStartWizard(app);
           }}
           onForceScanOnly={handleForceScanOnly}
+        />
+      )}
+
+      {traceModalOpen && (
+        <TraceInstallModal
+          busy={traceBusy}
+          onClose={() => setTraceModalOpen(false)}
+          onStart={handleStartInstallTrace}
+        />
+      )}
+
+      {inspectingTrace && (
+        <TraceInspectorModal
+          program={inspectingTrace}
+          saving={savingTraceEdit}
+          onClose={() => setInspectingTrace(null)}
+          onSave={handleSaveTraceEdit}
+          onExport={(prog) => {
+            void handleExportTrace(prog);
+          }}
+          onUninstall={handleStartTracedUninstall}
         />
       )}
     </section>

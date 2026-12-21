@@ -433,10 +433,71 @@ fn is_allowed_app_uninstall_or_msi_leaf(key: &str) -> bool {
     false
 }
 
+fn is_allowed_hkcu_classes_leaf(key: &str) -> bool {
+    let Some(rest) = key.strip_prefix("HKCU\\SOFTWARE\\CLASSES\\") else {
+        return false;
+    };
+    let top = rest.split('\\').next().unwrap_or_default();
+    if top.len() < 3 {
+        return false;
+    }
+    const BLOCKED_CLASSES_TOP: &[&str] = &[
+        "*",
+        "CLSID",
+        "INTERFACE",
+        "TYPELIB",
+        "APPID",
+        "MIME",
+        "LOCAL SETTINGS",
+        "WOW6432NODE",
+        "SYSTEMFILEASSOCIATIONS",
+        "APPLICATIONS",
+        "DIRECTORY",
+        "DRIVE",
+        "FOLDER",
+        "ALLFILESYSTEMOBJECTS",
+        "UNKNOWN",
+        "MICROSOFT",
+        "WINDOWS",
+        "INSTALLER",
+        ".EXE",
+        ".DLL",
+        ".BAT",
+        ".CMD",
+        ".COM",
+        ".MSI",
+        ".LNK",
+        ".PS1",
+        ".REG",
+        ".SYS",
+        ".SCR",
+        ".VBS",
+        ".JS",
+        ".INF",
+        ".INI",
+        ".TXT",
+        ".HTML",
+        ".HTM",
+        ".PDF",
+        ".ZIP",
+        ".PNG",
+        ".JPG",
+        ".JPEG",
+        ".MP3",
+        ".MP4",
+    ];
+    !(BLOCKED_CLASSES_TOP.contains(&top)
+        || top.starts_with("MICROSOFT")
+        || top.starts_with("WINDOWS")
+        || top.starts_with("MS-")
+        || top.starts_with("APPX"))
+}
+
 /// Layer 1 Safety Blocklist for Windows Registry keys.
 /// Only allows specific third-party application subkeys under `HKCU\SOFTWARE\...` or `HKLM\SOFTWARE\...`
-/// (plus strictly validated third-party leaf entries under `Uninstall\<leaf>` and `Installer\Products\<32-HEX>`).
-/// Strictly forbids all root hives, `SYSTEM`, `SECURITY`, `SAM`, `HARDWARE`, `Classes`, `Policies`,
+/// (plus strictly validated third-party leaf entries under `Uninstall\<leaf>`, `Installer\Products\<32-HEX>`,
+/// and third-party ProgIDs/protocols under `HKCU\SOFTWARE\Classes\<leaf>`).
+/// Strictly forbids all root hives, `SYSTEM`, `SECURITY`, `SAM`, `HARDWARE`, `HKCR`, `Policies`,
 /// and ALL other `Microsoft` / `Windows` keys.
 pub fn is_blocked_registry_key(raw_key: &str) -> bool {
     let key = normalize_registry_key(raw_key);
@@ -444,7 +505,7 @@ pub fn is_blocked_registry_key(raw_key: &str) -> bool {
         return true;
     }
 
-    if is_allowed_app_uninstall_or_msi_leaf(&key) {
+    if is_allowed_app_uninstall_or_msi_leaf(&key) || is_allowed_hkcu_classes_leaf(&key) {
         return false;
     }
 
@@ -940,8 +1001,11 @@ where
 const ALLOWED_REGISTRY_VALUE_CONTAINERS: &[&str] = &[
     r"HKCU\SOFTWARE\CLASSES\LOCAL SETTINGS\SOFTWARE\MICROSOFT\WINDOWS\SHELL\MUICACHE",
     r"HKCU\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKCU\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUNONCE",
     r"HKLM\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKLM\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUNONCE",
     r"HKLM\SOFTWARE\WOW6432NODE\MICROSOFT\WINDOWS\CURRENTVERSION\RUN",
+    r"HKLM\SOFTWARE\WOW6432NODE\MICROSOFT\WINDOWS\CURRENTVERSION\RUNONCE",
     r"HKCU\SOFTWARE\MICROSOFT\WINDOWS NT\CURRENTVERSION\APPCOMPATFLAGS\COMPATIBILITY ASSISTANT\STORE",
 ];
 

@@ -3968,3 +3968,387 @@ export async function emptyRecycleBinNow(): Promise<EmptyRecycleBinResult> {
   }
   return invoke<EmptyRecycleBinResult>("empty_recycle_bin_now");
 }
+
+// ---------------------------------------------------------------------------
+// Installation Monitor (Traced Programs — Revo Pro style)
+// ---------------------------------------------------------------------------
+
+export type TraceMode = "installer" | "manual";
+
+export interface TraceStartRequest {
+  mode: TraceMode;
+  installerPath?: string | null;
+  customName?: string | null;
+  extraDrives?: string[];
+}
+
+export interface TraceStatusSnapshot {
+  active: boolean;
+  sessionId: string | null;
+  appName: string;
+  installerPath: string | null;
+  mode: TraceMode;
+  startedAtMs: number;
+  elapsedSecs: number;
+  filesDetected: number;
+  dirsDetected: number;
+  watchedRoots: string[];
+  installerExited: boolean;
+}
+
+export interface TracedFileEntry {
+  path: string;
+  isDir: boolean;
+  sizeBytes: number;
+  childCount: number;
+}
+
+export interface TracedRegistryEntry {
+  path: string;
+  valueName: string | null;
+  isKey: boolean;
+}
+
+export interface TracedProgram {
+  id: string;
+  displayName: string;
+  publisher: string | null;
+  displayVersion: string | null;
+  installerPath: string | null;
+  iconDataUrl: string | null;
+  matchedAppId: string | null;
+  installLocation: string | null;
+  uninstallString: string | null;
+  tracedAtMs: number;
+  durationSecs: number;
+  files: TracedFileEntry[];
+  registryEntries: TracedRegistryEntry[];
+  totalSizeBytes: number;
+}
+
+export const EMPTY_TRACE_STATUS: TraceStatusSnapshot = {
+  active: false,
+  sessionId: null,
+  appName: "",
+  installerPath: null,
+  mode: "installer",
+  startedAtMs: 0,
+  elapsedSecs: 0,
+  filesDetected: 0,
+  dirsDetected: 0,
+  watchedRoots: [],
+  installerExited: false,
+};
+
+let previewActiveTrace: TraceStatusSnapshot = { ...EMPTY_TRACE_STATUS };
+let previewTracedPrograms: TracedProgram[] = [
+  {
+    id: "trace-preview-obs",
+    displayName: "OBS Studio 30.2.3",
+    publisher: "OBS Project",
+    displayVersion: "30.2.3",
+    installerPath: "C:\\Users\\demo\\Downloads\\OBS-Studio-30.2.3-Windows-Installer.exe",
+    iconDataUrl: null,
+    matchedAppId: null,
+    installLocation: "C:\\Program Files\\obs-studio",
+    uninstallString: "C:\\Program Files\\obs-studio\\uninstall.exe",
+    tracedAtMs: Date.now() - 86_400_000,
+    durationSecs: 48,
+    files: [
+      {
+        path: "C:\\Program Files\\obs-studio",
+        isDir: true,
+        sizeBytes: 312_400_000,
+        childCount: 418,
+      },
+      {
+        path: "C:\\Users\\demo\\AppData\\Roaming\\obs-studio",
+        isDir: true,
+        sizeBytes: 18_900_000,
+        childCount: 27,
+      },
+      {
+        path: "C:\\Users\\demo\\Desktop\\OBS Studio.lnk",
+        isDir: false,
+        sizeBytes: 2_140,
+        childCount: 0,
+      },
+    ],
+    registryEntries: [
+      {
+        path: "HKLM\\SOFTWARE\\OBS Studio",
+        valueName: null,
+        isKey: true,
+      },
+      {
+        path: "HKCU\\Software\\OBS Studio",
+        valueName: null,
+        isKey: true,
+      },
+    ],
+    totalSizeBytes: 331_302_140,
+  },
+];
+
+export async function pickInstallerFile(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return "C:\\Users\\demo\\Downloads\\SampleApp-2.1.0-Setup.exe";
+  }
+  return invoke<string | null>("pick_installer_file");
+}
+
+export async function getActiveTraceStatus(): Promise<TraceStatusSnapshot> {
+  if (!isTauriRuntime()) {
+    if (!previewActiveTrace.active) {
+      return { ...EMPTY_TRACE_STATUS };
+    }
+    const elapsedSecs = Math.max(
+      0,
+      Math.floor((Date.now() - previewActiveTrace.startedAtMs) / 1000),
+    );
+    return {
+      ...previewActiveTrace,
+      elapsedSecs,
+      filesDetected: previewActiveTrace.filesDetected + elapsedSecs * 3,
+    };
+  }
+  return invoke<TraceStatusSnapshot>("get_active_trace_status");
+}
+
+export async function startInstallTrace(
+  request: TraceStartRequest,
+): Promise<TraceStatusSnapshot> {
+  if (!isTauriRuntime()) {
+    const appName =
+      request.customName?.trim() ||
+      request.installerPath?.split(/[\\/]/).pop()?.replace(/\.(exe|msi)$/i, "") ||
+      "Traced Application";
+    previewActiveTrace = {
+      active: true,
+      sessionId: `trace-preview-${Date.now()}`,
+      appName,
+      installerPath: request.installerPath ?? null,
+      mode: request.mode,
+      startedAtMs: Date.now(),
+      elapsedSecs: 0,
+      filesDetected: 14,
+      dirsDetected: 3,
+      watchedRoots: [
+        "C:\\Program Files",
+        "C:\\Program Files (x86)",
+        "C:\\ProgramData",
+        "C:\\Users\\demo\\AppData\\Local",
+        "C:\\Users\\demo\\AppData\\Roaming",
+        ...(request.extraDrives ?? []),
+      ],
+      installerExited: false,
+    };
+    return { ...previewActiveTrace };
+  }
+  return invoke<TraceStatusSnapshot>("start_install_trace", { request });
+}
+
+export async function finishInstallTrace(): Promise<TracedProgram> {
+  if (!isTauriRuntime()) {
+    const active = previewActiveTrace;
+    const created: TracedProgram = {
+      id: active.sessionId ?? `trace-preview-${Date.now()}`,
+      displayName: active.appName || "Traced Application",
+      publisher: null,
+      displayVersion: null,
+      installerPath: active.installerPath,
+      iconDataUrl: null,
+      matchedAppId: null,
+      installLocation: `C:\\Program Files\\${active.appName || "TracedApp"}`,
+      uninstallString: null,
+      tracedAtMs: Date.now(),
+      durationSecs: Math.max(1, Math.floor((Date.now() - active.startedAtMs) / 1000)),
+      files: [
+        {
+          path: `C:\\Program Files\\${active.appName || "TracedApp"}`,
+          isDir: true,
+          sizeBytes: 42_600_000,
+          childCount: 96,
+        },
+        {
+          path: `C:\\Users\\demo\\Desktop\\${active.appName || "TracedApp"}.lnk`,
+          isDir: false,
+          sizeBytes: 1_920,
+          childCount: 0,
+        },
+      ],
+      registryEntries: [
+        {
+          path: `HKCU\\Software\\${active.appName || "TracedApp"}`,
+          valueName: null,
+          isKey: true,
+        },
+      ],
+      totalSizeBytes: 42_601_920,
+    };
+    previewActiveTrace = { ...EMPTY_TRACE_STATUS };
+    previewTracedPrograms = [created, ...previewTracedPrograms];
+    return created;
+  }
+  return invoke<TracedProgram>("finish_install_trace");
+}
+
+export async function cancelInstallTrace(): Promise<void> {
+  if (!isTauriRuntime()) {
+    previewActiveTrace = { ...EMPTY_TRACE_STATUS };
+    return;
+  }
+  await invoke("cancel_install_trace");
+}
+
+export async function listTracedPrograms(): Promise<TracedProgram[]> {
+  if (!isTauriRuntime()) {
+    return [...previewTracedPrograms];
+  }
+  return invoke<TracedProgram[]>("list_traced_programs");
+}
+
+export async function updateTracedProgramItems(
+  traceId: string,
+  files: TracedFileEntry[],
+  registryEntries: TracedRegistryEntry[],
+): Promise<TracedProgram> {
+  if (!isTauriRuntime()) {
+    const totalSizeBytes = files.reduce((acc, f) => acc + f.sizeBytes, 0);
+    let updated: TracedProgram | null = null;
+    previewTracedPrograms = previewTracedPrograms.map((prog) => {
+      if (prog.id !== traceId) return prog;
+      updated = { ...prog, files, registryEntries, totalSizeBytes };
+      return updated;
+    });
+    if (!updated) {
+      throw new Error("Traced program not found");
+    }
+    return updated;
+  }
+  return invoke<TracedProgram>("update_traced_program_items", {
+    traceId,
+    files,
+    registryEntries,
+  });
+}
+
+export async function deleteTracedProgram(traceId: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    previewTracedPrograms = previewTracedPrograms.filter((p) => p.id !== traceId);
+    return;
+  }
+  await invoke("delete_traced_program", { traceId });
+}
+
+export async function exportTracedProgramJson(
+  traceId: string,
+  suggestedName?: string | null,
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return `${suggestedName ?? "kestrel"}-trace.json`;
+  }
+  return invoke<string | null>("export_traced_program_json", {
+    traceId,
+    suggestedName: suggestedName ?? null,
+  });
+}
+
+export async function importTracedProgramJson(): Promise<TracedProgram | null> {
+  if (!isTauriRuntime()) {
+    const imported: TracedProgram = {
+      id: `trace-imported-${Date.now()}`,
+      displayName: "Imported App Trace",
+      publisher: "Community",
+      displayVersion: "1.0.0",
+      installerPath: null,
+      iconDataUrl: null,
+      matchedAppId: null,
+      installLocation: "C:\\Program Files\\ImportedApp",
+      uninstallString: null,
+      tracedAtMs: Date.now(),
+      durationSecs: 25,
+      files: [
+        {
+          path: "C:\\Program Files\\ImportedApp",
+          isDir: true,
+          sizeBytes: 15_400_000,
+          childCount: 44,
+        },
+      ],
+      registryEntries: [
+        {
+          path: "HKCU\\Software\\ImportedApp",
+          valueName: null,
+          isKey: true,
+        },
+      ],
+      totalSizeBytes: 15_400_000,
+    };
+    previewTracedPrograms = [imported, ...previewTracedPrograms];
+    return imported;
+  }
+  return invoke<TracedProgram | null>("import_traced_program_json");
+}
+
+export async function scanTracedLeftovers(
+  traceId: string,
+  includeHeuristic = false,
+  scanMode: ScanMode = "moderate",
+): Promise<LeftoverScanResult> {
+  if (!isTauriRuntime()) {
+    const found = previewTracedPrograms.find((p) => p.id === traceId);
+    if (!found) {
+      throw new Error("Traced program not found");
+    }
+    const fileItems: LeftoverItem[] = found.files.map((f, idx) => ({
+      id: `traced-file-${idx}`,
+      kind: f.isDir ? "directory" : "file",
+      path: f.path,
+      confidence: "high",
+      reason: "Recorded during traced installation",
+      sizeBytes: f.sizeBytes,
+      valueName: null,
+      modifiedAtMs: null,
+    }));
+    const regItems: LeftoverItem[] = found.registryEntries.map((r, idx) => ({
+      id: `traced-reg-${idx}`,
+      kind: r.isKey ? "registryKey" : "registryValue",
+      path: r.path,
+      confidence: "high",
+      reason: "Recorded during traced installation",
+      sizeBytes: 0,
+      valueName: r.valueName,
+      modifiedAtMs: null,
+    }));
+    const items = [...fileItems, ...regItems];
+    return {
+      appId: found.matchedAppId ?? `trace:${found.id}`,
+      appName: found.displayName,
+      scanMode,
+      items,
+      skippedBlockedCount: 0,
+      totalReclaimableBytes: found.totalSizeBytes,
+      registryKeyCount: regItems.filter((i) => i.kind === "registryKey").length,
+      registryValueCount: regItems.filter((i) => i.kind === "registryValue").length,
+      folderCount: fileItems.filter((i) => i.kind === "directory").length,
+      fileCount: fileItems.filter((i) => i.kind === "file").length,
+    };
+  }
+  return invoke<LeftoverScanResult>("scan_traced_leftovers", {
+    traceId,
+    includeHeuristic,
+    scanMode,
+  });
+}
+
+export async function onInstallTraceProgress(
+  handler: (snapshot: TraceStatusSnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<TraceStatusSnapshot>("uninstaller:trace-progress", (event) => {
+    handler(event.payload);
+  });
+}

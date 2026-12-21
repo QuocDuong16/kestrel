@@ -140,6 +140,7 @@ pub fn run() {
         )
         .manage(AppState::default())
         .manage(cleaner::disk::DiskAnalyzerState::default())
+        .manage(uninstaller::trace::InstallMonitorState::default())
         .manage(capture_state)
         .manage(capture::recorder::ScreenRecorderState::default())
         .manage(HealthCheckState::default())
@@ -305,6 +306,17 @@ pub fn run() {
             commands::toggle_mic_mute,
             commands::set_app_language,
             commands::set_onboarding_completed,
+            commands::pick_installer_file,
+            commands::get_active_trace_status,
+            commands::start_install_trace,
+            commands::finish_install_trace,
+            commands::cancel_install_trace,
+            commands::list_traced_programs,
+            commands::update_traced_program_items,
+            commands::delete_traced_program,
+            commands::export_traced_program_json,
+            commands::import_traced_program_json,
+            commands::scan_traced_leftovers,
         ])
         .setup(move |app| {
             let handle = app.handle();
@@ -368,6 +380,9 @@ pub fn run() {
         Ok(app) => {
             app.run(|app_handle, event| {
                 if matches!(event, RunEvent::Exit) {
+                    let _ = app_handle
+                        .state::<uninstaller::trace::InstallMonitorState>()
+                        .cancel(None);
                     app_handle.state::<DownloadManager>().shutdown();
                 }
             });

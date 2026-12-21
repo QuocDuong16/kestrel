@@ -2,6 +2,7 @@
 pub mod lnk;
 pub mod safety;
 pub mod sessions;
+pub mod trace;
 pub mod types;
 
 #[cfg(not(target_os = "windows"))]

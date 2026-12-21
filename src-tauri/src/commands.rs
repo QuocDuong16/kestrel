@@ -30,6 +30,10 @@ use crate::settings::{
 use crate::shelf::{ConvertAction, ShelfItem, ShelfItemKind, ShelfStore};
 use crate::state::{AppState, IslandMode};
 use crate::telemetry::SystemGlance;
+use crate::uninstaller::trace::{
+    InstallMonitorState, TraceStartRequest, TraceStatusSnapshot, TracedFileEntry, TracedProgram,
+    TracedRegistryEntry,
+};
 use crate::uninstaller::{
     BrokenShortcutItem, BrokenShortcutScanResult, CleanupReport, CleanupRequest,
     CloseProcessesResult, InstalledApp, LeftoverScanResult, MsiHealthStatus,
@@ -1645,6 +1649,192 @@ pub async fn empty_recycle_bin_now()
     tokio::task::spawn_blocking(crate::cleaner::disk::empty_recycle_bin_now)
         .await
         .map_err(|err| format!("empty recycle bin task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn pick_installer_file(app: AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose an installer to trace (.exe / .msi)")
+        .add_filter("Windows Installers", &["exe", "msi"]);
+    if let Some(downloads) = dirs::download_dir().or_else(dirs::home_dir) {
+        dialog = dialog.set_directory(downloads);
+    }
+    dialog.pick_file(move |file_path| {
+        let _ = tx.send(file_path);
+    });
+
+    let picked = rx
+        .await
+        .map_err(|_| "Installer picker dialog closed unexpectedly".to_string())?;
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let path_buf = fp
+        .into_path()
+        .map_err(|err| format!("selected installer is not a local file path: {err}"))?;
+    Ok(Some(path_buf.display().to_string()))
+}
+
+#[tauri::command]
+pub fn get_active_trace_status(monitor: State<'_, InstallMonitorState>) -> TraceStatusSnapshot {
+    monitor.status()
+}
+
+#[tauri::command]
+pub async fn start_install_trace(
+    app: AppHandle,
+    monitor: State<'_, InstallMonitorState>,
+    request: TraceStartRequest,
+) -> Result<TraceStatusSnapshot, String> {
+    let state = monitor.inner().clone();
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || state.start(Some(app_clone), request))
+        .await
+        .map_err(|err| format!("start install trace task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn finish_install_trace(
+    app: AppHandle,
+    monitor: State<'_, InstallMonitorState>,
+) -> Result<TracedProgram, String> {
+    let state = monitor.inner().clone();
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || state.finish(Some(&app_clone)))
+        .await
+        .map_err(|err| format!("finish install trace task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn cancel_install_trace(
+    app: AppHandle,
+    monitor: State<'_, InstallMonitorState>,
+) -> Result<(), String> {
+    let state = monitor.inner().clone();
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || state.cancel(Some(&app_clone)))
+        .await
+        .map_err(|err| format!("cancel install trace task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn list_traced_programs() -> Result<Vec<TracedProgram>, String> {
+    tokio::task::spawn_blocking(uninstaller::trace::list_traced_programs)
+        .await
+        .map_err(|err| format!("list traced programs task failed: {err}"))
+}
+
+#[tauri::command]
+pub async fn update_traced_program_items(
+    trace_id: String,
+    files: Vec<TracedFileEntry>,
+    registry_entries: Vec<TracedRegistryEntry>,
+) -> Result<TracedProgram, String> {
+    tokio::task::spawn_blocking(move || {
+        uninstaller::trace::update_traced_program_items(&trace_id, files, registry_entries)
+    })
+    .await
+    .map_err(|err| format!("update traced program task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn delete_traced_program(trace_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || uninstaller::trace::delete_traced_program(&trace_id))
+        .await
+        .map_err(|err| format!("delete traced program task failed: {err}"))?
+}
+
+#[tauri::command]
+pub async fn export_traced_program_json(
+    app: AppHandle,
+    trace_id: String,
+    suggested_name: Option<String>,
+) -> Result<Option<String>, String> {
+    let safe_slug: String = suggested_name
+        .as_deref()
+        .unwrap_or("kestrel-trace")
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .take(48)
+        .collect();
+    let filename = format!("{}-trace.json", safe_slug.trim_matches('-'));
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export Kestrel Trace Log (JSON)")
+        .set_file_name(&filename)
+        .add_filter("Kestrel Trace Log (JSON)", &["json"])
+        .save_file(move |file_path| {
+            let _ = tx.send(file_path);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| "Trace export dialog closed unexpectedly".to_string())?;
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let dest = fp
+        .into_path()
+        .map_err(|err| format!("invalid export path: {err}"))?;
+    let saved_path = tokio::task::spawn_blocking(move || {
+        uninstaller::trace::export_traced_program_json(&trace_id, &dest)
+    })
+    .await
+    .map_err(|err| format!("export traced program task failed: {err}"))??;
+    Ok(Some(saved_path))
+}
+
+#[tauri::command]
+pub async fn import_traced_program_json(app: AppHandle) -> Result<Option<TracedProgram>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Import Kestrel Trace Log (JSON)")
+        .add_filter("Kestrel Trace Log (JSON)", &["json"])
+        .pick_file(move |file_path| {
+            let _ = tx.send(file_path);
+        });
+
+    let picked = rx
+        .await
+        .map_err(|_| "Trace import dialog closed unexpectedly".to_string())?;
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let src = fp
+        .into_path()
+        .map_err(|err| format!("invalid import path: {err}"))?;
+    let imported =
+        tokio::task::spawn_blocking(move || uninstaller::trace::import_traced_program_json(&src))
+            .await
+            .map_err(|err| format!("import traced program task failed: {err}"))??;
+    Ok(Some(imported))
+}
+
+#[tauri::command]
+pub async fn scan_traced_leftovers(
+    trace_id: String,
+    include_heuristic: Option<bool>,
+    scan_mode: Option<ScanMode>,
+) -> Result<LeftoverScanResult, String> {
+    let merge = include_heuristic.unwrap_or(false);
+    let mode = scan_mode.unwrap_or(ScanMode::Moderate);
+    tokio::task::spawn_blocking(move || {
+        uninstaller::trace::scan_traced_leftovers(&trace_id, merge, mode)
+    })
+    .await
+    .map_err(|err| format!("scan traced leftovers task failed: {err}"))?
 }
 
 #[cfg(test)]

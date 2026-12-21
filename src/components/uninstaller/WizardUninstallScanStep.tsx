@@ -4,6 +4,7 @@ import {
   CheckCircle,
   CircleNotch,
   MagnifyingGlass,
+  Broadcast,
 } from "@phosphor-icons/react";
 
 import { useI18n } from "../../lib/i18n";
@@ -23,6 +24,7 @@ type UninstallScanStage = Extract<
 interface WizardUninstallScanStepProps {
   stage: UninstallScanStage;
   onSelectMode: (mode: ScanMode) => void;
+  onToggleIncludeHeuristic?: (checked: boolean) => void;
   onCancel: () => void;
   onRunScan: () => void;
 }
@@ -30,6 +32,7 @@ interface WizardUninstallScanStepProps {
 export function WizardUninstallScanStep({
   stage,
   onSelectMode,
+  onToggleIncludeHeuristic,
   onCancel,
   onRunScan,
 }: WizardUninstallScanStepProps) {
@@ -104,9 +107,51 @@ export function WizardUninstallScanStep({
           </li>
         </ul>
 
+        {stage.tracedProgram && (
+          <div className="space-y-2 rounded-lg border border-sky-accent/40 bg-sky-soft/40 p-3.5 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-ink">
+              <Broadcast className="h-4 w-4 shrink-0 text-sky-text" />
+              <span>
+                {tx(
+                  `Using Traced Installation Log (${stage.tracedProgram.files.length} paths · ${stage.tracedProgram.registryEntries.length} Registry entries)`,
+                  `Đang dùng Nhật ký theo dõi cài đặt (${stage.tracedProgram.files.length} đường dẫn · ${stage.tracedProgram.registryEntries.length} mục Registry)`,
+                )}
+              </span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-ink-secondary">
+              {tx(
+                "Kestrel will check every file, folder, and Registry entry recorded during installation and highlight any surviving leftovers.",
+                "Kestrel sẽ đối chiếu từng tệp, thư mục và khóa Registry đã ghi nhận khi cài đặt để dọn sạch toàn bộ phần còn sót lại.",
+              )}
+            </p>
+            {onToggleIncludeHeuristic && (
+              <label className="inline-flex cursor-pointer items-center gap-2 pt-0.5 text-[11.5px] font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={Boolean(stage.includeHeuristic)}
+                  disabled={stage.scanning}
+                  onChange={(e) => onToggleIncludeHeuristic(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-sky-accent"
+                />
+                <span>
+                  {tx(
+                    "Also merge heuristic leftover scan below (for caches created after install)",
+                    "Kết hợp thêm quét tệp thừa thông minh bên dưới (bắt cache phát sinh sau khi cài)",
+                  )}
+                </span>
+              </label>
+            )}
+          </div>
+        )}
+
         <div>
           <div className="mb-2 text-xs font-semibold text-ink">
-            {tx("Scanning mode", "Chế độ quét")}
+            {stage.tracedProgram
+              ? tx(
+                  "Additional heuristic scan mode",
+                  "Chế độ quét thông minh bổ sung",
+                )
+              : tx("Scanning mode", "Chế độ quét")}
           </div>
           <div
             role="radiogroup"

@@ -2,6 +2,7 @@ import {
   ArrowSquareOut,
   CheckCircle,
   FolderOpen,
+  Broadcast,
   X,
 } from "@phosphor-icons/react";
 
@@ -20,6 +21,7 @@ interface IslandCompletedCardProps {
   onOpenProcesses?: () => void;
   onOpenFile: () => void;
   onOpenFolder: () => void;
+  onInstallAndTrace?: () => void;
   onDismiss: () => void;
 }
 
@@ -38,12 +40,14 @@ export function IslandCompletedCard({
   onOpenProcesses,
   onOpenFile,
   onOpenFolder,
+  onInstallAndTrace,
   onDismiss,
 }: IslandCompletedCardProps) {
   const { tx } = useI18n();
   const filename =
     toast.filename || toast.title.replace(/^Done:\s*/i, "").trim();
   const folderLabel = compactSaveFolder(toast.saveDir);
+  const isInstaller = /\.(exe|msi)$/i.test(filename);
 
   return (
     <div
@@ -88,8 +92,23 @@ export function IslandCompletedCard({
         </button>
       </div>
 
-      {/* Primary actions: Open File + Open Folder */}
-      <div className="grid grid-cols-2 gap-2">
+      {/* Primary actions: Install & Trace (for .exe/.msi) + Open File + Open Folder */}
+      <div className={isInstaller && onInstallAndTrace ? "grid grid-cols-3 gap-1.5" : "grid grid-cols-2 gap-2"}>
+        {isInstaller && onInstallAndTrace && (
+          <button
+            type="button"
+            data-testid="island-completed-install-trace"
+            onClick={(event) => {
+              event.stopPropagation();
+              onInstallAndTrace();
+            }}
+            className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1 rounded-xl bg-island-cta px-2 text-[11.5px] font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
+          >
+            <Broadcast className="h-3.5 w-3.5 shrink-0" weight="bold" />
+            <span className="truncate">{tx("Install & Trace", "Cài & Theo dõi")}</span>
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="island-completed-open-file"
@@ -97,10 +116,14 @@ export function IslandCompletedCard({
             event.stopPropagation();
             onOpenFile();
           }}
-          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-island-cta px-3 text-xs font-semibold text-island-cta-ink transition-colors hover:bg-island-cta-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
+          className={`inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky ${
+            isInstaller && onInstallAndTrace
+              ? "border border-island-chip-border bg-island-chip text-island-ink hover:border-island-sky/60 hover:bg-island-chip-hover"
+              : "bg-island-cta text-island-cta-ink hover:bg-island-cta-hover"
+          }`}
         >
           <ArrowSquareOut className="h-3.5 w-3.5 shrink-0" weight="bold" />
-          <span>{tx("Open File", "Mở tệp")}</span>
+          <span className="truncate">{tx("Open File", "Mở tệp")}</span>
         </button>
 
         <button
@@ -110,10 +133,10 @@ export function IslandCompletedCard({
             event.stopPropagation();
             onOpenFolder();
           }}
-          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-3 text-xs font-semibold text-island-ink transition-colors hover:border-island-sky/60 hover:bg-island-chip-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
+          className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-island-chip-border bg-island-chip px-2.5 text-xs font-semibold text-island-ink transition-colors hover:border-island-sky/60 hover:bg-island-chip-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-island-sky"
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-island-sky" />
-          <span>{tx("Open Folder", "Mở thư mục")}</span>
+          <span className="truncate">{tx("Folder", "Thư mục")}</span>
         </button>
       </div>
 

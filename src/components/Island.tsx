@@ -23,6 +23,7 @@ import {
   DEFAULT_ISLAND_POSITION,
   EMPTY_DOWNLOADS_SNAPSHOT,
   EMPTY_MEDIA_SESSION,
+  EMPTY_TRACE_STATUS,
   addShelfImage,
   addShelfPaths,
   addShelfText,
@@ -37,6 +38,8 @@ import {
   convertShelfItems,
   copyShelfItems,
   dismissInterceptDownload,
+  finishInstallTrace,
+  getActiveTraceStatus,
   getAppSettings,
   getDownloadsSnapshot,
   getIslandPosition,
@@ -51,6 +54,7 @@ import {
   listShelfItems,
   onAppThemeChanged,
   onDownloadsProgress,
+  onInstallTraceProgress,
   onIslandCaptureNotice,
   onIslandDragPreview,
   onIslandHudEvent,
@@ -82,6 +86,7 @@ import {
   setIslandToastActive,
   setSystemVolume,
   stageDownloadIntercept,
+  startInstallTrace,
   startIslandDrag,
   startScreenCapture,
   startShelfDrag,
@@ -107,6 +112,7 @@ import {
   type SystemGlance,
   type SystemHudEvent,
   type SystemStatus,
+  type TraceStatusSnapshot,
 } from "../lib/tauri";
 import {
   applyIslandTheme,
@@ -230,6 +236,8 @@ export function Island() {
   const [audioSnapshot, setAudioSnapshot] =
     useState<SystemAudioSnapshot | null>(null);
   const [recording, setRecording] = useState<RecordingStatus | null>(null);
+  const [activeTrace, setActiveTrace] =
+    useState<TraceStatusSnapshot>(EMPTY_TRACE_STATUS);
   const [privacy, setPrivacy] = useState<PrivacySnapshot | null>(null);
   const [postActionCountdown, setPostActionCountdown] =
     useState<PostActionCountdownEvent | null>(null);
@@ -304,6 +312,14 @@ export function Island() {
       })
       .catch(() => {});
 
+    void getActiveTraceStatus()
+      .then((snap) => {
+        if (active) {
+          setActiveTrace(snap);
+        }
+      })
+      .catch(() => {});
+
     let unlistenTheme: (() => void) | null = null;
     let unlistenPos: (() => void) | null = null;
     let unlistenDragPreview: (() => void) | null = null;
@@ -312,6 +328,7 @@ export function Island() {
     let unlistenPostAction: (() => void) | null = null;
     let unlistenRecording: (() => void) | null = null;
     let unlistenPrivacy: (() => void) | null = null;
+    let unlistenTrace: (() => void) | null = null;
 
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
@@ -425,6 +442,18 @@ export function Island() {
       unlistenPrivacy = fn;
     });
 
+    void onInstallTraceProgress((snap) => {
+      if (!active) return;
+      setActiveTrace(snap);
+      if (snap.active) {
+        void setIslandToastActive(true);
+      } else if (toastTimerRef.current === null && hudTimerRef.current === null) {
+        void setIslandToastActive(false);
+      }
+    }).then((fn) => {
+      unlistenTrace = fn;
+    });
+
     return () => {
       active = false;
       unlistenTheme?.();
@@ -435,6 +464,7 @@ export function Island() {
       unlistenPostAction?.();
       unlistenRecording?.();
       unlistenPrivacy?.();
+      unlistenTrace?.();
       if (hudTimerRef.current !== null) {
         window.clearTimeout(hudTimerRef.current);
         hudTimerRef.current = null;
@@ -488,6 +518,7 @@ export function Island() {
     dragActive ||
     fileDragActive ||
     isRecording ||
+    activeTrace.active ||
     hasLiveDownload ||
     postActionCountdown !== null ||
     hudEvent !== null ||
@@ -841,6 +872,66 @@ export function Island() {
       }
     },
     [clearCloseTimer, showToast, tx],
+  );
+
+  const handleFinishTraceFromIsland = useCallback(async () => {
+    try {
+      const saved = await finishInstallTrace();
+      setActiveTrace(EMPTY_TRACE_STATUS);
+      showToast({
+        kind: "success",
+        title: tx(
+          `Saved trace: ${saved.displayName}`,
+          `Đã lưu theo dõi: ${saved.displayName}`,
+        ),
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title:
+          err instanceof Error
+            ? err.message
+            : tx("Failed to save trace", "Lưu nhật ký thất bại"),
+      });
+    }
+  }, [showToast, tx]);
+
+  const handleInstallAndTraceCompleted = useCallback(
+    async (completedToast: IslandToast) => {
+      const filename =
+        completedToast.filename ||
+        completedToast.title.replace(/^Done:\s*/i, "").trim();
+      const saveDir = completedToast.saveDir?.trim();
+      if (!saveDir || !filename) {
+        showToast({
+          kind: "error",
+          title: tx("Installer file path unavailable", "Không tìm thấy đường dẫn bộ cài"),
+        });
+        return;
+      }
+      const sep = saveDir.includes("\\") || /^[A-Za-z]:/.test(saveDir) ? "\\" : "/";
+      const cleanDir = saveDir.replace(/[\\/]+$/, "");
+      const installerPath = `${cleanDir}${sep}${filename}`;
+      clearToast();
+      setPinned(false);
+      setExpanded(false);
+      try {
+        const snap = await startInstallTrace({
+          mode: "installer",
+          installerPath,
+        });
+        setActiveTrace(snap);
+      } catch (err) {
+        showToast({
+          kind: "error",
+          title:
+            err instanceof Error
+              ? err.message
+              : tx("Could not start install trace", "Không thể bắt đầu theo dõi cài đặt"),
+        });
+      }
+    },
+    [clearToast, showToast, tx],
   );
 
   const applyIncomingMedia = useCallback(
@@ -1847,6 +1938,7 @@ export function Island() {
                 primaryItem={primaryItem}
                 hudEvent={hudEvent}
                 recording={recording}
+                activeTrace={activeTrace}
                 privacy={privacy}
                 toast={toast}
                 hasMedia={hasMedia}
@@ -1855,6 +1947,9 @@ export function Island() {
                 shelfItems={shelfItems}
                 focusTimer={focusTimer}
                 onStopRecording={handleStopRecording}
+                onFinishTrace={() => {
+                  void handleFinishTraceFromIsland();
+                }}
                 onStartDrag={(event) => {
                   void handleStartIslandDrag(event);
                 }}
@@ -1870,6 +1965,7 @@ export function Island() {
                 hudEvent={hudEvent}
                 postActionCountdown={postActionCountdown}
                 recording={recording}
+                activeTrace={activeTrace}
                 privacy={privacy}
                 toast={toast}
                 hasMedia={hasMedia}
@@ -1889,6 +1985,9 @@ export function Island() {
                 }}
                 onToggleMicMute={handleToggleMicMute}
                 onStopRecording={handleStopRecording}
+                onFinishTrace={() => {
+                  void handleFinishTraceFromIsland();
+                }}
                 onCancelPostAction={() => {
                   setPostActionCountdown(null);
                   void setIslandToastActive(false);
@@ -2187,6 +2286,7 @@ export function Island() {
                   glance={glance}
                   privacy={privacy}
                   recording={recording}
+                  activeTrace={activeTrace}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
                   boosting={boosting}
@@ -2199,6 +2299,9 @@ export function Island() {
                   onCaptureScreen={handleStartScreenCapture}
                   onToggleMicMute={handleToggleMicMute}
                   onStopRecording={handleStopRecording}
+                  onFinishTrace={() => {
+                    void handleFinishTraceFromIsland();
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenFocus={handleOpenFocusTab}
                   focusActiveLabel={
@@ -2251,6 +2354,9 @@ export function Island() {
                   }}
                   onOpenFolder={() => {
                     void handleOpenCompletedFolder(toast.itemId!);
+                  }}
+                  onInstallAndTrace={() => {
+                    void handleInstallAndTraceCompleted(toast);
                   }}
                   onDismiss={() => {
                     clearToast();
@@ -2320,6 +2426,7 @@ export function Island() {
                   glance={glance}
                   privacy={privacy}
                   recording={recording}
+                  activeTrace={activeTrace}
                   pinned={pinned}
                   shelfCount={shelfItems.length}
                   boosting={boosting}
@@ -2332,6 +2439,9 @@ export function Island() {
                   onCaptureScreen={handleStartScreenCapture}
                   onToggleMicMute={handleToggleMicMute}
                   onStopRecording={handleStopRecording}
+                  onFinishTrace={() => {
+                    void handleFinishTraceFromIsland();
+                  }}
                   onOpenShelf={handleOpenShelfTab}
                   onOpenFocus={handleOpenFocusTab}
                   focusActiveLabel={

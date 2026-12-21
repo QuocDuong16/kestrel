@@ -4,6 +4,19 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-21
+
+### Added
+- **Installation Monitor — Traced Programs (`src-tauri/src/uninstaller/trace/*`, `TraceInstallModal.tsx`, `TracedProgramsPanel.tsx`, `UninstallerView.tsx`, `AppListPanel.tsx`, `WizardUninstallScanStep.tsx`)**:
+  - Built a Revo Uninstaller Pro–grade **Hybrid Dual-Engine** installation monitor with **zero kernel drivers**, **zero UAC required while tracing**, and **< 2 MB RAM** overhead:
+    - Real-time filesystem tracking via Win32 overlapped `ReadDirectoryChangesW` (cleanly cancelled via `CancelIoEx` + `GetOverlappedResult`) across the 7 core Windows installation roots (`Program Files`, `Program Files (x86)`, `ProgramData`, `LocalAppData`, `AppData`, User Desktop, Public Desktop) plus optional extra drives (`D:\`, `E:\`, …).
+    - Fast scoped before/after Win32 Registry diff (`RegEnumKeyExW` + `RegEnumValueW`, `KEY_READ`) across `HKCU/HKLM/WOW6432Node\SOFTWARE`, `Uninstall` hives (auto-identifying newly installed app metadata, version, icon, install location, and `UninstallString`), `HKCU\Software\Classes` third-party protocols/ProgIDs, and `Run` / `RunOnce` startup entries.
+    - Pure-Rust noise filtering (OS, browser profiles/caches, `%TEMP%`, GPU shader caches, Kestrel self-activity), smart directory collapsing, atomic JSON persistence under `%LOCALAPPDATA%\kestrel\traces\<id>.json`, and strict Layer 1 safety blocklist enforcement across save, edit, import, and uninstall.
+  - Added the **Traced Programs / Đã theo dõi** 4th tab and **`Trace Install...`** action inside **Deep Uninstaller** supporting both **Launch Installer (`.exe`/`.msi`)** and **Manual Trace** modes, an interactive **Trace Inspector Modal** to filter/exclude noisy entries, **Export / Import JSON**, automatic **`Traced`** badges on matching **Desktop Apps**, and seamless 4-step traced leftover cleanup (`scan_traced_leftovers`) with optional heuristic scan merging.
+- **Dynamic Island Live Tracing Pill & 1-Click Downloads Handoff (`Island.tsx`, `IslandCompactPills.tsx`, `IslandSideNotch.tsx`, `IslandIdleCard.tsx`, `IslandCompletedCard.tsx`, `DownloadsView.tsx`)**:
+  - Streams live `uninstaller:trace-progress` counts and elapsed time (`+N · MM:SS`) directly to **Dynamic Island** (top pill, side notch, and expanded header) with a 1-click **Finish / Xong** button so Dashboard can stay closed while installing.
+  - Surfaces a 1-click **`Install & Trace / Cài & Theo dõi`** button on completed `.exe` and `.msi` downloads in both **Downloads** and **IslandCompletedCard**, immediately starting monitoring and launching the downloaded installer.
+
 ## [0.10.7] - 2026-12-20
 
 ### Added

@@ -6,10 +6,11 @@ import type {
   MsiHealthStatus,
   RunningProcessInfo,
   ScanMode,
+  TracedProgram,
   UninstallRunResult,
 } from "../../lib/tauri";
 
-export type UninstallerSubTab = "desktop" | "store" | "shortcuts";
+export type UninstallerSubTab = "desktop" | "store" | "traced" | "shortcuts";
 export type SizeFilter = "all" | "50mb" | "200mb" | "500mb";
 export type SortOrder = "name" | "size-desc" | "date-desc";
 
@@ -24,6 +25,7 @@ export type WorkflowStage =
   | {
       kind: "confirm-uninstall";
       app: InstalledApp;
+      tracedProgram?: TracedProgram | null;
       processes: RunningProcessInfo[];
       msiHealth: MsiHealthStatus | null;
       checkingProcesses: boolean;
@@ -36,6 +38,8 @@ export type WorkflowStage =
       kind: "uninstall-and-scan";
       sessionId: string;
       app: InstalledApp;
+      tracedProgram?: TracedProgram | null;
+      includeHeuristic?: boolean;
       resumedAfterReboot: boolean;
       restorePointCreated: boolean;
       restorePointNote: string;
@@ -308,5 +312,68 @@ export function computeClampedMenuPosition(clientX: number, clientY: number) {
       12,
       Math.min(clientY, Math.max(12, window.innerHeight - menuHeight - 12)),
     ),
+  };
+}
+
+function normalizePathKey(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+/** Finds a saved Installation Monitor trace matching an installed desktop app. */
+export function matchTracedProgramForApp(
+  app: InstalledApp,
+  tracedPrograms: TracedProgram[],
+): TracedProgram | null {
+  if (tracedPrograms.length === 0) return null;
+  const appLoc = normalizePathKey(app.installLocation);
+  const appNameLower = app.displayName.trim().toLowerCase();
+
+  for (const trace of tracedPrograms) {
+    if (trace.matchedAppId && trace.matchedAppId === app.id) {
+      return trace;
+    }
+  }
+  if (appLoc) {
+    for (const trace of tracedPrograms) {
+      if (normalizePathKey(trace.installLocation) === appLoc) {
+        return trace;
+      }
+    }
+  }
+  for (const trace of tracedPrograms) {
+    if (trace.displayName.trim().toLowerCase() === appNameLower) {
+      return trace;
+    }
+  }
+  return null;
+}
+
+export function formatTraceElapsed(secs: number): string {
+  const safe = Math.max(0, Math.floor(secs));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+}
+
+export function syntheticAppFromTrace(program: TracedProgram): InstalledApp {
+  return {
+    id: program.matchedAppId ?? `trace:${program.id}`,
+    displayName: program.displayName,
+    publisher: program.publisher,
+    displayVersion: program.displayVersion,
+    installLocation: program.installLocation,
+    uninstallString: program.uninstallString,
+    quietUninstallString: null,
+    estimatedSizeKb: Math.round(program.totalSizeBytes / 1024),
+    installDate: null,
+    registryKeyPath: program.matchedAppId ?? "",
+    hive: "hklm",
+    architecture: "64-bit",
+    urlInfoAbout: null,
+    displayIcon: null,
+    iconDataUrl: program.iconDataUrl,
+    packageFullName: null,
+    packageFamilyName: null,
   };
 }
