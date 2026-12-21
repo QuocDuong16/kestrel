@@ -63,6 +63,8 @@ interface IslandMediaCardProps {
   onSeek?: (positionSecs: number) => void;
   /** Jumps a live stream back to its newest point; shown when the stream has no seekable duration. */
   onSeekToLive?: () => void;
+  /** Brief inline status shown on the card after clicking LIVE. */
+  liveFeedback?: { kind: "ok" | "error"; text: string } | null;
   onPlayPause: () => void;
   onDownloadMedia: () => void;
   onOpenDashboard: (tab: DashboardTab) => void;
@@ -86,6 +88,7 @@ export function IslandMediaCard({
   onStep,
   onSeek,
   onSeekToLive,
+  liveFeedback = null,
   onPlayPause,
   onDownloadMedia,
   onOpenDashboard,
@@ -323,18 +326,50 @@ export function IslandMediaCard({
                 onSeekToLive();
               }}
               aria-label={tx("Jump to live", "Nhảy về live")}
-              title={tx(
-                "Jump back to the newest point of this stream",
-                "Nhảy về điểm mới nhất của luồng stream",
-              )}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-island-chip-border bg-island-chip px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-island-ink-secondary transition-colors hover:border-island-sunset/45 hover:bg-island-sunset/15 hover:text-island-ink"
+              title={
+                liveFeedback?.text ??
+                tx(
+                  "Jump back to the newest point of this stream",
+                  "Nhảy về điểm mới nhất của luồng stream",
+                )
+              }
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide transition-colors ${
+                liveFeedback?.kind === "ok"
+                  ? "border-island-ready/50 bg-island-ready-soft text-island-ready"
+                  : liveFeedback?.kind === "error"
+                    ? "border-island-error-border bg-island-error-soft text-island-error"
+                    : "border-island-chip-border bg-island-chip text-island-ink-secondary hover:border-island-sunset/45 hover:bg-island-sunset/15 hover:text-island-ink"
+              }`}
             >
-              <span className="h-1 w-1 rounded-full bg-island-sunset" />
-              LIVE
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  liveFeedback?.kind === "ok"
+                    ? "bg-island-ready"
+                    : liveFeedback?.kind === "error"
+                      ? "bg-island-error"
+                      : "bg-island-sunset"
+                }`}
+              />
+              <span>
+                {liveFeedback?.kind === "ok"
+                  ? tx("LIVE ✓", "LIVE ✓")
+                  : "LIVE"}
+              </span>
             </button>
           ) : (
             <span className="shrink-0 text-island-ink-faint">{media.sourceApp}</span>
           )}
+        </div>
+      )}
+
+      {liveFeedback?.kind === "error" && (
+        <div
+          role="status"
+          data-testid="island-media-live-error"
+          className="relative z-10 truncate text-[11px] font-medium text-island-error"
+          title={liveFeedback.text}
+        >
+          {liveFeedback.text}
         </div>
       )}
 

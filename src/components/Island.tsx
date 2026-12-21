@@ -224,6 +224,11 @@ export function Island() {
   );
   const [media, setMedia] = useState<MediaSessionInfo>(EMPTY_MEDIA_SESSION);
   const [livePositionSec, setLivePositionSec] = useState<number | null>(null);
+  const [liveFeedback, setLiveFeedback] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const liveFeedbackTimerRef = useRef<number | null>(null);
   const [pendingIntercepts, setPendingIntercepts] = useState<
     PendingIntercept[]
   >([]);
@@ -1004,23 +1009,44 @@ export function Island() {
   );
 
   // Live streams have no fixed duration, so seeking by seconds is impossible. Instead we jump
-  // the player back to the live edge, which catches a paused-then-resumed stream up to newest.
+  // the player back to the live edge via the Kestrel Chrome Extension (or SMTC MaxSeekTime fallback).
   const handleMediaSeekToLive = useCallback(async () => {
     mediaOptimisticLockUntilRef.current = Date.now() + OPTIMISTIC_MEDIA_LOCK_MS;
+    if (liveFeedbackTimerRef.current !== null) {
+      window.clearTimeout(liveFeedbackTimerRef.current);
+      liveFeedbackTimerRef.current = null;
+    }
     try {
       const updated = await controlMediaSeekToLive();
       mediaOptimisticLockUntilRef.current = 0;
       if (updated) {
         applyIncomingMedia(updated, true);
       }
+      setLiveFeedback({
+        kind: "ok",
+        text: tx("Jumped to live edge", "Đã nhảy về điểm trực tiếp"),
+      });
+      liveFeedbackTimerRef.current = window.setTimeout(() => {
+        setLiveFeedback(null);
+        liveFeedbackTimerRef.current = null;
+      }, 2200);
     } catch (err) {
       mediaOptimisticLockUntilRef.current = 0;
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tx("Cannot jump to live", "Không thể nhảy về live");
+      setLiveFeedback({ kind: "error", text: msg });
+      liveFeedbackTimerRef.current = window.setTimeout(() => {
+        setLiveFeedback(null);
+        liveFeedbackTimerRef.current = null;
+      }, 4200);
       showToast({
         kind: "error",
-        title: err instanceof Error ? err.message : "Cannot jump to live",
+        title: msg,
       });
     }
-  }, [applyIncomingMedia, showToast]);
+  }, [applyIncomingMedia, showToast, tx]);
 
   const handleMediaStep = useCallback(
     async (direction: "next" | "previous") => {
@@ -2408,6 +2434,7 @@ export function Island() {
                         }
                       : undefined
                   }
+                  liveFeedback={liveFeedback}
                   onPlayPause={() => {
                     void handleMediaPlayPause();
                   }}

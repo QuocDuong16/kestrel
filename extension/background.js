@@ -18,6 +18,7 @@ import {
 
 const HANDOFF_TIMEOUT_MS = 3500;
 const HEALTH_TIMEOUT_MS = 900;
+const WS_PING_INTERVAL_MS = 20_000;
 const MAX_CANDIDATES = 60;
 const SESSION_CANDIDATES_KEY = "kestrelRecentDownloadCandidates";
 const SESSION_STREAMS_KEY = "kestrelDetectedStreamsByTab";
@@ -29,6 +30,9 @@ let sessionCandidatesLoaded = false;
 let tabStreams = new Map();
 let sessionStreamsLoaded = false;
 let badgeFlashTimer = null;
+let bridgeWs = null;
+let bridgeWsUrl = "";
+let bridgeWsPingTimer = null;
 
 async function hydrateSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
@@ -278,10 +282,210 @@ async function refreshConnectionBadge() {
   const health = await checkBridgeHealth(settings);
   if (health.state === "connected") {
     setToolbarBadge("", "#10B981", "Kestrel Download Bridge — Connected & intercepting");
+    void ensureBridgeWebSocket(settings);
   } else if (health.state === "bad-token") {
+    closeBridgeWebSocket();
     setToolbarBadge("!", "#DC2626", "Kestrel Download Bridge — Invalid token (paste fresh token)");
   } else {
+    closeBridgeWebSocket();
     setToolbarBadge("OFF", "#64748B", "Kestrel Download Bridge — Desktop app offline");
+  }
+}
+
+function closeBridgeWebSocket() {
+  if (bridgeWsPingTimer !== null) {
+    clearInterval(bridgeWsPingTimer);
+    bridgeWsPingTimer = null;
+  }
+  if (bridgeWs) {
+    try {
+      bridgeWs.close();
+    } catch {
+      // Ignore close errors.
+    }
+    bridgeWs = null;
+    bridgeWsUrl = "";
+  }
+}
+
+function normalizeMediaTitle(raw) {
+  return String(raw || "")
+    .replace(/^\(\d+\)\s*/, "")
+    .replace(/\s*[-–|]\s*(YouTube|Twitch|Kick|Facebook)\s*$/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+async function sendSeekToLiveToTab(tabId) {
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, {
+      type: "kestrel:seek-to-live",
+    });
+    return res?.ok ? { ok: true } : { ok: false, message: res?.message };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function handleSeekToLiveCommand(cmd) {
+  const candidates = [];
+  const seenIds = new Set();
+  const pushCandidate = (tab) => {
+    if (tab && typeof tab.id === "number" && !seenIds.has(tab.id) && isHttpUrl(tab.url)) {
+      seenIds.add(tab.id);
+      candidates.push(tab);
+    }
+  };
+
+  if (typeof cmd.tabId === "number") {
+    try {
+      const exactTab = await chrome.tabs.get(cmd.tabId);
+      pushCandidate(exactTab);
+    } catch {
+      // Tab may have been closed; fall through to tab query.
+    }
+  }
+
+  try {
+    const allTabs = await chrome.tabs.query({});
+    const wantedTitle = normalizeMediaTitle(cmd.title);
+    const scored = [];
+    for (const tab of allTabs) {
+      if (!tab || typeof tab.id !== "number" || seenIds.has(tab.id) || !isHttpUrl(tab.url)) {
+        continue;
+      }
+      const tabTitle = normalizeMediaTitle(tab.title);
+      const urlLower = tab.url.toLowerCase();
+      const isYouTube =
+        urlLower.includes("youtube.com/watch") ||
+        urlLower.includes("youtube.com/live") ||
+        urlLower.includes("youtu.be/");
+      const isMediaHost = isYouTube || isKnownMediaHost(tab.url);
+
+      let score = 0;
+      if (wantedTitle && tabTitle) {
+        if (tabTitle === wantedTitle) score += 100;
+        else if (tabTitle.includes(wantedTitle) || wantedTitle.includes(tabTitle)) score += 70;
+      }
+      if (tab.audible) score += 40;
+      if (isYouTube) score += 25;
+      else if (isMediaHost) score += 15;
+      if (tab.active) score += 5;
+
+      if (score >= 25) {
+        scored.push({ tab, score });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    for (const entry of scored.slice(0, 4)) {
+      pushCandidate(entry.tab);
+    }
+  } catch {
+    // Ignore query errors.
+  }
+
+  let lastError = "No matching browser livestream tab found.";
+  for (const tab of candidates) {
+    const res = await sendSeekToLiveToTab(tab.id);
+    if (res.ok) {
+      return { ok: true };
+    }
+    if (res.message) {
+      lastError = res.message;
+    }
+  }
+  return { ok: false, message: lastError };
+}
+
+async function ensureBridgeWebSocket(explicitSettings = null) {
+  const settings = explicitSettings || (await getSettings());
+  if (!settings?.token) {
+    closeBridgeWebSocket();
+    return;
+  }
+  const base = (settings.serverUrl || DEFAULT_SETTINGS.serverUrl)
+    .replace(/\/$/, "")
+    .replace(/^http:/i, "ws:")
+    .replace(/^https:/i, "wss:");
+  const targetUrl = `${base}/ws?token=${encodeURIComponent(settings.token)}`;
+
+  if (
+    bridgeWs &&
+    bridgeWsUrl === targetUrl &&
+    (bridgeWs.readyState === WebSocket.OPEN ||
+      bridgeWs.readyState === WebSocket.CONNECTING)
+  ) {
+    return;
+  }
+
+  closeBridgeWebSocket();
+  try {
+    const ws = new WebSocket(targetUrl);
+    bridgeWs = ws;
+    bridgeWsUrl = targetUrl;
+
+    ws.onopen = () => {
+      if (bridgeWs !== ws) return;
+      if (bridgeWsPingTimer !== null) clearInterval(bridgeWsPingTimer);
+      bridgeWsPingTimer = setInterval(() => {
+        if (bridgeWs === ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: "kestrel:ping" }));
+          } catch {
+            // Ignore transient send errors.
+          }
+        }
+      }, WS_PING_INTERVAL_MS);
+    };
+
+    ws.onmessage = (event) => {
+      if (bridgeWs !== ws || typeof event.data !== "string") return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg?.type === "kestrel:media-seek-to-live" && msg.requestId) {
+        void handleSeekToLiveCommand(msg).then((result) => {
+          if (bridgeWs === ws && ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(
+                JSON.stringify({
+                  type: "kestrel:command-ack",
+                  requestId: msg.requestId,
+                  ok: Boolean(result.ok),
+                  message: result.message || null,
+                }),
+              );
+            } catch {
+              // Ignore send error on closing socket.
+            }
+          }
+        });
+      }
+    };
+
+    ws.onclose = () => {
+      if (bridgeWs === ws) {
+        if (bridgeWsPingTimer !== null) {
+          clearInterval(bridgeWsPingTimer);
+          bridgeWsPingTimer = null;
+        }
+        bridgeWs = null;
+        bridgeWsUrl = "";
+      }
+    };
+
+    ws.onerror = () => {
+      // onclose will clean up cleanly.
+    };
+  } catch {
+    bridgeWs = null;
+    bridgeWsUrl = "";
   }
 }
 
@@ -770,6 +974,7 @@ async function syncTabIfMedia(tab) {
     return;
   }
   const cookies = await buildCookieHeader(tab.url);
+  void ensureBridgeWebSocket();
   await reportMediaTabToKestrel({
     tabId: tab.id,
     url: tab.url,

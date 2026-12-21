@@ -539,12 +539,44 @@ pub async fn control_media_seek(
 }
 
 #[tauri::command]
-pub async fn control_media_seek_to_live(app: AppHandle) -> Result<MediaSessionInfo, String> {
-    let updated = tokio::task::spawn_blocking(media_seek_to_live)
+pub async fn control_media_seek_to_live(
+    app: AppHandle,
+    manager: State<'_, DownloadManager>,
+) -> Result<MediaSessionInfo, String> {
+    let current = tokio::task::spawn_blocking(query_media_session)
         .await
-        .map_err(|err| format!("media live seek task failed: {err}"))??;
-    crate::media::emit_media_snapshot(&app, &updated);
-    Ok(updated)
+        .unwrap_or_default();
+
+    // Tier 1: Direct browser command via Kestrel Chrome Extension WebSocket (handles YouTube,
+    // Twitch, and HTML5 livestreams reliably even in background tabs where SMTC has EndTime = 0).
+    let ext_result = manager.request_extension_seek_to_live(&current.title).await;
+    if ext_result.is_ok() {
+        tokio::time::sleep(std::time::Duration::from_millis(140)).await;
+        let updated = tokio::task::spawn_blocking(query_media_session)
+            .await
+            .unwrap_or(current);
+        crate::media::emit_media_snapshot(&app, &updated);
+        return Ok(updated);
+    }
+
+    // Tier 2: Windows SMTC fallback (MaxSeekTime / EndTime) for native players or non-extension use.
+    match tokio::task::spawn_blocking(media_seek_to_live)
+        .await
+        .map_err(|err| format!("media live seek task failed: {err}"))?
+    {
+        Ok(updated) => {
+            crate::media::emit_media_snapshot(&app, &updated);
+            Ok(updated)
+        }
+        Err(smtc_err) => {
+            if let Err(ext_err) = ext_result
+                && ext_err != "NO_EXTENSION_CLIENT"
+            {
+                return Err(ext_err);
+            }
+            Err(smtc_err)
+        }
+    }
 }
 
 #[tauri::command]

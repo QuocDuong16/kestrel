@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
-use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager};
+use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager, ExtensionCommandAck};
 use super::types::{AddDownloadRequest, InterceptDownloadRequest, MediaTabReport};
 use crate::capture::CaptureSessionState;
 
@@ -231,7 +231,18 @@ async fn ws_handler(
     ws.on_upgrade(move |socket| handle_ws_connection(socket, manager))
 }
 
+struct WsClientGuard(DownloadManager);
+
+impl Drop for WsClientGuard {
+    fn drop(&mut self) {
+        self.0.unregister_extension_ws_client();
+    }
+}
+
 async fn handle_ws_connection(mut socket: WebSocket, manager: DownloadManager) {
+    manager.register_extension_ws_client();
+    let _ws_guard = WsClientGuard(manager.clone());
+
     // Push current snapshot immediately on connect.
     if let Ok(initial) = serde_json::to_string(&manager.snapshot())
         && socket.send(Message::Text(initial.into())).await.is_err()
@@ -240,6 +251,7 @@ async fn handle_ws_connection(mut socket: WebSocket, manager: DownloadManager) {
     }
 
     let mut rx = manager.subscribe();
+    let mut ext_rx = manager.subscribe_extension_commands();
     loop {
         tokio::select! {
             snapshot = rx.recv() => {
@@ -255,12 +267,39 @@ async fn handle_ws_connection(mut socket: WebSocket, manager: DownloadManager) {
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
+            ext_cmd = ext_rx.recv() => {
+                match ext_cmd {
+                    Ok(cmd) => {
+                        if let Ok(text) = serde_json::to_string(&cmd)
+                            && socket.send(Message::Text(text.into())).await.is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
             incoming = socket.recv() => {
                 match incoming {
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(Message::Ping(data))) => {
                         if socket.send(Message::Pong(data)).await.is_err() {
                             break;
+                        }
+                    }
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                            let kind = val.get("type").and_then(|v| v.as_str()).unwrap_or_default();
+                            if kind == "kestrel:ping" {
+                                let _ = socket
+                                    .send(Message::Text(r#"{"type":"kestrel:pong"}"#.into()))
+                                    .await;
+                            } else if kind == "kestrel:command-ack"
+                                && let Ok(ack) = serde_json::from_value::<ExtensionCommandAck>(val)
+                            {
+                                manager.resolve_extension_ack(ack);
+                            }
                         }
                     }
                     _ => {}

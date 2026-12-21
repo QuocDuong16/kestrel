@@ -347,14 +347,91 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  function findPrimaryVideoElement() {
+    const ytMain = document.querySelector("video.html5-main-video");
+    if (ytMain instanceof HTMLVideoElement) {
+      return ytMain;
+    }
+    const videos = Array.from(document.querySelectorAll("video"));
+    let best = null;
+    let bestScore = -1;
+    for (const v of videos) {
+      if (!(v instanceof HTMLVideoElement)) continue;
+      const rect = v.getBoundingClientRect();
+      const area = Math.max(0, rect.width) * Math.max(0, rect.height);
+      const hasMedia = v.readyState > 0 ? 10_000_000 : 0;
+      const score = hasMedia + area;
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  function jumpPrimaryVideoToLive() {
+    const host = window.location.hostname.toLowerCase();
+    const isYouTube =
+      host === "youtube.com" ||
+      host.endsWith(".youtube.com") ||
+      host === "youtu.be";
+
+    const video = findPrimaryVideoElement();
+    let clickedLiveBadge = false;
+
+    if (isYouTube) {
+      const badge = document.querySelector("button.ytp-live-badge, .ytp-live-badge");
+      if (badge instanceof HTMLElement) {
+        const alreadyLive = badge.classList.contains("ytp-live-badge-is-livehead");
+        if (!alreadyLive) {
+          badge.click();
+          clickedLiveBadge = true;
+        }
+      }
+    }
+
+    let soughtBuffer = false;
+    if (video) {
+      try {
+        if (video.seekable && video.seekable.length > 0) {
+          const liveEnd = video.seekable.end(video.seekable.length - 1);
+          if (
+            Number.isFinite(liveEnd) &&
+            liveEnd > 0 &&
+            (!clickedLiveBadge || liveEnd - video.currentTime > 2.5)
+          ) {
+            video.currentTime = Math.max(0, liveEnd - 0.5);
+            soughtBuffer = true;
+          }
+        }
+        if (video.paused) {
+          void video.play().catch(() => {});
+        }
+      } catch {
+        // Ignore player-imposed seek restrictions.
+      }
+    }
+
+    if (clickedLiveBadge || soughtBuffer || video) {
+      return { ok: true };
+    }
+    return { ok: false, message: "No active live video player found in this tab." };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "kestrel:tab-streams-updated") {
       currentStreams = Array.isArray(msg.streams) ? msg.streams : [];
       if (currentStreams.length === 0) {
         popoverOpen = false;
       }
       render();
+      return undefined;
     }
+    if (msg?.type === "kestrel:seek-to-live") {
+      sendResponse(jumpPrimaryVideoToLive());
+      return true;
+    }
+    return undefined;
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {

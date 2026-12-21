@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, oneshot};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -86,6 +86,27 @@ pub struct BatchDownloadResult {
     pub skipped: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCommand {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub request_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionCommandAck {
+    pub request_id: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[derive(Clone)]
 struct TrackedMediaTab {
     report: MediaTabReport,
@@ -112,6 +133,9 @@ struct ManagerInner {
     prev_completed_count: AtomicUsize,
     snapshot: RwLock<DownloadsSnapshot>,
     broadcast_tx: broadcast::Sender<DownloadsSnapshot>,
+    extension_cmd_tx: broadcast::Sender<ExtensionCommand>,
+    extension_ws_clients: AtomicUsize,
+    pending_ext_acks: Mutex<HashMap<String, oneshot::Sender<ExtensionCommandAck>>>,
     wake_poll: Notify,
     app_handle: RwLock<Option<AppHandle>>,
 }
@@ -209,6 +233,7 @@ impl DownloadManager {
             }
         };
         let (broadcast_tx, _) = broadcast::channel(32);
+        let (extension_cmd_tx, _) = broadcast::channel(16);
 
         let initial_completed_count = initial_snapshot
             .items
@@ -237,6 +262,9 @@ impl DownloadManager {
                 prev_completed_count: AtomicUsize::new(initial_completed_count),
                 snapshot: RwLock::new(initial_snapshot),
                 broadcast_tx,
+                extension_cmd_tx,
+                extension_ws_clients: AtomicUsize::new(0),
+                pending_ext_acks: Mutex::new(HashMap::new()),
                 wake_poll: Notify::new(),
                 app_handle: RwLock::new(None),
             }),
@@ -433,6 +461,79 @@ impl DownloadManager {
 
     pub fn subscribe(&self) -> broadcast::Receiver<DownloadsSnapshot> {
         self.inner.broadcast_tx.subscribe()
+    }
+
+    pub fn subscribe_extension_commands(&self) -> broadcast::Receiver<ExtensionCommand> {
+        self.inner.extension_cmd_tx.subscribe()
+    }
+
+    pub fn register_extension_ws_client(&self) {
+        self.inner
+            .extension_ws_clients
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn unregister_extension_ws_client(&self) {
+        let _ = self.inner.extension_ws_clients.try_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |cur| Some(cur.saturating_sub(1)),
+        );
+    }
+
+    pub fn has_extension_ws_client(&self) -> bool {
+        self.inner.extension_ws_clients.load(Ordering::Relaxed) > 0
+    }
+
+    pub fn resolve_extension_ack(&self, ack: ExtensionCommandAck) {
+        if let Ok(mut pending) = self.inner.pending_ext_acks.lock()
+            && let Some(tx) = pending.remove(&ack.request_id)
+        {
+            let _ = tx.send(ack);
+        }
+    }
+
+    /// Asks a connected Kestrel Chrome Extension over `/ws` to jump the active browser livestream
+    /// (YouTube, Twitch, Facebook Live, etc.) back to the live edge.
+    pub async fn request_extension_seek_to_live(&self, title: &str) -> Result<(), String> {
+        if !self.has_extension_ws_client() {
+            return Err("NO_EXTENSION_CLIENT".to_string());
+        }
+
+        let matched_tab_id = self.find_matching_media_tab(title).map(|tab| tab.tab_id);
+        let request_id = Uuid::new_v4().to_string();
+        let (tx, rx) = oneshot::channel();
+        if let Ok(mut pending) = self.inner.pending_ext_acks.lock() {
+            pending.insert(request_id.clone(), tx);
+        }
+
+        let clean_title = title.trim();
+        let cmd = ExtensionCommand {
+            kind: "kestrel:media-seek-to-live".to_string(),
+            request_id: request_id.clone(),
+            tab_id: matched_tab_id,
+            title: (!clean_title.is_empty()).then(|| clean_title.to_string()),
+        };
+
+        if self.inner.extension_cmd_tx.send(cmd).is_err() {
+            if let Ok(mut pending) = self.inner.pending_ext_acks.lock() {
+                pending.remove(&request_id);
+            }
+            return Err("NO_EXTENSION_CLIENT".to_string());
+        }
+
+        match tokio::time::timeout(Duration::from_millis(1_500), rx).await {
+            Ok(Ok(ack)) if ack.ok => Ok(()),
+            Ok(Ok(ack)) => Err(ack.message.unwrap_or_else(|| {
+                "Extension could not jump this livestream to live.".to_string()
+            })),
+            _ => {
+                if let Ok(mut pending) = self.inner.pending_ext_acks.lock() {
+                    pending.remove(&request_id);
+                }
+                Err("Kestrel Chrome Extension did not reply in time.".to_string())
+            }
+        }
     }
 
     pub fn bridge_info(&self) -> BridgeInfo {
@@ -1643,5 +1744,41 @@ mod tests {
 
         manager.cancel_url_refresh();
         assert_eq!(manager.pending_url_refresh(), None);
+    }
+
+    #[tokio::test]
+    async fn extension_seek_to_live_roundtrips_ws_command_and_ack() {
+        let manager =
+            super::DownloadManager::new(None, 16, true).unwrap_or_else(|_| unreachable!());
+
+        // Without a connected WS client it returns NO_EXTENSION_CLIENT immediately.
+        assert_eq!(
+            manager
+                .request_extension_seek_to_live("Lofi Girl live")
+                .await,
+            Err("NO_EXTENSION_CLIENT".to_string())
+        );
+
+        manager.register_extension_ws_client();
+        let mut rx = manager.subscribe_extension_commands();
+        let mgr_clone = manager.clone();
+        let responder = tokio::spawn(async move {
+            let cmd = rx.recv().await.unwrap_or_else(|_| unreachable!());
+            assert_eq!(cmd.kind, "kestrel:media-seek-to-live");
+            assert_eq!(cmd.title.as_deref(), Some("Lofi Girl live"));
+            mgr_clone.resolve_extension_ack(super::ExtensionCommandAck {
+                request_id: cmd.request_id,
+                ok: true,
+                message: None,
+            });
+        });
+
+        let result = manager
+            .request_extension_seek_to_live("Lofi Girl live")
+            .await;
+        assert!(result.is_ok());
+        let _ = responder.await;
+        manager.unregister_extension_ws_client();
+        assert!(!manager.has_extension_ws_client());
     }
 }
