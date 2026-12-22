@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.3] - 2026-12-22
+
+### Fixed
+- **Prevent YouTube Autoplay Skipping to Next Video on Live-Edge Jump (`media/win.rs`, `extension/content.js`)**:
+  - Updated `extension/content.js` to trust YouTube's native `.ytp-live-badge` click exclusively without synchronously overwriting `video.currentTime` right afterward, and restricted fallback `video.seekable.end` seeking to unbounded live streams (`duration === Infinity`) with a 2.5s safety margin.
+  - Increased the Windows SMTC live-edge safety margin in `media_seek_to_live()` from 0.5s to 3s and skipped seeking when playback is already within 4s of the live edge so DASH chunk boundaries never trigger HTML5 `ended` / Autoplay skip.
+
 ## [0.11.2] - 2026-12-22
 
 ### Fixed

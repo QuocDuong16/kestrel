@@ -377,44 +377,46 @@
       host === "youtu.be";
 
     const video = findPrimaryVideoElement();
-    let clickedLiveBadge = false;
 
+    // On YouTube, trust the native `.ytp-live-badge` button completely: never overwrite
+    // `video.currentTime` right after clicking it (which races with YouTube's async live seek
+    // and can push `currentTime` past EOF, triggering Autoplay to skip to the next video).
     if (isYouTube) {
       const badge = document.querySelector("button.ytp-live-badge, .ytp-live-badge");
       if (badge instanceof HTMLElement) {
         const alreadyLive = badge.classList.contains("ytp-live-badge-is-livehead");
         if (!alreadyLive) {
           badge.click();
-          clickedLiveBadge = true;
         }
+        if (video && video.paused) {
+          void video.play().catch(() => {});
+        }
+        return { ok: true };
       }
     }
 
-    let soughtBuffer = false;
+    // Non-YouTube livestreams (Twitch, Facebook Live, Kick, etc.): only seek when the media is
+    // genuinely a live/unbounded stream (`duration === Infinity`) and keep a 2.5s safety margin
+    // behind the seekable buffer edge so we never fire `ended`.
     if (video) {
       try {
-        if (video.seekable && video.seekable.length > 0) {
+        const isUnboundedLive =
+          !Number.isFinite(video.duration) || video.duration === 0;
+        if (isUnboundedLive && video.seekable && video.seekable.length > 0) {
           const liveEnd = video.seekable.end(video.seekable.length - 1);
-          if (
-            Number.isFinite(liveEnd) &&
-            liveEnd > 0 &&
-            (!clickedLiveBadge || liveEnd - video.currentTime > 2.5)
-          ) {
-            video.currentTime = Math.max(0, liveEnd - 0.5);
-            soughtBuffer = true;
+          if (Number.isFinite(liveEnd) && liveEnd > 3 && liveEnd - video.currentTime > 4) {
+            video.currentTime = Math.max(0, liveEnd - 2.5);
           }
         }
         if (video.paused) {
           void video.play().catch(() => {});
         }
+        return { ok: true };
       } catch {
         // Ignore player-imposed seek restrictions.
       }
     }
 
-    if (clickedLiveBadge || soughtBuffer || video) {
-      return { ok: true };
-    }
     return { ok: false, message: "No active live video player found in this tab." };
   }
 

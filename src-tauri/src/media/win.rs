@@ -392,6 +392,7 @@ pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
     let start_ticks = timeline.StartTime().map(|t| t.duration).unwrap_or(0);
     let end_ticks = timeline.EndTime().map(|t| t.duration).unwrap_or(0);
     let max_seek_ticks = timeline.MaxSeekTime().map(|t| t.duration).unwrap_or(0);
+    let pos_ticks = timeline.Position().map(|t| t.duration).unwrap_or(0);
     let live_edge = end_ticks.max(max_seek_ticks);
     if live_edge <= start_ticks {
         return Err(
@@ -400,17 +401,24 @@ pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
         );
     }
 
-    // Aim a hair behind the live edge so the player accepts the seek instead of rejecting it.
-    // Note: Chromium's SMTC handler executes the seek asynchronously and often returns `Ok(false)`
-    // for live streams even when the jump succeeds, so match `media_seek` and only fail on WinRT errors.
-    let target_ticks = live_edge
-        .saturating_sub(TICKS_PER_SECOND / 2)
-        .max(start_ticks);
-    let _ = session
-        .TryChangePlaybackPositionAsync(target_ticks)
-        .map_err(|err| format!("SMTC live seek failed: {err}"))?
-        .join()
-        .map_err(|err| format!("SMTC live seek join failed: {err}"))?;
+    // Keep a 3s safety margin behind the reported live edge: YouTube DASH segments are 2-5s and
+    // seeking within 0.5s of EOF can trip HTML5 `ended` -> Autoplay skipping to the next video.
+    // If playback is already within 4s of the live edge, simply resume without risking a seek.
+    const LIVE_EDGE_MARGIN_TICKS: i64 = 3 * TICKS_PER_SECOND;
+    const ALREADY_LIVE_THRESHOLD_TICKS: i64 = 4 * TICKS_PER_SECOND;
+    let behind_ticks = live_edge.saturating_sub(pos_ticks);
+    if behind_ticks > ALREADY_LIVE_THRESHOLD_TICKS {
+        let target_ticks = live_edge
+            .saturating_sub(LIVE_EDGE_MARGIN_TICKS)
+            .max(start_ticks);
+        // Note: Chromium's SMTC handler executes the seek asynchronously and often returns
+        // `Ok(false)` for live streams even when the jump succeeds, so only fail on WinRT errors.
+        let _ = session
+            .TryChangePlaybackPositionAsync(target_ticks)
+            .map_err(|err| format!("SMTC live seek failed: {err}"))?
+            .join()
+            .map_err(|err| format!("SMTC live seek join failed: {err}"))?;
+    }
     let _ = session.TryPlayAsync().and_then(|op| op.join());
 
     std::thread::sleep(Duration::from_millis(120));
