@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.1] - 2026-12-22
+
+### Fixed
+- **YouTube Livestream "LIVE" Jump Button on Dynamic Island (`download/manager.rs`, `download/server.rs`, `media/win.rs`, `commands.rs`, `extension/background.js`, `extension/content.js`, `IslandMediaCard.tsx`, `Island.tsx`)**:
+  - Resolved the SMTC contradiction where clicking **LIVE** failed whenever `EndTime == 0` (such as YouTube livestreams with `duration = Infinity`) and silently swallowed the error while the Island was expanded.
+  - Added a direct 2-tier live-edge jump: Tier 1 pushes `kestrel:media-seek-to-live` over the Kestrel Chrome Extension WebSocket to click YouTube's `.ytp-live-badge` / seek `<video>.seekable.end` + resume playback (even in background tabs); Tier 2 checks Windows SMTC `MaxSeekTime` as well as `EndTime`; and `IslandMediaCard` now displays inline confirmation/error feedback directly on the card.
+
 ## [0.11.0] - 2026-12-21
 
 ### Added
@@ -16,11 +23,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Dynamic Island Live Tracing Pill & 1-Click Downloads Handoff (`Island.tsx`, `IslandCompactPills.tsx`, `IslandSideNotch.tsx`, `IslandIdleCard.tsx`, `IslandCompletedCard.tsx`, `DownloadsView.tsx`)**:
   - Streams live `uninstaller:trace-progress` counts and elapsed time (`+N · MM:SS`) directly to **Dynamic Island** (top pill, side notch, and expanded header) with a 1-click **Finish / Xong** button so Dashboard can stay closed while installing.
   - Surfaces a 1-click **`Install & Trace / Cài & Theo dõi`** button on completed `.exe` and `.msi` downloads in both **Downloads** and **IslandCompletedCard**, immediately starting monitoring and launching the downloaded installer.
-
-### Fixed
-- **YouTube Livestream "LIVE" Jump Button on Dynamic Island (`download/manager.rs`, `download/server.rs`, `media/win.rs`, `commands.rs`, `extension/background.js`, `extension/content.js`, `IslandMediaCard.tsx`, `Island.tsx`)**:
-  - Resolved the SMTC contradiction where clicking **LIVE** failed whenever `EndTime == 0` (such as YouTube livestreams with `duration = Infinity`) and silently swallowed the error while the Island was expanded.
-  - Added a direct 2-tier live-edge jump: Tier 1 pushes `kestrel:media-seek-to-live` over the Kestrel Chrome Extension WebSocket to click YouTube's `.ytp-live-badge` / seek `<video>.seekable.end` + resume playback (even in background tabs); Tier 2 checks Windows SMTC `MaxSeekTime` as well as `EndTime`; and `IslandMediaCard` now displays inline confirmation/error feedback directly on the card.
 
 ## [0.10.7] - 2026-12-20
 
