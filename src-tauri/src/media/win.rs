@@ -401,17 +401,16 @@ pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
     }
 
     // Aim a hair behind the live edge so the player accepts the seek instead of rejecting it.
+    // Note: Chromium's SMTC handler executes the seek asynchronously and often returns `Ok(false)`
+    // for live streams even when the jump succeeds, so match `media_seek` and only fail on WinRT errors.
     let target_ticks = live_edge
         .saturating_sub(TICKS_PER_SECOND / 2)
         .max(start_ticks);
-    let accepted = session
+    let _ = session
         .TryChangePlaybackPositionAsync(target_ticks)
         .map_err(|err| format!("SMTC live seek failed: {err}"))?
         .join()
         .map_err(|err| format!("SMTC live seek join failed: {err}"))?;
-    if !accepted {
-        return Err("The player rejected the jump back to live.".to_string());
-    }
     let _ = session.TryPlayAsync().and_then(|op| op.join());
 
     std::thread::sleep(Duration::from_millis(120));

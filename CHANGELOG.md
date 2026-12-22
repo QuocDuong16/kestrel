@@ -4,6 +4,13 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.2] - 2026-12-22
+
+### Fixed
+- **False Error Banner After Successful YouTube Live-Edge Jump (`media/win.rs`, `Island.tsx`)**:
+  - Removed the false-positive `!accepted` rejection check after `TryChangePlaybackPositionAsync` in `media_seek_to_live()` (matching `media_seek()`), because Chromium's Windows SMTC handler executes live-edge seeks asynchronously while returning `Ok(false)`.
+  - Fixed Tauri v2 string-error unwrapping in `handleMediaSeekToLive` so genuine error messages are surfaced cleanly instead of falling back to the generic label.
+
 ## [0.11.1] - 2026-12-22
 
 ### Fixed

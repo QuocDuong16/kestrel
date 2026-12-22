@@ -1035,7 +1035,9 @@ export function Island() {
       const msg =
         err instanceof Error
           ? err.message
-          : tx("Cannot jump to live", "Không thể nhảy về live");
+          : typeof err === "string" && err.trim().length > 0
+            ? err
+            : tx("Cannot jump to live", "Không thể nhảy về live");
       setLiveFeedback({ kind: "error", text: msg });
       liveFeedbackTimerRef.current = window.setTimeout(() => {
         setLiveFeedback(null);
