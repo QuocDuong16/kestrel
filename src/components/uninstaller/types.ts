@@ -51,6 +51,7 @@ export type WorkflowStage =
       kind: "review-registry";
       sessionId: string;
       app: InstalledApp;
+      tracedProgramId?: string | null;
       restorePointCreated: boolean;
       restorePointNote: string;
       scan: LeftoverScanResult;
@@ -62,6 +63,7 @@ export type WorkflowStage =
       kind: "review-files";
       sessionId: string;
       app: InstalledApp;
+      tracedProgramId?: string | null;
       restorePointCreated: boolean;
       restorePointNote: string;
       scan: LeftoverScanResult;
@@ -320,6 +322,50 @@ function normalizePathKey(raw: string | null | undefined): string {
   return raw.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 }
 
+const GENERIC_CONTAINER_PATH_TAILS = new Set([
+  "program files",
+  "program files (x86)",
+  "programdata",
+  "desktop",
+  "downloads",
+  "documents",
+  "appdata",
+  "appdata\\local",
+  "appdata\\local\\programs",
+  "appdata\\roaming",
+]);
+
+function isGenericInstallContainer(normPath: string): boolean {
+  if (normPath.length < 4) return true;
+  const tail = normPath.slice(3); // drop `c:\`
+  if (GENERIC_CONTAINER_PATH_TAILS.has(tail)) return true;
+  if (tail.startsWith("users\\")) {
+    const rest = tail.slice(6);
+    const slash = rest.indexOf("\\");
+    if (slash < 0) return true;
+    return GENERIC_CONTAINER_PATH_TAILS.has(rest.slice(slash + 1));
+  }
+  return false;
+}
+
+function countTracePathsInsideLocation(
+  trace: TracedProgram,
+  normInstallLoc: string,
+): number {
+  if (!normInstallLoc || isGenericInstallContainer(normInstallLoc)) {
+    return 0;
+  }
+  const prefix = `${normInstallLoc}\\`;
+  let hits = 0;
+  for (const file of trace.files) {
+    const p = normalizePathKey(file.path);
+    if (p === normInstallLoc || p.startsWith(prefix)) {
+      hits += 1;
+    }
+  }
+  return hits;
+}
+
 /** Finds a saved Installation Monitor trace matching an installed desktop app. */
 export function matchTracedProgramForApp(
   app: InstalledApp,
@@ -340,6 +386,20 @@ export function matchTracedProgramForApp(
         return trace;
       }
     }
+    // Also match traces whose recorded file paths fall inside this app's InstallLocation
+    // (covers reinstalls/upgrades and legacy traces where installLocation wasn't set).
+    let bestTrace: TracedProgram | null = null;
+    let bestHits = 0;
+    for (const trace of tracedPrograms) {
+      const hits = countTracePathsInsideLocation(trace, appLoc);
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestTrace = trace;
+      }
+    }
+    if (bestTrace) {
+      return bestTrace;
+    }
   }
   for (const trace of tracedPrograms) {
     if (trace.displayName.trim().toLowerCase() === appNameLower) {
@@ -347,6 +407,55 @@ export function matchTracedProgramForApp(
     }
   }
   return null;
+}
+
+/** Finds the installed Windows application corresponding to a saved TracedProgram. */
+export function matchInstalledAppForTrace(
+  program: TracedProgram,
+  installedApps: InstalledApp[],
+): InstalledApp | null {
+  if (installedApps.length === 0) return null;
+
+  if (program.matchedAppId) {
+    const byId = installedApps.find((a) => a.id === program.matchedAppId);
+    if (byId) return byId;
+  }
+
+  const traceLoc = normalizePathKey(program.installLocation);
+  if (traceLoc && !isGenericInstallContainer(traceLoc)) {
+    const byLoc = installedApps.find(
+      (a) => normalizePathKey(a.installLocation) === traceLoc,
+    );
+    if (byLoc) return byLoc;
+  }
+
+  // Match by traced files falling inside an installed app's InstallLocation
+  // (e.g. `revosetup` with 64 files in `C:\Program Files\VS Revo Group\Revo Uninstaller\`).
+  let bestApp: InstalledApp | null = null;
+  let bestHits = 0;
+  let bestLocLen = 0;
+  for (const app of installedApps) {
+    const appLoc = normalizePathKey(app.installLocation);
+    const hits = countTracePathsInsideLocation(program, appLoc);
+    if (
+      hits > bestHits ||
+      (hits > 0 && hits === bestHits && appLoc.length > bestLocLen)
+    ) {
+      bestHits = hits;
+      bestLocLen = appLoc.length;
+      bestApp = app;
+    }
+  }
+  if (bestApp) {
+    return bestApp;
+  }
+
+  const traceNameLower = program.displayName.trim().toLowerCase();
+  return (
+    installedApps.find(
+      (a) => a.displayName.trim().toLowerCase() === traceNameLower,
+    ) ?? null
+  );
 }
 
 export function formatTraceElapsed(secs: number): string {

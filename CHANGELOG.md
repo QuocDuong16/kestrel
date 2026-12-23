@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.4] - 2026-12-23
+
+### Fixed
+- **Traced Programs Reinstall Matching & Complete Uninstall Removal (`uninstaller/trace/{filter,win,mod}.rs`, `commands.rs`, `tauri.ts`, `uninstaller/types.ts`, `UninstallerView.tsx`)**:
+  - Added install-path fallback matching (`match_installed_app_by_paths` / `matchInstalledAppForTrace`) so reinstalling or upgrading an existing app (where its Windows `Uninstall` Registry key already existed prior to tracing) still links to the real `InstalledApp`, collapses its install folder cleanly, and records its `Uninstall` Registry key.
+  - Upgraded `scan_traced_leftovers` to accept and auto-resolve the matched `InstalledApp` so lingering `Uninstall` keys and real app heuristics are always included when uninstalling from **Traced Programs** (fixing previously saved unlinked traces automatically).
+  - Automatically removes the completed trace log from **Traced Programs** once a traced uninstall finishes cleanly with zero failures, keeping both **Desktop Apps** and **Traced Programs** synchronized.
+
 ## [0.11.3] - 2026-12-22
 
 ### Fixed

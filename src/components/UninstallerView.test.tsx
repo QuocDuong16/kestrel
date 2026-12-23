@@ -682,7 +682,160 @@ describe("UninstallerView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Scan" }));
 
     await waitFor(() => {
-      expect(scanTracedSpy).toHaveBeenCalledWith("trace-vlc-1", true, "moderate");
+      expect(scanTracedSpy).toHaveBeenCalledWith(
+        "trace-vlc-1",
+        true,
+        "moderate",
+        expect.objectContaining({ id: "hklm-vlc" }),
+      );
+    });
+  });
+
+  it("matches an unlinked reinstall trace (like revosetup with 0 Registry) to the installed Desktop App via file paths and cleans up the trace log after uninstall", async () => {
+    const revoApp: tauriBridge.InstalledApp = {
+      id: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Revo Uninstaller",
+      displayName: "Revo Uninstaller 2.7.5",
+      publisher: "VS Revo Group, Ltd.",
+      displayVersion: "2.7.5",
+      installLocation: "C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\",
+      uninstallString: "\"C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\unins000.exe\"",
+      quietUninstallString: null,
+      estimatedSizeKb: 33_500,
+      installDate: "20261223",
+      registryKeyPath: "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Revo Uninstaller",
+      hive: "hklm",
+      architecture: "64-bit",
+    };
+
+    const unlinkedTrace: tauriBridge.TracedProgram = {
+      id: "trace-revo-reinstall",
+      displayName: "revosetup",
+      publisher: null,
+      displayVersion: null,
+      installerPath: "C:\\Users\\dev\\Downloads\\revosetup.exe",
+      iconDataUrl: null,
+      matchedAppId: null,
+      installLocation: null,
+      uninstallString: null,
+      tracedAtMs: 1_700_000_000_000,
+      durationSecs: 18,
+      files: [
+        {
+          path: "C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\RevoUnin.exe",
+          isDir: false,
+          sizeBytes: 12_000_000,
+          childCount: 0,
+        },
+        {
+          path: "C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\unins000.exe",
+          isDir: false,
+          sizeBytes: 3_000_000,
+          childCount: 0,
+        },
+      ],
+      registryEntries: [],
+      totalSizeBytes: 15_000_000,
+    };
+
+    vi.spyOn(tauriBridge, "listInstalledApps").mockResolvedValue([revoApp]);
+    vi.spyOn(tauriBridge, "listPendingUninstallSessions").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "listTracedPrograms").mockResolvedValue([unlinkedTrace]);
+    vi.spyOn(tauriBridge, "getActiveTraceStatus").mockResolvedValue(
+      tauriBridge.EMPTY_TRACE_STATUS,
+    );
+    vi.spyOn(tauriBridge, "savePendingUninstallSession").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "clearPendingUninstallSession").mockResolvedValue([]);
+    vi.spyOn(tauriBridge, "createPreUninstallRestorePoint").mockResolvedValue({
+      created: true,
+      note: "Restore point created.",
+    });
+    const nativeSpy = vi
+      .spyOn(tauriBridge, "runNativeUninstaller")
+      .mockResolvedValue({
+        appId: revoApp.id,
+        launchedCommand: "unins000.exe",
+        exitCode: 0,
+        succeeded: true,
+        message: "Uninstaller finished.",
+      });
+    const scanTracedSpy = vi
+      .spyOn(tauriBridge, "scanTracedLeftovers")
+      .mockResolvedValue({
+        appId: revoApp.id,
+        appName: revoApp.displayName,
+        scanMode: "moderate",
+        items: [
+          {
+            id: "revo-file-1",
+            kind: "file",
+            path: "C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\RevoUnin.exe",
+            confidence: "high",
+            reason: "Recorded during traced installation",
+            sizeBytes: 12_000_000,
+          },
+        ],
+        skippedBlockedCount: 0,
+        totalReclaimableBytes: 12_000_000,
+        registryKeyCount: 0,
+        registryValueCount: 0,
+        folderCount: 0,
+        fileCount: 1,
+      });
+    vi.spyOn(tauriBridge, "executeLeftoverCleanup").mockResolvedValue({
+      backupRegFiles: [],
+      restorePointCreated: false,
+      restorePointNote: "Done",
+      trashedFiles: ["C:\\Program Files\\VS Revo Group\\Revo Uninstaller\\RevoUnin.exe"],
+      deletedRegistryKeys: [],
+      blockedItems: [],
+      failedItems: [],
+    });
+    const deleteTraceSpy = vi
+      .spyOn(tauriBridge, "deleteTracedProgram")
+      .mockResolvedValue();
+
+    render(<UninstallerView />);
+
+    // Desktop Apps tab immediately links Revo Uninstaller 2.7.5 to the `revosetup` trace!
+    expect(await screen.findByText("Revo Uninstaller 2.7.5")).toBeInTheDocument();
+    expect(
+      screen.getByTestId(`app-traced-badge-${revoApp.id}`),
+    ).toBeInTheDocument();
+
+    // Switch to Traced Programs tab and click Uninstall on `revosetup`
+    fireEvent.click(screen.getByTestId("uninstaller-traced-tab"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Uninstall traced revosetup" }),
+    );
+
+    // Opens Step 1 for the matched Revo Uninstaller 2.7.5 (not synthetic portable `revosetup`)!
+    expect(
+      await screen.findByText(/Uninstall Revo Uninstaller 2\.7\.5\?/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => {
+      expect(nativeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ id: revoApp.id }),
+      );
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Scan" }));
+    await waitFor(() => {
+      expect(scanTracedSpy).toHaveBeenCalledWith(
+        "trace-revo-reinstall",
+        true,
+        "moderate",
+        expect.objectContaining({ id: revoApp.id }),
+      );
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Move to Recycle Bin \(1\)/i }),
+    );
+
+    await waitFor(() => {
+      expect(deleteTraceSpy).toHaveBeenCalledWith("trace-revo-reinstall");
     });
   });
 });

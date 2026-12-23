@@ -29,7 +29,10 @@ pub use types::{
     TracedProgram, TracedRegistryEntry,
 };
 
-use self::filter::{build_traced_leftover_scan, derive_app_name_from_installer};
+use self::filter::{
+    build_traced_leftover_scan, derive_app_name_from_installer, infer_common_install_dir,
+    match_installed_app_by_paths,
+};
 use crate::uninstaller::types::{InstalledApp, LeftoverScanResult, RegistryHive, ScanMode};
 
 struct ActiveSession {
@@ -217,7 +220,7 @@ impl InstallMonitorState {
                     .or(app_info.quiet_uninstall_string),
             )
         } else {
-            let inferred_location = files.iter().find(|f| f.is_dir).map(|f| f.path.clone());
+            let inferred_location = infer_common_install_dir(&files);
             (
                 session.app_name,
                 None,
@@ -279,14 +282,50 @@ impl InstallMonitorState {
 
 /// Scans surviving traced filesystem + Registry artifacts for a saved `TracedProgram`,
 /// optionally merging Kestrel's standard heuristic scan (`Moderate` / `Advanced`).
+/// When `matched_app` is supplied (or auto-matched by traced file paths), its real `Uninstall`
+/// Registry key and install metadata are always included so apps removed from Traced Programs
+/// never linger in Desktop Apps.
 pub fn scan_traced_leftovers(
     trace_id: &str,
     include_heuristic: bool,
     scan_mode: ScanMode,
+    matched_app: Option<InstalledApp>,
 ) -> Result<LeftoverScanResult, String> {
-    let trace = store::load_traced_program(trace_id)?;
+    let mut trace = store::load_traced_program(trace_id)?;
+    let resolved_app = matched_app.or_else(|| {
+        let installed = crate::uninstaller::list_installed_apps().unwrap_or_default();
+        if let Some(ref id) = trace.matched_app_id
+            && let Some(found) = installed.iter().find(|a| &a.id == id)
+        {
+            return Some(found.clone());
+        }
+        let path_strings: Vec<String> = trace.files.iter().map(|f| f.path.clone()).collect();
+        match_installed_app_by_paths(&path_strings, &installed)
+    });
+
+    if let Some(ref app) = resolved_app {
+        if !app.registry_key_path.trim().is_empty()
+            && !trace
+                .registry_entries
+                .iter()
+                .any(|r| r.is_key && r.path.eq_ignore_ascii_case(&app.registry_key_path))
+        {
+            trace.registry_entries.push(TracedRegistryEntry {
+                path: app.registry_key_path.clone(),
+                value_name: None,
+                is_key: true,
+            });
+        }
+        if trace.matched_app_id.is_none() {
+            trace.matched_app_id = Some(app.id.clone());
+        }
+        if trace.install_location.is_none() {
+            trace.install_location = app.install_location.clone();
+        }
+    }
+
     let heuristic = if include_heuristic {
-        let synthetic_app = InstalledApp {
+        let scan_target = resolved_app.unwrap_or_else(|| InstalledApp {
             id: trace
                 .matched_app_id
                 .clone()
@@ -307,8 +346,8 @@ pub fn scan_traced_leftovers(
             icon_data_url: trace.icon_data_url.clone(),
             package_full_name: None,
             package_family_name: None,
-        };
-        crate::uninstaller::scan_leftovers(&synthetic_app, scan_mode).ok()
+        });
+        crate::uninstaller::scan_leftovers(&scan_target, scan_mode).ok()
     } else {
         None
     };

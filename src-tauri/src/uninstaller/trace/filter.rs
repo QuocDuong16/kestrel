@@ -8,7 +8,7 @@ use crate::uninstaller::safety::{
     normalize_windows_path,
 };
 use crate::uninstaller::types::{
-    LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, ScanMode,
+    InstalledApp, LeftoverConfidence, LeftoverItem, LeftoverKind, LeftoverScanResult, ScanMode,
 };
 
 const MAX_TRACED_FILES: usize = 5_000;
@@ -380,6 +380,91 @@ pub fn sanitize_traced_registry(entries: Vec<TracedRegistryEntry>) -> Vec<Traced
     result
 }
 
+/// Matches a list of traced filesystem paths against currently installed Windows applications by
+/// checking whether traced files/folders fall inside an application's `install_location`.
+/// This handles reinstalls, upgrades, and in-place overwrites where the Uninstall registry key
+/// already existed before tracing began.
+pub fn match_installed_app_by_paths(
+    traced_paths: &[String],
+    installed_apps: &[InstalledApp],
+) -> Option<InstalledApp> {
+    if traced_paths.is_empty() || installed_apps.is_empty() {
+        return None;
+    }
+
+    let norm_paths: Vec<String> = traced_paths
+        .iter()
+        .map(|p| normalize_windows_path(p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    if norm_paths.is_empty() {
+        return None;
+    }
+
+    let mut best: Option<(usize, usize, &InstalledApp)> = None;
+    for app in installed_apps {
+        let Some(ref raw_loc) = app.install_location else {
+            continue;
+        };
+        let norm_loc = normalize_windows_path(raw_loc);
+        if norm_loc.len() < 4 || is_shared_container_dir(&norm_loc) {
+            continue;
+        }
+        let prefix = format!("{norm_loc}\\");
+        let hits = norm_paths
+            .iter()
+            .filter(|p| *p == &norm_loc || p.starts_with(prefix.as_str()))
+            .count();
+        if hits == 0 {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((best_hits, best_len, _)) => {
+                hits > best_hits || (hits == best_hits && norm_loc.len() > best_len)
+            }
+        };
+        if better {
+            best = Some((hits, norm_loc.len(), app));
+        }
+    }
+
+    best.map(|(_, _, app)| app.clone())
+}
+
+/// Infers a sensible top-level install folder from traced entries even when all captured items are
+/// individual files inside a pre-existing directory (e.g. reinstall/upgrade).
+pub fn infer_common_install_dir(files: &[TracedFileEntry]) -> Option<String> {
+    if let Some(dir) = files
+        .iter()
+        .find(|f| f.is_dir && !is_shared_container_dir(&f.path))
+    {
+        return Some(dir.path.clone());
+    }
+
+    let mut counts: std::collections::HashMap<String, (String, usize)> =
+        std::collections::HashMap::new();
+    for file in files {
+        let trimmed = file.path.trim().trim_end_matches(['\\', '/']);
+        let Some((parent, _leaf)) = trimmed.rsplit_once(['\\', '/']) else {
+            continue;
+        };
+        if parent.len() < 4 || is_blocked_fs_path(parent) || is_shared_container_dir(parent) {
+            continue;
+        }
+        let norm = normalize_windows_path(parent);
+        counts
+            .entry(norm)
+            .and_modify(|e| e.1 += 1)
+            .or_insert_with(|| (parent.to_string(), 1));
+    }
+
+    counts
+        .into_values()
+        .max_by_key(|(path, count)| (*count, std::cmp::Reverse(path.len())))
+        .map(|(path, _)| path)
+}
+
 /// Derives a human-readable application name from an installer filename such as
 /// `OBS-Studio-30.2.3-Windows-Installer-x64.exe` -> `OBS Studio 30.2.3`.
 pub fn derive_app_name_from_installer(installer_path: &str) -> String {
@@ -611,11 +696,11 @@ where
 mod tests {
     use super::{
         build_traced_leftover_scan, collapse_traced_paths, derive_app_name_from_installer,
-        is_trace_noise_path, is_trace_noise_registry, sanitize_traced_files,
-        sanitize_traced_registry,
+        infer_common_install_dir, is_trace_noise_path, is_trace_noise_registry,
+        match_installed_app_by_paths, sanitize_traced_files, sanitize_traced_registry,
     };
     use crate::uninstaller::trace::types::{TracedFileEntry, TracedProgram, TracedRegistryEntry};
-    use crate::uninstaller::types::{LeftoverConfidence, LeftoverKind};
+    use crate::uninstaller::types::{InstalledApp, LeftoverConfidence, LeftoverKind, RegistryHive};
 
     #[test]
     fn filters_os_browser_temp_and_blocked_paths_while_keeping_app_files() {
@@ -824,5 +909,64 @@ mod tests {
 
         let cleaned = sanitize_traced_files(trace.files);
         assert_eq!(cleaned.len(), 2);
+    }
+
+    #[test]
+    fn matches_existing_installed_app_by_traced_file_paths_on_reinstall() {
+        let revo = InstalledApp {
+            id: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Revo Uninstaller"
+                .to_string(),
+            display_name: "Revo Uninstaller 2.7.5".to_string(),
+            publisher: Some("VS Revo Group, Ltd.".to_string()),
+            display_version: Some("2.7.5".to_string()),
+            install_location: Some(r"C:\Program Files\VS Revo Group\Revo Uninstaller\".to_string()),
+            uninstall_string: Some(
+                r"C:\Program Files\VS Revo Group\Revo Uninstaller\unins000.exe".to_string(),
+            ),
+            quiet_uninstall_string: None,
+            estimated_size_kb: 33_500,
+            install_date: Some("20261223".to_string()),
+            registry_key_path:
+                r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Revo Uninstaller"
+                    .to_string(),
+            hive: RegistryHive::Hklm,
+            architecture: "64-bit".to_string(),
+            url_info_about: None,
+            display_icon: None,
+            icon_data_url: None,
+            package_full_name: None,
+            package_family_name: None,
+        };
+
+        let traced_paths = vec![
+            r"C:\Program Files\VS Revo Group\Revo Uninstaller\RevoUnin.exe".to_string(),
+            r"C:\Program Files\VS Revo Group\Revo Uninstaller\unins000.exe".to_string(),
+            r"C:\Users\alice\Desktop\Revo Uninstaller.lnk".to_string(),
+        ];
+
+        let matched = match_installed_app_by_paths(&traced_paths, &[revo]);
+        assert_eq!(
+            matched.as_ref().map(|a| a.display_name.as_str()),
+            Some("Revo Uninstaller 2.7.5")
+        );
+
+        let inferred = infer_common_install_dir(&[
+            TracedFileEntry {
+                path: r"C:\Program Files\VS Revo Group\Revo Uninstaller\RevoUnin.exe".to_string(),
+                is_dir: false,
+                size_bytes: 5_000,
+                child_count: 0,
+            },
+            TracedFileEntry {
+                path: r"C:\Program Files\VS Revo Group\Revo Uninstaller\unins000.exe".to_string(),
+                is_dir: false,
+                size_bytes: 2_000,
+                child_count: 0,
+            },
+        ]);
+        assert_eq!(
+            inferred.as_deref(),
+            Some(r"C:\Program Files\VS Revo Group\Revo Uninstaller")
+        );
     }
 }

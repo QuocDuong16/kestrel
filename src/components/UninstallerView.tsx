@@ -79,6 +79,7 @@ import {
   formatDisplayAppName,
   formatTraceElapsed,
   isKnownStoreBloatware,
+  matchInstalledAppForTrace,
   matchTracedProgramForApp,
   mergeCleanupReports,
   minKbForSizeFilter,
@@ -721,15 +722,7 @@ export function UninstallerView({
   const handleStartTracedUninstall = useCallback(
     (program: TracedProgram) => {
       setInspectingTrace(null);
-      const matchedInstalled =
-        (program.matchedAppId
-          ? apps.find((a) => a.id === program.matchedAppId)
-          : undefined) ??
-        apps.find(
-          (a) =>
-            a.displayName.trim().toLowerCase() ===
-            program.displayName.trim().toLowerCase(),
-        );
+      const matchedInstalled = matchInstalledAppForTrace(program, apps);
 
       if (matchedInstalled) {
         void handleStartWizard(matchedInstalled, program);
@@ -764,6 +757,19 @@ export function UninstallerView({
     [apps, handleStartWizard, tx],
   );
 
+  const finalizeTracedUninstallCleanup = useCallback(
+    async (tracedProgramId: string | null | undefined, report: CleanupReport) => {
+      if (!tracedProgramId || report.failedItems.length > 0) return;
+      try {
+        await deleteTracedProgram(tracedProgramId);
+        setTracedPrograms((prev) => prev.filter((p) => p.id !== tracedProgramId));
+      } catch {
+        // Non-fatal: user can still delete the trace log manually.
+      }
+    },
+    [],
+  );
+
   // Helper that executes a read-only dry-run leftover scan and routes to Step 3 / Step 4 / Done
   const runScanIntoReview = useCallback(
     async (
@@ -780,6 +786,7 @@ export function UninstallerView({
             tracedProgram.id,
             includeHeuristic,
             scanMode,
+            app,
           )
         : await scanAppLeftovers(app, scanMode);
       const registryItems = scan.items.filter(
@@ -801,6 +808,7 @@ export function UninstallerView({
           kind: "review-registry",
           sessionId,
           app,
+          tracedProgramId: tracedProgram?.id ?? null,
           restorePointCreated,
           restorePointNote,
           scan,
@@ -818,6 +826,7 @@ export function UninstallerView({
           kind: "review-files",
           sessionId,
           app,
+          tracedProgramId: tracedProgram?.id ?? null,
           restorePointCreated,
           restorePointNote,
           scan,
@@ -830,23 +839,25 @@ export function UninstallerView({
           () => pendingSessions.filter((s) => s.id !== sessionId),
         );
         setPendingSessions(remaining);
+        const doneReport: CleanupReport = {
+          backupRegFiles: [],
+          restorePointCreated,
+          restorePointNote,
+          trashedFiles: [],
+          deletedRegistryKeys: [],
+          blockedItems: [],
+          failedItems: [],
+        };
+        await finalizeTracedUninstallCleanup(tracedProgram?.id, doneReport);
         setStage({
           kind: "done",
           app,
-          report: {
-            backupRegFiles: [],
-            restorePointCreated,
-            restorePointNote,
-            trashedFiles: [],
-            deletedRegistryKeys: [],
-            blockedItems: [],
-            failedItems: [],
-          },
+          report: doneReport,
         });
         await loadAppsAndSessions();
       }
     },
-    [loadAppsAndSessions, pendingSessions],
+    [finalizeTracedUninstallCleanup, loadAppsAndSessions, pendingSessions],
   );
 
   // Step 1 -> Step 2 (or direct Force Scan when Broken MSI is auto-detected)
@@ -1087,6 +1098,7 @@ export function UninstallerView({
             tracedProgram.id,
             includeHeuristic ?? true,
             scanMode,
+            app,
           )
         : await scanAppLeftovers(app, scanMode);
       const registryItems = scan.items.filter(
@@ -1108,6 +1120,7 @@ export function UninstallerView({
           kind: "review-registry",
           sessionId,
           app,
+          tracedProgramId: tracedProgram?.id ?? null,
           restorePointCreated,
           restorePointNote,
           scan,
@@ -1125,6 +1138,7 @@ export function UninstallerView({
           kind: "review-files",
           sessionId,
           app,
+          tracedProgramId: tracedProgram?.id ?? null,
           restorePointCreated,
           restorePointNote,
           scan,
@@ -1135,19 +1149,21 @@ export function UninstallerView({
       } else {
         const remaining = await clearPendingUninstallSession(sessionId);
         setPendingSessions(remaining);
+        const merged = mergeCleanupReports(
+          restorePointCreated,
+          restorePointNote ||
+            tx(
+              "No leftover files or registry entries found.",
+              "Không tìm thấy tệp thừa hay khóa Registry nào sót lại.",
+            ),
+          null,
+          null,
+        );
+        await finalizeTracedUninstallCleanup(tracedProgram?.id, merged);
         setStage({
           kind: "done",
           app,
-          report: mergeCleanupReports(
-            restorePointCreated,
-            restorePointNote ||
-              tx(
-                "No leftover files or registry entries found.",
-                "Không tìm thấy tệp thừa hay khóa Registry nào sót lại.",
-              ),
-            null,
-            null,
-          ),
+          report: merged,
         });
         void loadAppsAndSessions();
       }
@@ -1157,7 +1173,7 @@ export function UninstallerView({
         prev.kind === "uninstall-and-scan" ? { ...prev, scanning: false } : prev,
       );
     }
-  }, [loadAppsAndSessions, stage, tx]);
+  }, [finalizeTracedUninstallCleanup, loadAppsAndSessions, stage, tx]);
 
   const toggleItemSelection = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -1178,6 +1194,7 @@ export function UninstallerView({
       const {
         sessionId,
         app,
+        tracedProgramId,
         restorePointCreated,
         restorePointNote,
         scan,
@@ -1217,6 +1234,7 @@ export function UninstallerView({
           kind: "review-files",
           sessionId,
           app,
+          tracedProgramId,
           restorePointCreated,
           restorePointNote,
           scan,
@@ -1227,20 +1245,24 @@ export function UninstallerView({
       } else {
         const remaining = await clearPendingUninstallSession(sessionId);
         setPendingSessions(remaining);
+        const merged = mergeCleanupReports(
+          restorePointCreated,
+          restorePointNote,
+          regReport,
+          null,
+        );
+        if (!skipDeletion) {
+          await finalizeTracedUninstallCleanup(tracedProgramId, merged);
+        }
         setStage({
           kind: "done",
           app,
-          report: mergeCleanupReports(
-            restorePointCreated,
-            restorePointNote,
-            regReport,
-            null,
-          ),
+          report: merged,
         });
         void loadAppsAndSessions();
       }
     },
-    [loadAppsAndSessions, selectedIds, stage],
+    [finalizeTracedUninstallCleanup, loadAppsAndSessions, selectedIds, stage],
   );
 
   // Step 4 (Files) -> Done
@@ -1250,6 +1272,7 @@ export function UninstallerView({
       const {
         sessionId,
         app,
+        tracedProgramId,
         restorePointCreated,
         restorePointNote,
         fileItems,
@@ -1280,19 +1303,23 @@ export function UninstallerView({
 
       const remaining = await clearPendingUninstallSession(sessionId);
       setPendingSessions(remaining);
+      const merged = mergeCleanupReports(
+        restorePointCreated,
+        restorePointNote,
+        registryReport,
+        fileReport,
+      );
+      if (!skipDeletion || registryReport !== null) {
+        await finalizeTracedUninstallCleanup(tracedProgramId, merged);
+      }
       setStage({
         kind: "done",
         app,
-        report: mergeCleanupReports(
-          restorePointCreated,
-          restorePointNote,
-          registryReport,
-          fileReport,
-        ),
+        report: merged,
       });
       void loadAppsAndSessions();
     },
-    [loadAppsAndSessions, selectedIds, stage],
+    [finalizeTracedUninstallCleanup, loadAppsAndSessions, selectedIds, stage],
   );
 
   const handleCancelWizard = useCallback(async (sessionId?: string) => {

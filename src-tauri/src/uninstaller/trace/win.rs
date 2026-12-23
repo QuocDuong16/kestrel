@@ -31,7 +31,10 @@ use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, Shel
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{PCWSTR, PWSTR};
 
-use super::filter::{collapse_traced_paths, is_trace_noise_path, is_trace_noise_registry};
+use super::filter::{
+    collapse_traced_paths, is_trace_noise_path, is_trace_noise_registry,
+    match_installed_app_by_paths,
+};
 use super::types::{TracedFileEntry, TracedRegistryEntry};
 use crate::uninstaller::list_installed_apps;
 use crate::uninstaller::safety::{normalize_registry_key, normalize_windows_path};
@@ -566,7 +569,7 @@ impl ActivePlatformTrace {
         }
 
         let after_registry = capture_registry_snapshot(false);
-        let (registry_entries, matched_app) =
+        let (mut registry_entries, mut matched_app) =
             diff_registry_snapshots(&self.before_registry, &after_registry);
 
         let mut raw_paths: Vec<(String, bool, u64)> = Vec::new();
@@ -584,15 +587,32 @@ impl ActivePlatformTrace {
             }
         }
 
-        // Also include the matched app's InstallLocation if present on disk (covers any edge case
-        // where the user installed into a custom path outside the watched roots).
-        if let Some(ref app) = matched_app
-            && let Some(ref loc) = app.install_location
-        {
-            let loc_path = Path::new(loc);
-            if loc_path.is_dir() {
-                let size = bounded_dir_size(loc_path);
-                raw_paths.push((loc.clone(), true, size));
+        // Fallback for reinstalls / in-place upgrades: if the Uninstall key already existed before
+        // tracing started, match the installed app via the traced files' parent install_location.
+        if matched_app.is_none() && !raw_paths.is_empty() {
+            let path_strings: Vec<String> = raw_paths.iter().map(|(p, _, _)| p.clone()).collect();
+            let installed = list_installed_apps().unwrap_or_default();
+            matched_app = match_installed_app_by_paths(&path_strings, &installed);
+        }
+
+        // Also include the matched app's InstallLocation and Uninstall Registry key so reinstalls
+        // collapse cleanly and removing the traced app always cleans its Uninstall entry too.
+        if let Some(ref app) = matched_app {
+            if !app.registry_key_path.trim().is_empty()
+                && !is_trace_noise_registry(&app.registry_key_path, None)
+            {
+                registry_entries.push(TracedRegistryEntry {
+                    path: app.registry_key_path.clone(),
+                    value_name: None,
+                    is_key: true,
+                });
+            }
+            if let Some(ref loc) = app.install_location {
+                let loc_path = Path::new(loc);
+                if loc_path.is_dir() {
+                    let size = bounded_dir_size(loc_path);
+                    raw_paths.push((loc.clone(), true, size));
+                }
             }
         }
 

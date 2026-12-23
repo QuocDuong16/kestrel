@@ -4295,6 +4295,7 @@ export async function scanTracedLeftovers(
   traceId: string,
   includeHeuristic = false,
   scanMode: ScanMode = "moderate",
+  matchedApp?: InstalledApp | null,
 ): Promise<LeftoverScanResult> {
   if (!isTauriRuntime()) {
     const found = previewTracedPrograms.find((p) => p.id === traceId);
@@ -4321,10 +4322,27 @@ export async function scanTracedLeftovers(
       valueName: r.valueName,
       modifiedAtMs: null,
     }));
+    if (
+      matchedApp?.registryKeyPath &&
+      !regItems.some(
+        (r) => r.path.toLowerCase() === matchedApp.registryKeyPath.toLowerCase(),
+      )
+    ) {
+      regItems.push({
+        id: "traced-reg-uninstall",
+        kind: "registryKey",
+        path: matchedApp.registryKeyPath,
+        confidence: "high",
+        reason: "Lingering Windows Uninstall entry",
+        sizeBytes: 0,
+        valueName: null,
+        modifiedAtMs: null,
+      });
+    }
     const items = [...fileItems, ...regItems];
     return {
-      appId: found.matchedAppId ?? `trace:${found.id}`,
-      appName: found.displayName,
+      appId: matchedApp?.id ?? found.matchedAppId ?? `trace:${found.id}`,
+      appName: matchedApp?.displayName ?? found.displayName,
       scanMode,
       items,
       skippedBlockedCount: 0,
@@ -4339,6 +4357,7 @@ export async function scanTracedLeftovers(
     traceId,
     includeHeuristic,
     scanMode,
+    matchedApp: matchedApp ?? null,
   });
 }
 

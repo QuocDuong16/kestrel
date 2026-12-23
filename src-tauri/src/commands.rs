@@ -1859,11 +1859,12 @@ pub async fn scan_traced_leftovers(
     trace_id: String,
     include_heuristic: Option<bool>,
     scan_mode: Option<ScanMode>,
+    matched_app: Option<InstalledApp>,
 ) -> Result<LeftoverScanResult, String> {
     let merge = include_heuristic.unwrap_or(false);
     let mode = scan_mode.unwrap_or(ScanMode::Moderate);
     tokio::task::spawn_blocking(move || {
-        uninstaller::trace::scan_traced_leftovers(&trace_id, merge, mode)
+        uninstaller::trace::scan_traced_leftovers(&trace_id, merge, mode, matched_app)
     })
     .await
     .map_err(|err| format!("scan traced leftovers task failed: {err}"))?
