@@ -166,3 +166,7 @@ pub fn probe_fs_entry(path: &str) -> Option<(bool, u64, Option<u64>)> {
 pub fn registry_entry_exists(_key_path: &str, _value_name: Option<&str>) -> bool {
     true
 }
+
+pub fn set_shell_context_menu(_enabled: bool, _language: &str) -> Result<(), String> {
+    Ok(())
+}

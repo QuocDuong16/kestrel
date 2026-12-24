@@ -107,9 +107,15 @@ pub fn run() {
     let capture_shortcut_combo = initial_settings.capture_shortcut.clone();
     let initial_auto_hide = initial_settings.auto_hide_when_idle;
     let initial_island_position = initial_settings.island_position;
+    let initial_context_menu_trace = initial_settings.context_menu_trace_enabled;
+    let initial_language = initial_settings.language.clone();
 
     let app_result = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(installer_path) = uninstaller::trace::parse_trace_install_cli_arg(&args) {
+                uninstaller::trace::launch_context_menu_trace(app.clone(), installer_path);
+                return;
+            }
             info!("second Kestrel instance requested; focusing Dashboard instead");
             dashboard::open_dashboard_async(app.clone(), None);
         }))
@@ -305,6 +311,7 @@ pub fn run() {
             commands::get_privacy_snapshot,
             commands::toggle_mic_mute,
             commands::set_app_language,
+            commands::set_context_menu_trace_enabled,
             commands::set_onboarding_completed,
             commands::pick_installer_file,
             commands::get_active_trace_status,
@@ -365,6 +372,26 @@ pub fn run() {
             manager_for_setup.start_services(handle.clone());
             updater::spawn_startup_update_check(handle.clone());
             platform::schedule_memory_trim(std::time::Duration::from_secs(5), true);
+
+            if let Err(err) = uninstaller::trace::sync_context_menu(
+                initial_context_menu_trace,
+                &initial_language,
+            ) {
+                warn!(error = %err, "failed to sync Windows Explorer context menu registration");
+            }
+
+            if let Some(installer_path) =
+                uninstaller::trace::parse_trace_install_cli_arg(std::env::args())
+            {
+                let handle_for_trace = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                    uninstaller::trace::launch_context_menu_trace(
+                        handle_for_trace,
+                        installer_path,
+                    );
+                });
+            }
 
             info!(
                 platform = platform::platform_name(),

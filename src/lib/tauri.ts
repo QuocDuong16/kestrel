@@ -70,6 +70,7 @@ export interface AppSettings {
   downloadSpeedLimitBps?: number;
   language?: AppLanguage;
   onboardingCompleted?: boolean;
+  contextMenuTraceEnabled?: boolean;
 }
 
 export type PostDownloadAction = "none" | "sleep" | "shutdown";
@@ -1187,9 +1188,35 @@ export async function setOnboardingCompleted(
       autoCategorizeDownloads: true,
       language: "en",
       onboardingCompleted: completed,
+      contextMenuTraceEnabled: true,
     };
   }
   return invoke<AppSettings>("set_onboarding_completed", { completed });
+}
+
+export async function setContextMenuTraceEnabled(
+  enabled: boolean,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      autoHideWhenIdle: false,
+      defaultDownloadDir: null,
+      globalShortcut: "Alt+K",
+      captureShortcut: "Alt+S",
+      captureSaveDir: null,
+      theme: "light",
+      islandTheme: "follow",
+      islandPosition: { ...DEFAULT_ISLAND_POSITION },
+      smartBoostEnabled: false,
+      smartBoostThresholdPercent: 85,
+      downloadConnections: 16,
+      autoCategorizeDownloads: true,
+      language: "en",
+      onboardingCompleted: true,
+      contextMenuTraceEnabled: enabled,
+    };
+  }
+  return invoke<AppSettings>("set_context_menu_trace_enabled", { enabled });
 }
 
 export interface SystemAudioSnapshot {

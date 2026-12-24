@@ -52,6 +52,7 @@ interface SettingsViewProps {
   installingUpdate: boolean;
   onToggleAutostart: () => Promise<void>;
   onToggleAutoHide: () => Promise<void>;
+  onToggleContextMenuTrace?: () => Promise<void>;
   onUpdateSmartBoost: (
     enabled: boolean,
     thresholdPercent: number,
@@ -257,6 +258,7 @@ export function SettingsView({
   installingUpdate,
   onToggleAutostart,
   onToggleAutoHide,
+  onToggleContextMenuTrace,
   onUpdateSmartBoost,
   onUpdateDownloadConnections,
   onToggleAutoCategorize,
@@ -268,6 +270,7 @@ export function SettingsView({
 }: SettingsViewProps) {
   const { lang, setLanguage, t, tx } = useI18n();
   const smartBoostEnabled = Boolean(appSettings?.smartBoostEnabled);
+  const contextMenuTraceEnabled = appSettings?.contextMenuTraceEnabled ?? true;
   const smartBoostThreshold = appSettings?.smartBoostThresholdPercent ?? 85;
   const downloadConnections = appSettings?.downloadConnections ?? 16;
   const autoCategorize = appSettings?.autoCategorizeDownloads ?? true;
@@ -583,6 +586,20 @@ export function SettingsView({
           checked={Boolean(status?.autoHideWhenIdle)}
           onChange={() => void onToggleAutoHide()}
         />
+        {onToggleContextMenuTrace && (
+          <SwitchRow
+            title={tx(
+              "Windows right-click menu (Install & Trace)",
+              "Menu chuột phải Windows (Cài & Theo dõi)",
+            )}
+            description={tx(
+              "Adds 'Install & Trace with Kestrel' to .exe and .msi files in File Explorer (under App extensions / Show more options on Windows 11, zero UAC).",
+              "Thêm mục 'Cài & Theo dõi bằng Kestrel' khi chuột phải vào tệp .exe và .msi trong File Explorer (nằm trong App extensions / Show more options trên Windows 11, không cần UAC).",
+            )}
+            checked={contextMenuTraceEnabled}
+            onChange={() => void onToggleContextMenuTrace()}
+          />
+        )}
 
         <Row>
           <RowText

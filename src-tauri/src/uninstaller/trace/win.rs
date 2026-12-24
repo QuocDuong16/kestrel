@@ -13,7 +13,8 @@ use std::time::UNIX_EPOCH;
 
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0,
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE,
+    WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ACTION_ADDED, FILE_ACTION_RENAMED_NEW_NAME, FILE_FLAG_BACKUP_SEMANTICS,
@@ -24,7 +25,8 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
-    REG_SAM_FLAGS, RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW,
+    KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegCreateKeyExW,
+    RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, ResetEvent, WaitForSingleObject};
 use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
@@ -920,4 +922,95 @@ pub fn registry_entry_exists(key_path: &str, value_name: Option<&str>) -> bool {
     let status =
         unsafe { RegQueryValueExW(handle.0, PCWSTR(wide_val.as_ptr()), None, None, None, None) };
     status == ERROR_SUCCESS
+}
+
+const CONTEXT_MENU_SUBKEYS: &[&str] = &[
+    r"Software\Classes\exefile\shell\KestrelTraceInstall",
+    r"Software\Classes\Msi.Package\shell\KestrelTraceInstall",
+];
+
+fn set_reg_sz_value(key: HKEY, name: Option<&str>, value: &str) -> Result<(), String> {
+    let wide_val = to_wide_null(value);
+    let bytes: Vec<u8> = wide_val.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let wide_name = name.map(to_wide_null);
+    let name_ptr = wide_name
+        .as_ref()
+        .map_or(PCWSTR::null(), |buf| PCWSTR(buf.as_ptr()));
+    // SAFETY: `name_ptr` is either NULL (default value) or NUL-terminated UTF-16, and `bytes`
+    // holds a NUL-terminated UTF-16 REG_SZ payload.
+    let status = unsafe { RegSetValueExW(key, name_ptr, None, REG_SZ, Some(&bytes)) };
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(format!("RegSetValueExW failed with code {}", status.0))
+    }
+}
+
+fn create_hkcu_key(subkey: &str) -> Result<OwnedHkey, String> {
+    let wide = to_wide_null(subkey);
+    let mut handle = HKEY::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `handle` is stack-allocated.
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(wide.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut handle,
+            None,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Ok(OwnedHkey(handle))
+    } else {
+        Err(format!(
+            "RegCreateKeyExW('{subkey}') failed with code {}",
+            status.0
+        ))
+    }
+}
+
+/// Registers or removes the Windows Explorer right-click verb ("Install & Trace with Kestrel")
+/// for `.exe` and `.msi` files under `HKCU\Software\Classes` (zero UAC required).
+pub fn set_shell_context_menu(enabled: bool, language: &str) -> Result<(), String> {
+    if !enabled {
+        for subkey in CONTEXT_MENU_SUBKEYS {
+            let wide = to_wide_null(subkey);
+            // SAFETY: `wide` is NUL-terminated UTF-16 under HKCU.
+            let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide.as_ptr())) };
+            if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND {
+                return Err(format!(
+                    "Failed to remove context menu key '{subkey}' (code {})",
+                    status.0
+                ));
+            }
+        }
+        return Ok(());
+    }
+
+    let exe_path =
+        env::current_exe().map_err(|err| format!("Failed to locate kestrel.exe path: {err}"))?;
+    let exe_str = exe_path.display().to_string();
+    let label = if language.eq_ignore_ascii_case("vi") {
+        "Cài && Theo dõi bằng Kestrel"
+    } else {
+        "Install && Trace with Kestrel"
+    };
+    let icon_val = format!("\"{exe_str}\",0");
+    let command_val = format!("\"{exe_str}\" --trace-install \"%1\"");
+
+    for subkey in CONTEXT_MENU_SUBKEYS {
+        let verb_key = create_hkcu_key(subkey)?;
+        set_reg_sz_value(verb_key.0, None, label)?;
+        set_reg_sz_value(verb_key.0, Some("Icon"), &icon_val)?;
+
+        let cmd_subkey = format!("{subkey}\\command");
+        let cmd_key = create_hkcu_key(&cmd_subkey)?;
+        set_reg_sz_value(cmd_key.0, None, &command_val)?;
+    }
+
+    Ok(())
 }

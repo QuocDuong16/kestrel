@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.5] - 2026-12-24
+
+### Added
+- **Windows Explorer Right-Click Menu — "Install & Trace with Kestrel" (`uninstaller/trace/{win,mock,mod}.rs`, `settings.rs`, `commands.rs`, `lib.rs`, `SettingsView.tsx`, `Dashboard.tsx`, `nsis/hooks.nsh`)**:
+  - Registers a zero-UAC, per-user shell verb under `HKCU\Software\Classes\exefile\shell\KestrelTraceInstall` and `Msi.Package\shell\KestrelTraceInstall` (appearing under **App extensions / Show more options** on Windows 11 and directly on Windows 10) with the Kestrel icon and localized Vietnamese/English label.
+  - Clicking **Install & Trace with Kestrel** passes `--trace-install "%1"` via Tauri single-instance (or cold start) to immediately start tracing, launch the installer, and surface the live tracing pill on Dynamic Island without opening Dashboard.
+  - Added a **Windows right-click menu (Install & Trace)** toggle in **Settings**, automatic language-label sync, and full Registry cleanup in `NSIS_HOOK_POSTUNINSTALL` on real uninstall.
+
 ## [0.11.4] - 2026-12-23
 
 ### Fixed

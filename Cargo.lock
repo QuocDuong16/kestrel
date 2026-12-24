@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "axum",
  "dirs 7.0.0",

@@ -1428,8 +1428,21 @@ pub fn set_app_language(
 ) -> Result<AppSettings, String> {
     let normalized = normalize_language(&language);
     let updated = settings.update(|s| s.language = normalized.to_string())?;
+    if updated.context_menu_trace_enabled {
+        let _ = uninstaller::trace::sync_context_menu(true, normalized);
+    }
     let _ = app.emit(APP_LANGUAGE_CHANGED_EVENT, normalized);
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_context_menu_trace_enabled(
+    settings: State<'_, SettingsStore>,
+    enabled: bool,
+) -> Result<AppSettings, String> {
+    let lang = settings.get().language;
+    uninstaller::trace::sync_context_menu(enabled, &lang)?;
+    settings.update(|s| s.context_menu_trace_enabled = enabled)
 }
 
 #[tauri::command]

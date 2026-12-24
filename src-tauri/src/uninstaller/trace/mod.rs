@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+use tracing::{info, warn};
 use uuid::Uuid;
 
 #[cfg(not(target_os = "windows"))]
@@ -33,7 +34,67 @@ use self::filter::{
     build_traced_leftover_scan, derive_app_name_from_installer, infer_common_install_dir,
     match_installed_app_by_paths,
 };
+use crate::state::AppState;
 use crate::uninstaller::types::{InstalledApp, LeftoverScanResult, RegistryHive, ScanMode};
+
+pub const TRACE_INSTALL_CLI_FLAG: &str = "--trace-install";
+
+/// Parses `--trace-install <installer_path>` from process / single-instance CLI arguments.
+pub fn parse_trace_install_cli_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        if arg.as_ref().trim() == TRACE_INSTALL_CLI_FLAG {
+            let raw = iter.next()?;
+            let trimmed = raw.as_ref().trim().trim_matches('"');
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Registers or removes the Windows Explorer right-click verb ("Install & Trace with Kestrel")
+/// for `.exe` and `.msi` installers under `HKCU\Software\Classes`.
+pub fn sync_context_menu(enabled: bool, language: &str) -> Result<(), String> {
+    platform::set_shell_context_menu(enabled, language)
+}
+
+/// Immediately starts Installation Monitor tracing and launches `installer_path` in 1-click mode
+/// (triggered from the Windows Explorer right-click context menu), waking Dynamic Island cleanly.
+pub fn launch_context_menu_trace(app: AppHandle, installer_path: String) {
+    info!(installer = %installer_path, "launching 1-click context-menu Install & Trace");
+    tauri::async_runtime::spawn_blocking(move || {
+        let monitor = app.state::<InstallMonitorState>().inner().clone();
+        match monitor.start(
+            Some(app.clone()),
+            TraceStartRequest {
+                mode: TraceMode::Installer,
+                installer_path: Some(installer_path),
+                custom_name: None,
+                extra_drives: Vec::new(),
+            },
+        ) {
+            Ok(_) => {
+                app.state::<AppState>().set_has_active_toast(true);
+            }
+            Err(err) => {
+                warn!(error = %err, "context-menu Install & Trace failed");
+                let _ = app.emit(
+                    "island:capture-notice",
+                    serde_json::json!({
+                        "title": err,
+                        "openShelf": false
+                    }),
+                );
+            }
+        }
+    });
+}
 
 struct ActiveSession {
     session_id: String,
@@ -370,7 +431,27 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{InstallMonitorState, TraceMode, TraceStartRequest};
+    use super::{
+        InstallMonitorState, TRACE_INSTALL_CLI_FLAG, TraceMode, TraceStartRequest,
+        parse_trace_install_cli_arg,
+    };
+
+    #[test]
+    fn parses_trace_install_cli_flag_cleanly() {
+        assert_eq!(
+            parse_trace_install_cli_arg([
+                "kestrel.exe",
+                TRACE_INSTALL_CLI_FLAG,
+                r#""C:\Users\niand\Downloads\revosetup.exe""#,
+            ]),
+            Some(r"C:\Users\niand\Downloads\revosetup.exe".to_string())
+        );
+        assert_eq!(parse_trace_install_cli_arg(["kestrel.exe"]), None);
+        assert_eq!(
+            parse_trace_install_cli_arg(["kestrel.exe", TRACE_INSTALL_CLI_FLAG, "   "]),
+            None
+        );
+    }
 
     #[test]
     fn mock_trace_lifecycle_starts_tracks_and_cancels_cleanly() {

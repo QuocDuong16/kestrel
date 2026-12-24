@@ -39,6 +39,7 @@ import {
   setAutoHideWhenIdle,
   setAutostartEnabled,
   setCaptureShortcut,
+  setContextMenuTraceEnabled,
   setDownloadConnections,
   setIslandPosition,
   setIslandTheme,
@@ -444,6 +445,17 @@ export function Dashboard({
     }
   }, [status]);
 
+  const handleToggleContextMenuTrace = useCallback(async () => {
+    setActionError(null);
+    const nextEnabled = !(appSettings?.contextMenuTraceEnabled ?? true);
+    try {
+      const updated = await setContextMenuTraceEnabled(nextEnabled);
+      setAppSettings(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }, [appSettings]);
+
   const handleToggleAutoHide = useCallback(async () => {
     if (!status) return;
     setActionError(null);
@@ -842,6 +854,7 @@ export function Dashboard({
               installingUpdate={installingUpdate}
               onToggleAutostart={handleToggleAutostart}
               onToggleAutoHide={handleToggleAutoHide}
+              onToggleContextMenuTrace={handleToggleContextMenuTrace}
               onUpdateSmartBoost={handleUpdateSmartBoost}
               onUpdateDownloadConnections={handleUpdateDownloadConnections}
               onToggleAutoCategorize={handleToggleAutoCategorize}

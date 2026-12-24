@@ -28,6 +28,10 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
 
+    ; Remove Windows Explorer right-click "Install & Trace with Kestrel" entries.
+    DeleteRegKey HKCU "Software\Classes\exefile\shell\KestrelTraceInstall"
+    DeleteRegKey HKCU "Software\Classes\Msi.Package\shell\KestrelTraceInstall"
+
     ; Clear NSIS install-location and language registry keys even if Delete App Data wasn't ticked.
     DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty SHCTX "${MANUKEY}"

@@ -15,6 +15,7 @@ pub const DEFAULT_DOWNLOAD_CONNECTIONS: u32 = 16;
 pub const DEFAULT_AUTO_CATEGORIZE_DOWNLOADS: bool = true;
 pub const DEFAULT_MAX_CONCURRENT_DOWNLOADS: u32 = 3;
 pub const DEFAULT_DOWNLOAD_SPEED_LIMIT_BPS: u64 = 0;
+pub const DEFAULT_CONTEXT_MENU_TRACE_ENABLED: bool = true;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -174,6 +175,8 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default)]
     pub onboarding_completed: bool,
+    #[serde(default = "default_context_menu_trace_enabled")]
+    pub context_menu_trace_enabled: bool,
 }
 
 fn default_shortcut() -> String {
@@ -212,6 +215,10 @@ fn default_language() -> String {
     DEFAULT_LANGUAGE.to_string()
 }
 
+fn default_context_menu_trace_enabled() -> bool {
+    DEFAULT_CONTEXT_MENU_TRACE_ENABLED
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -233,6 +240,7 @@ impl Default for AppSettings {
             download_speed_limit_bps: DEFAULT_DOWNLOAD_SPEED_LIMIT_BPS,
             language: default_language(),
             onboarding_completed: false,
+            context_menu_trace_enabled: DEFAULT_CONTEXT_MENU_TRACE_ENABLED,
         }
     }
 }
