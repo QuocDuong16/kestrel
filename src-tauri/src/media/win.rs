@@ -1,13 +1,16 @@
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
 use std::time::Duration;
 
+use tracing::{debug, warn};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionMediaProperties,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 use windows::Storage::Streams::DataReader;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use super::{
     MediaPlaybackState, MediaSessionInfo, detect_image_mime, encode_base64, format_source_app,
@@ -16,39 +19,31 @@ use super::{
 
 const MAX_THUMBNAIL_BYTES: u32 = 256 * 1024;
 const TICKS_PER_SECOND: i64 = 10_000_000;
+const QUERY_TIMEOUT: Duration = Duration::from_millis(2500);
+const CONTROL_TIMEOUT: Duration = Duration::from_millis(3500);
+const EMPTY_POLL_REFRESH_THRESHOLD: u32 = 5;
 
-/// RAII guard ensuring the current worker thread has a valid WinRT/COM MTA apartment before
-/// calling `GlobalSystemMediaTransportControlsSessionManager::RequestAsync()` or session methods.
-/// Safely tolerates threads that are already initialized as STA (`RPC_E_CHANGED_MODE`).
-struct ComMtaGuard {
-    should_uninit: bool,
+enum MediaWorkerCommand {
+    Query(SyncSender<MediaSessionInfo>),
+    PlayPause(SyncSender<Result<MediaSessionInfo, String>>),
+    Seek(u64, SyncSender<Result<MediaSessionInfo, String>>),
+    SeekToLive(SyncSender<Result<MediaSessionInfo, String>>),
+    Next(SyncSender<Result<MediaSessionInfo, String>>),
+    Previous(SyncSender<Result<MediaSessionInfo, String>>),
 }
 
-impl ComMtaGuard {
-    fn enter() -> Self {
-        // SAFETY: `CoInitializeEx` initializes COM on the current thread; if it returns S_OK or
-        // S_FALSE (`is_ok()`), we balance it with `CoUninitialize()` on drop.
-        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Self {
-            should_uninit: hr.is_ok(),
-        }
-    }
+struct MediaWorkerHandle {
+    tx: mpsc::Sender<MediaWorkerCommand>,
 }
 
-impl Drop for ComMtaGuard {
-    fn drop(&mut self) {
-        if self.should_uninit {
-            // SAFETY: Paired strictly with a successful `CoInitializeEx` on this thread.
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
+fn worker_slot() -> &'static Mutex<Option<MediaWorkerHandle>> {
+    static WORKER: OnceLock<Mutex<Option<MediaWorkerHandle>>> = OnceLock::new();
+    WORKER.get_or_init(|| Mutex::new(None))
 }
 
 struct CachedThumbnail {
     key: String,
-    data_url: Option<String>,
+    data_url: String,
 }
 
 fn thumbnail_cache() -> &'static Mutex<Option<CachedThumbnail>> {
@@ -56,42 +51,183 @@ fn thumbnail_cache() -> &'static Mutex<Option<CachedThumbnail>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
-fn session_manager_cache()
--> &'static Mutex<Option<GlobalSystemMediaTransportControlsSessionManager>> {
-    static MANAGER: OnceLock<Mutex<Option<GlobalSystemMediaTransportControlsSessionManager>>> =
-        OnceLock::new();
-    MANAGER.get_or_init(|| Mutex::new(None))
+struct WorkerState {
+    manager: Option<GlobalSystemMediaTransportControlsSessionManager>,
+    empty_polls: u32,
 }
 
-fn acquire_session_manager(
-    force_refresh: bool,
-) -> Option<GlobalSystemMediaTransportControlsSessionManager> {
-    if !force_refresh
-        && let Ok(guard) = session_manager_cache().lock()
-        && let Some(existing) = guard.as_ref()
-    {
-        return Some(existing.clone());
+impl WorkerState {
+    fn new() -> Self {
+        Self {
+            manager: None,
+            empty_polls: 0,
+        }
     }
 
-    let fresh = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-        .ok()?
-        .join()
-        .ok()?;
+    fn acquire_manager(
+        &mut self,
+        force_refresh: bool,
+    ) -> Option<GlobalSystemMediaTransportControlsSessionManager> {
+        if !force_refresh && let Some(existing) = self.manager.as_ref() {
+            return Some(existing.clone());
+        }
 
-    if let Ok(mut guard) = session_manager_cache().lock() {
-        *guard = Some(fresh.clone());
+        let fresh = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .ok()?
+            .join()
+            .ok()?;
+        self.manager = Some(fresh.clone());
+        Some(fresh)
     }
-    Some(fresh)
+
+    fn current_session(&mut self) -> Option<GlobalSystemMediaTransportControlsSession> {
+        if let Some(manager) = self.acquire_manager(false) {
+            match pick_best_session(&manager) {
+                Ok(Some(session)) => {
+                    self.empty_polls = 0;
+                    return Some(session);
+                }
+                Ok(None) => {
+                    self.empty_polls = self.empty_polls.saturating_add(1);
+                    if self.empty_polls < EMPTY_POLL_REFRESH_THRESHOLD {
+                        return None;
+                    }
+                    // Refresh periodically even on Ok(None) in case Windows Media Service or
+                    // browser SMTC registration rotated without returning a WinRT error.
+                    debug!("media/win: refreshing SMTC session manager after repeated empty polls");
+                    self.empty_polls = 0;
+                }
+                Err(err) => {
+                    warn!(error = %err, "media/win: SMTC session query failed; refreshing manager");
+                    self.empty_polls = 0;
+                }
+            }
+        }
+
+        let fresh = self.acquire_manager(true)?;
+        match pick_best_session(&fresh) {
+            Ok(Some(session)) => {
+                self.empty_polls = 0;
+                Some(session)
+            }
+            _ => None,
+        }
+    }
+}
+
+fn spawn_worker() -> Option<MediaWorkerHandle> {
+    let (tx, rx): (
+        mpsc::Sender<MediaWorkerCommand>,
+        Receiver<MediaWorkerCommand>,
+    ) = mpsc::channel();
+
+    let spawn_res = thread::Builder::new()
+        .name("kestrel-media-worker".to_string())
+        .spawn(move || {
+            // SAFETY: Dedicated persistent worker thread initialized as COM MTA once for its
+            // entire lifetime so cached WinRT SMTC managers stay bound to a live MTA apartment.
+            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            debug!(hr = ?hr, "media/win: dedicated MTA media worker initialized");
+
+            let mut state = WorkerState::new();
+
+            while let Ok(cmd) = rx.recv() {
+                match cmd {
+                    MediaWorkerCommand::Query(reply) => {
+                        let _ = reply.send(query_media_session_local(&mut state));
+                    }
+                    MediaWorkerCommand::PlayPause(reply) => {
+                        let _ = reply.send(media_play_pause_local(&mut state));
+                    }
+                    MediaWorkerCommand::Seek(secs, reply) => {
+                        let _ = reply.send(media_seek_local(&mut state, secs));
+                    }
+                    MediaWorkerCommand::SeekToLive(reply) => {
+                        let _ = reply.send(media_seek_to_live_local(&mut state));
+                    }
+                    MediaWorkerCommand::Next(reply) => {
+                        let _ = reply.send(media_next_local(&mut state));
+                    }
+                    MediaWorkerCommand::Previous(reply) => {
+                        let _ = reply.send(media_previous_local(&mut state));
+                    }
+                }
+            }
+        });
+
+    match spawn_res {
+        Ok(_) => Some(MediaWorkerHandle { tx }),
+        Err(err) => {
+            warn!(error = %err, "media/win: failed to spawn dedicated media worker thread");
+            None
+        }
+    }
+}
+
+fn reset_worker() {
+    if let Ok(mut guard) = worker_slot().lock() {
+        *guard = None;
+    }
+}
+
+fn send_worker_command<T>(
+    timeout: Duration,
+    build: impl FnOnce(SyncSender<T>) -> MediaWorkerCommand,
+) -> Result<T, String> {
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    let cmd = build(reply_tx);
+
+    let send_tx = {
+        let Ok(mut guard) = worker_slot().lock() else {
+            return Err("Media worker lock poisoned.".to_string());
+        };
+        if guard.is_none() {
+            *guard = spawn_worker();
+        }
+        let Some(handle) = guard.as_ref() else {
+            return Err("Unable to start Windows media worker thread.".to_string());
+        };
+        handle.tx.clone()
+    };
+
+    if send_tx.send(cmd).is_err() {
+        reset_worker();
+        return Err("Windows media worker disconnected.".to_string());
+    }
+
+    match reply_rx.recv_timeout(timeout) {
+        Ok(value) => Ok(value),
+        Err(err) => {
+            warn!(
+                error = %err,
+                timeout_ms = timeout.as_millis() as u64,
+                "media/win: SMTC worker timed out; resetting worker for next poll"
+            );
+            reset_worker();
+            Err("Windows media query timed out.".to_string())
+        }
+    }
+}
+
+fn is_active_playback_status(
+    status: GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+) -> bool {
+    status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+        || status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing
+        || status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused
+        || status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Opened
 }
 
 fn pick_best_session(
     manager: &GlobalSystemMediaTransportControlsSessionManager,
 ) -> Result<Option<GlobalSystemMediaTransportControlsSession>, windows::core::Error> {
-    // Prefer an actively Playing session, then Changing (buffering/switching), when multiple
-    // players (e.g. Chrome + Spotify) exist simultaneously.
+    // Prefer an actively Playing session, then Changing (buffering/switching), then an active
+    // current session, then any Paused/Opened session when multiple players exist simultaneously.
     let sessions = manager.GetSessions()?;
     let count = sessions.Size().unwrap_or(0);
     let mut changing_fallback: Option<GlobalSystemMediaTransportControlsSession> = None;
+    let mut paused_fallback: Option<GlobalSystemMediaTransportControlsSession> = None;
+
     for idx in 0..count {
         if let Ok(candidate) = sessions.GetAt(idx)
             && let Ok(info) = candidate.GetPlaybackInfo()
@@ -104,26 +240,28 @@ fn pick_best_session(
                 && status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing
             {
                 changing_fallback = Some(candidate);
+            } else if paused_fallback.is_none()
+                && (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused
+                    || status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Opened)
+            {
+                paused_fallback = Some(candidate);
             }
         }
     }
+
     if changing_fallback.is_some() {
         return Ok(changing_fallback);
     }
 
-    Ok(manager.GetCurrentSession().ok())
-}
-
-fn current_smtc_session() -> Option<GlobalSystemMediaTransportControlsSession> {
-    if let Some(manager) = acquire_session_manager(false)
-        && let Ok(session) = pick_best_session(&manager)
+    if let Ok(current) = manager.GetCurrentSession()
+        && let Ok(info) = current.GetPlaybackInfo()
+        && let Ok(status) = info.PlaybackStatus()
+        && is_active_playback_status(status)
     {
-        return session;
+        return Ok(Some(current));
     }
 
-    // Cached manager may have become stale (e.g. Windows Media Service restarted); retry fresh once.
-    let fresh = acquire_session_manager(true)?;
-    pick_best_session(&fresh).ok().flatten()
+    Ok(paused_fallback)
 }
 
 fn read_thumbnail_data_url(
@@ -134,7 +272,7 @@ fn read_thumbnail_data_url(
         && let Some(cached) = guard.as_ref()
         && cached.key == cache_key
     {
-        return cached.data_url.clone();
+        return Some(cached.data_url.clone());
     }
 
     let extracted = (|| -> Option<String> {
@@ -164,10 +302,13 @@ fn read_thumbnail_data_url(
         Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
     })();
 
-    if let Ok(mut guard) = thumbnail_cache().lock() {
+    // Never permanently cache None: browsers often attach artwork shortly after starting playback.
+    if let Some(ref data_url) = extracted
+        && let Ok(mut guard) = thumbnail_cache().lock()
+    {
         *guard = Some(CachedThumbnail {
             key: cache_key.to_string(),
-            data_url: extracted.clone(),
+            data_url: data_url.clone(),
         });
     }
 
@@ -196,10 +337,8 @@ fn query_timeline_seconds(
     (position_seconds, duration_seconds)
 }
 
-/// Queries the active Windows Global System Media Transport Controls (SMTC) session.
-pub fn query_media_session() -> MediaSessionInfo {
-    let _com = ComMtaGuard::enter();
-    let Some(session) = current_smtc_session() else {
+fn query_media_session_local(state: &mut WorkerState) -> MediaSessionInfo {
+    let Some(session) = state.current_session() else {
         return MediaSessionInfo::default();
     };
 
@@ -282,10 +421,10 @@ pub fn query_media_session() -> MediaSessionInfo {
     }
 }
 
-pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
-    let _com = ComMtaGuard::enter();
-    let session =
-        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+fn media_play_pause_local(state: &mut WorkerState) -> Result<MediaSessionInfo, String> {
+    let session = state
+        .current_session()
+        .ok_or_else(|| "No active Windows media session.".to_string())?;
     let initial_status = session
         .GetPlaybackInfo()
         .ok()
@@ -327,24 +466,27 @@ pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
 
     // Wait briefly for browsers like Chrome to publish the updated PlaybackStatus to SMTC.
     for _ in 0..5 {
-        std::thread::sleep(Duration::from_millis(70));
-        let refreshed = query_media_session();
+        thread::sleep(Duration::from_millis(70));
+        let refreshed = query_media_session_local(state);
         if refreshed.active && refreshed.playback_state == expected_state {
             return Ok(refreshed);
         }
     }
 
-    let mut fallback = query_media_session();
+    let mut fallback = query_media_session_local(state);
     if fallback.active {
         fallback.playback_state = expected_state;
     }
     Ok(fallback)
 }
 
-pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
-    let _com = ComMtaGuard::enter();
-    let session =
-        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+fn media_seek_local(
+    state: &mut WorkerState,
+    position_secs: u64,
+) -> Result<MediaSessionInfo, String> {
+    let session = state
+        .current_session()
+        .ok_or_else(|| "No active Windows media session.".to_string())?;
 
     let seekable = session
         .GetPlaybackInfo()
@@ -371,8 +513,8 @@ pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
         .map_err(|err| format!("SMTC seek join failed: {err}"))?;
 
     // SMTC reports the new position asynchronously; give it a beat before re-reading.
-    std::thread::sleep(Duration::from_millis(120));
-    Ok(query_media_session())
+    thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session_local(state))
 }
 
 /// Jumps a live stream back to its newest point (the live edge) via Windows SMTC.
@@ -381,10 +523,10 @@ pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
 /// `MaxSeekTime` even when `EndTime` is 0. For Chromium/YouTube livestreams that expose neither
 /// (`duration = Infinity`), `control_media_seek_to_live` first routes through the Kestrel Chrome
 /// Extension WebSocket bridge before falling back here.
-pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
-    let _com = ComMtaGuard::enter();
-    let session =
-        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+fn media_seek_to_live_local(state: &mut WorkerState) -> Result<MediaSessionInfo, String> {
+    let session = state
+        .current_session()
+        .ok_or_else(|| "No active Windows media session.".to_string())?;
 
     let timeline = session
         .GetTimelineProperties()
@@ -421,32 +563,59 @@ pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
     }
     let _ = session.TryPlayAsync().and_then(|op| op.join());
 
-    std::thread::sleep(Duration::from_millis(120));
-    Ok(query_media_session())
+    thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session_local(state))
 }
 
-pub fn media_next() -> Result<MediaSessionInfo, String> {
-    let _com = ComMtaGuard::enter();
-    let session =
-        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+fn media_next_local(state: &mut WorkerState) -> Result<MediaSessionInfo, String> {
+    let session = state
+        .current_session()
+        .ok_or_else(|| "No active Windows media session.".to_string())?;
     session
         .TrySkipNextAsync()
         .map_err(|err| format!("SMTC next track failed: {err}"))?
         .join()
         .map_err(|err| format!("SMTC next track join failed: {err}"))?;
-    std::thread::sleep(Duration::from_millis(120));
-    Ok(query_media_session())
+    thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session_local(state))
 }
 
-pub fn media_previous() -> Result<MediaSessionInfo, String> {
-    let _com = ComMtaGuard::enter();
-    let session =
-        current_smtc_session().ok_or_else(|| "No active Windows media session.".to_string())?;
+fn media_previous_local(state: &mut WorkerState) -> Result<MediaSessionInfo, String> {
+    let session = state
+        .current_session()
+        .ok_or_else(|| "No active Windows media session.".to_string())?;
     session
         .TrySkipPreviousAsync()
         .map_err(|err| format!("SMTC previous track failed: {err}"))?
         .join()
         .map_err(|err| format!("SMTC previous track join failed: {err}"))?;
-    std::thread::sleep(Duration::from_millis(120));
-    Ok(query_media_session())
+    thread::sleep(Duration::from_millis(120));
+    Ok(query_media_session_local(state))
+}
+
+/// Queries the active Windows Global System Media Transport Controls (SMTC) session.
+pub fn query_media_session() -> MediaSessionInfo {
+    send_worker_command(QUERY_TIMEOUT, MediaWorkerCommand::Query).unwrap_or_default()
+}
+
+pub fn media_play_pause() -> Result<MediaSessionInfo, String> {
+    send_worker_command(CONTROL_TIMEOUT, MediaWorkerCommand::PlayPause)?
+}
+
+pub fn media_seek(position_secs: u64) -> Result<MediaSessionInfo, String> {
+    send_worker_command(CONTROL_TIMEOUT, |tx| {
+        MediaWorkerCommand::Seek(position_secs, tx)
+    })?
+}
+
+pub fn media_seek_to_live() -> Result<MediaSessionInfo, String> {
+    send_worker_command(CONTROL_TIMEOUT, MediaWorkerCommand::SeekToLive)?
+}
+
+pub fn media_next() -> Result<MediaSessionInfo, String> {
+    send_worker_command(CONTROL_TIMEOUT, MediaWorkerCommand::Next)?
+}
+
+pub fn media_previous() -> Result<MediaSessionInfo, String> {
+    send_worker_command(CONTROL_TIMEOUT, MediaWorkerCommand::Previous)?
 }

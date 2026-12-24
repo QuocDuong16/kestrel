@@ -816,7 +816,11 @@ export function SettingsView({
                 {ffmpegInstalling ? (
                   <>
                     <CircleNotch className="h-3.5 w-3.5 animate-spin" />
-                    <span>{t("settings.components.installing")}</span>
+                    <span className="tabular-nums">
+                      {ffmpeg?.state === "extracting"
+                        ? tx("Extracting...", "Đang giải nén...")
+                        : `${Math.round(ffmpeg?.progress ?? 0)}%`}
+                    </span>
                   </>
                 ) : (
                   <>

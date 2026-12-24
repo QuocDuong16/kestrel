@@ -338,12 +338,20 @@ export function Island() {
     void onAppThemeChanged((payload) => {
       syncThemePair(payload.theme, payload.islandTheme);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenTheme = fn;
     });
 
     void onIslandPositionChanged((pos) => {
       setIslandPositionState(pos);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenPos = fn;
     });
 
@@ -354,6 +362,10 @@ export function Island() {
         setPinned(false);
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenDragPreview = fn;
     });
 
@@ -380,6 +392,10 @@ export function Island() {
         toastTimerRef.current = null;
       }, TOAST_DURATION_MS);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenCaptureNotice = fn;
     });
 
@@ -406,6 +422,10 @@ export function Island() {
         hudTimerRef.current = null;
       }, duration);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenHudEvent = fn;
     });
 
@@ -414,6 +434,10 @@ export function Island() {
       setPostActionCountdown(ev.active ? ev : null);
       void setIslandToastActive(ev.active);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenPostAction = fn;
     });
 
@@ -437,6 +461,10 @@ export function Island() {
         void setIslandToastActive(true);
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenRecording = fn;
     });
 
@@ -444,6 +472,10 @@ export function Island() {
       if (!active) return;
       setPrivacy(snap);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenPrivacy = fn;
     });
 
@@ -456,6 +488,10 @@ export function Island() {
         void setIslandToastActive(false);
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenTrace = fn;
     });
 
@@ -1232,7 +1268,10 @@ export function Island() {
           if (item.status === "complete") {
             showToast({
               kind: "success",
-              title: tx(`Done: ${item.filename}`, `Xong: ${item.filename}`),
+              title: txRef.current(
+                `Done: ${item.filename}`,
+                `Xong: ${item.filename}`,
+              ),
               itemId: item.id,
               filename: item.filename,
               fileSizeBytes: item.totalBytes || item.completedBytes,
@@ -1241,7 +1280,10 @@ export function Island() {
           } else if (item.status === "error") {
             showToast({
               kind: "error",
-              title: tx(`Failed: ${item.filename}`, `Lỗi: ${item.filename}`),
+              title: txRef.current(
+                `Failed: ${item.filename}`,
+                `Lỗi: ${item.filename}`,
+              ),
               itemId: item.id,
             });
           }
@@ -1255,7 +1297,7 @@ export function Island() {
       downloadsHydratedRef.current = true;
       setDownloads(snap);
     },
-    [showToast, tx],
+    [showToast],
   );
 
   useEffect(() => {
@@ -1294,12 +1336,20 @@ export function Island() {
     void onDownloadsProgress((snap) => {
       if (active) applyDownloadsSnapshot(snap);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenDownloads = fn;
     });
 
     void onMediaStatus((nextMedia) => {
       if (active) applyIncomingMedia(nextMedia);
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenMedia = fn;
     });
 
@@ -1313,6 +1363,10 @@ export function Island() {
         setExpanded(true);
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenIntercept = fn;
     });
 
@@ -1331,6 +1385,10 @@ export function Island() {
         return next;
       });
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenHotkey = fn;
     });
 
@@ -1343,6 +1401,10 @@ export function Island() {
         });
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenConvert = fn;
     });
 
@@ -1371,6 +1433,10 @@ export function Island() {
         setFileDragActive(false);
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenDragDrop = fn;
     });
 
@@ -1433,6 +1499,10 @@ export function Island() {
         }
       }
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenUnifiedDrop = fn;
     });
 
@@ -1453,6 +1523,10 @@ export function Island() {
             : "Smart Boost completed",
       });
     }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
       unlistenSmartBoost = fn;
     });
 

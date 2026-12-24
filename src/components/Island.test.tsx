@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { I18nProvider } from "../lib/i18n";
 import { Island } from "./Island";
 import * as tauriBridge from "../lib/tauri";
 
@@ -1093,5 +1094,64 @@ describe("Island", () => {
         installerPath: "C:\\Users\\demo\\Downloads\\OBS-Setup.exe",
       });
     });
+  });
+
+  it("keeps media:status listener subscribed across language switches and displays incoming media", async () => {
+    vi.spyOn(tauriBridge, "setIslandMode").mockResolvedValue();
+    let mediaCb: ((m: tauriBridge.MediaSessionInfo) => void) | null = null;
+    let langCb: ((lang: tauriBridge.AppLanguage) => void) | null = null;
+    const unlistenMedia = vi.fn();
+
+    const onMediaSpy = vi
+      .spyOn(tauriBridge, "onMediaStatus")
+      .mockImplementation(async (handler) => {
+        mediaCb = handler;
+        return unlistenMedia;
+      });
+    vi.spyOn(tauriBridge, "onAppLanguageChanged").mockImplementation(
+      async (handler) => {
+        langCb = handler;
+        return () => {};
+      },
+    );
+
+    render(
+      <I18nProvider>
+        <Island />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mediaCb).not.toBeNull();
+      expect(langCb).not.toBeNull();
+    });
+    expect(onMediaSpy).toHaveBeenCalledTimes(1);
+
+    // Switch language live from EN -> VI: media listener must NOT tear down and re-subscribe.
+    await act(async () => {
+      langCb?.("vi");
+    });
+
+    expect(onMediaSpy).toHaveBeenCalledTimes(1);
+    expect(unlistenMedia).not.toHaveBeenCalled();
+
+    // Incoming media:status event must reliably show the compact media pill.
+    await act(async () => {
+      mediaCb?.({
+        active: true,
+        title: "Shape of You",
+        artist: "Ed Sheeran",
+        sourceApp: "Chrome",
+        playbackState: "playing",
+        canNext: true,
+        canPrevious: true,
+        thumbnailDataUrl: null,
+        positionSeconds: 12,
+        durationSeconds: 233,
+      });
+    });
+
+    const pill = await screen.findByTestId("island-media-pill");
+    expect(pill).toHaveTextContent("Shape of You");
   });
 });

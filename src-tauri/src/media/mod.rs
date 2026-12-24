@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+use tracing::warn;
 
 use crate::state::AppState;
 
@@ -209,9 +210,22 @@ pub fn spawn_media_watcher(app: AppHandle) {
 
         loop {
             ticker.tick().await;
-            let current = tokio::task::spawn_blocking(query_media_session)
-                .await
-                .unwrap_or_default();
+            let current = match tokio::time::timeout(
+                Duration::from_secs(4),
+                tokio::task::spawn_blocking(query_media_session),
+            )
+            .await
+            {
+                Ok(Ok(info)) => info,
+                Ok(Err(err)) => {
+                    warn!(error = %err, "media watcher blocking task failed");
+                    continue;
+                }
+                Err(_) => {
+                    warn!("media watcher poll timed out after 4s; keeping last known state");
+                    continue;
+                }
+            };
 
             let state = app.state::<AppState>();
             state.set_has_active_media(

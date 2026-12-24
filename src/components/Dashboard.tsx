@@ -241,6 +241,10 @@ export function Dashboard({
         }
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenNav = fn;
     });
 
@@ -250,6 +254,10 @@ export function Dashboard({
         setDownloadPrefill(prefill);
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenPrefill = fn;
     });
 
@@ -259,6 +267,10 @@ export function Dashboard({
         setDownloads(snap);
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenProg = fn;
     });
 
@@ -267,6 +279,10 @@ export function Dashboard({
         setFfmpeg(next);
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenFfmpeg = fn;
     });
 
@@ -275,6 +291,10 @@ export function Dashboard({
         setUpdateInfo(next);
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenUpdateAvail = fn;
     });
 
@@ -283,6 +303,10 @@ export function Dashboard({
         setUpdateProgress(prog);
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenUpdateProg = fn;
     });
 
@@ -293,6 +317,10 @@ export function Dashboard({
         );
       }
     }).then((fn) => {
+      if (!mounted) {
+        fn();
+        return;
+      }
       unlistenIslandPos = fn;
     });
 
@@ -307,6 +335,19 @@ export function Dashboard({
       if (unlistenIslandPos) unlistenIslandPos();
     };
   }, [syncFromSettings]);
+
+  useEffect(() => {
+    if (!onboardingOpen) return;
+    let active = true;
+    void getFfmpegStatus().then((next) => {
+      if (active) {
+        setFfmpeg(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [onboardingOpen]);
 
   const handleAddDownload = useCallback(
     async (
@@ -692,7 +733,7 @@ export function Dashboard({
           onSelectTab={setActiveTab}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-7 py-6">
+        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-5 py-4 lg:px-7 lg:py-6">
           {whatsNew && !updateInfo?.available && (
             <div
               data-testid="whats-new-banner"

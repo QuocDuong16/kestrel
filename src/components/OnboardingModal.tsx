@@ -140,7 +140,7 @@ export function OnboardingModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--backdrop-scrim)" }}
     >
-      <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-panel text-ink shadow-2xl">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-panel text-ink shadow-2xl">
         {/* Top bar: brand badge + step indicator + skip */}
         <div className="flex items-center justify-between border-b border-border-subtle bg-chrome px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -180,7 +180,7 @@ export function OnboardingModal({
         </div>
 
         {/* Step Content */}
-        <div className="flex flex-col gap-4 p-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
           {step === 0 && (
             <div data-testid="onboarding-step-1" className="space-y-4">
               <div>
@@ -388,84 +388,140 @@ export function OnboardingModal({
 
               <div className="divide-y divide-border-subtle overflow-hidden rounded-xl bg-recessed">
                 {/* Vietnamese OCR */}
-                <div className="flex items-center justify-between gap-3 px-3.5 py-3">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <Scan
-                      className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
-                      weight="bold"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-ink">
-                        {t("onboarding.step3.ocrTitle")}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-ink-muted">
-                        {t("onboarding.step3.ocrDesc")}
+                <div className="px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <Scan
+                        className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
+                        weight="bold"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-ink">
+                          {t("onboarding.step3.ocrTitle")}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-muted">
+                          {t("onboarding.step3.ocrDesc")}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  {ocrStatus?.vietnameseReady ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-ready-soft px-2.5 py-1 text-[11px] font-medium text-status-ready">
-                      <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-                      <span>{t("onboarding.step3.installed")}</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={ocrStatus?.state === "installing"}
-                      onClick={handleInstallOcr}
-                      className="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-sky-accent disabled:opacity-50"
-                    >
-                      {ocrStatus?.state === "installing" ? (
-                        <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
-                      ) : (
-                        <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
-                      )}
-                      <span>
-                        {ocrStatus?.state === "installing"
-                          ? `${Math.round(ocrStatus.progress ?? 0)}%`
-                          : tx("Install", "Cài đặt")}
+                    {ocrStatus?.vietnameseReady ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-ready-soft px-2.5 py-1 text-[11px] font-medium text-status-ready">
+                        <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+                        <span>{t("onboarding.step3.installed")}</span>
                       </span>
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={ocrStatus?.state === "installing"}
+                        onClick={handleInstallOcr}
+                        className="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-sky-accent disabled:opacity-50"
+                      >
+                        {ocrStatus?.state === "installing" ? (
+                          <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
+                        ) : (
+                          <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
+                        )}
+                        <span className="tabular-nums">
+                          {ocrStatus?.state === "installing"
+                            ? `${Math.round(ocrStatus.progress ?? 0)}%`
+                            : tx("Install", "Cài đặt")}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                  {ocrStatus?.state === "installing" && (
+                    <div
+                      role="progressbar"
+                      aria-label={t("onboarding.step3.ocrTitle")}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(ocrStatus.progress ?? 0)}
+                      className="mt-2 h-1 w-full overflow-hidden rounded-full bg-track"
+                    >
+                      <div
+                        className="h-full rounded-full bg-sky-accent transition-[width] duration-200"
+                        style={{
+                          width: `${Math.max(4, Math.min(100, ocrStatus.progress ?? 4))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                  {ocrStatus?.state === "error" && ocrStatus.message && (
+                    <div className="mt-1.5 text-[11px] text-status-error">
+                      {ocrStatus.message}
+                    </div>
                   )}
                 </div>
 
                 {/* FFmpeg */}
-                <div className="flex items-center justify-between gap-3 px-3.5 py-3">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <VideoCamera
-                      className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
-                      weight="duotone"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-ink">
-                        {t("onboarding.step3.ffmpegTitle")}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-ink-muted">
-                        {t("onboarding.step3.ffmpegDesc")}
+                <div className="px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <VideoCamera
+                        className="mt-0.5 h-4 w-4 shrink-0 text-sky-text"
+                        weight="duotone"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-ink">
+                          {t("onboarding.step3.ffmpegTitle")}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-ink-muted">
+                          {t("onboarding.step3.ffmpegDesc")}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  {ffmpeg?.installed ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-ready-soft px-2.5 py-1 text-[11px] font-medium text-status-ready">
-                      <CheckCircle className="h-3.5 w-3.5" weight="fill" />
-                      <span>{t("onboarding.step3.installed")}</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={ffmpegInstalling}
-                      onClick={() => void onInstallFfmpeg()}
-                      className="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-sky-accent disabled:opacity-50"
-                    >
-                      {ffmpegInstalling ? (
-                        <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
-                      ) : (
-                        <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
-                      )}
-                      <span>
-                        {ffmpegInstalling ? "..." : tx("Install", "Cài đặt")}
+                    {ffmpeg?.installed ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-status-ready-soft px-2.5 py-1 text-[11px] font-medium text-status-ready">
+                        <CheckCircle className="h-3.5 w-3.5" weight="fill" />
+                        <span>{t("onboarding.step3.installed")}</span>
                       </span>
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="onboarding-ffmpeg-install-btn"
+                        disabled={ffmpegInstalling}
+                        onClick={() => void onInstallFfmpeg()}
+                        className="inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-panel px-2.5 text-xs font-medium text-ink transition-colors hover:border-sky-accent disabled:opacity-50"
+                      >
+                        {ffmpegInstalling ? (
+                          <CircleNotch className="h-3.5 w-3.5 animate-spin text-sky-text" />
+                        ) : (
+                          <DownloadSimple className="h-3.5 w-3.5 text-sky-text" />
+                        )}
+                        <span className="tabular-nums">
+                          {ffmpegInstalling
+                            ? ffmpeg?.state === "extracting"
+                              ? tx("Extracting...", "Đang giải nén...")
+                              : `${Math.round(ffmpeg?.progress ?? 0)}%`
+                            : tx("Install", "Cài đặt")}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                  {ffmpegInstalling && (
+                    <div
+                      role="progressbar"
+                      aria-label={t("onboarding.step3.ffmpegTitle")}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(ffmpeg?.progress ?? 0)}
+                      className="mt-2 h-1 w-full overflow-hidden rounded-full bg-track"
+                    >
+                      <div
+                        className="h-full rounded-full bg-sky-accent transition-[width] duration-200"
+                        style={{
+                          width: `${Math.max(4, Math.min(100, ffmpeg?.progress ?? 4))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                  {ffmpeg?.state === "error" && ffmpeg.message && (
+                    <div
+                      data-testid="onboarding-ffmpeg-error"
+                      className="mt-1.5 text-[11px] text-status-error"
+                    >
+                      {ffmpeg.message}
+                    </div>
                   )}
                 </div>
 

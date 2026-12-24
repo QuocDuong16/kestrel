@@ -4,6 +4,18 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.6] - 2026-12-24
+
+### Fixed
+- **Dynamic Island Media Detection Reliability (`media/win.rs`, `media/mod.rs`, `Island.tsx`, `Island.test.tsx`)**:
+  - Replaced per-call `CoInitializeEx`/`CoUninitialize` on random Tokio blocking threads with a dedicated persistent pure-MTA worker thread (`kestrel-media-worker`) holding a thread-local `GlobalSystemMediaTransportControlsSessionManager`, bounded `recv_timeout` recovery, automatic manager refresh after repeated empty polls or errors, improved session fallback priority (`Playing > Changing > active Current > Paused/Opened`), and stopped caching `None` thumbnails permanently.
+  - Added a 4s `tokio::time::timeout` safety guard in `spawn_media_watcher`, stabilized `Island.tsx`'s `applyDownloadsSnapshot` via `txRef.current` so `onMediaStatus` never tears down on language switches, and added `!active` guards to async event listeners in `Island.tsx` and `Dashboard.tsx`.
+- **Onboarding & Settings FFmpeg Install Progress and Fast Extraction (`download/ffmpeg.rs`, `OnboardingModal.tsx`, `SettingsView.tsx`, `Dashboard.tsx`, `OnboardingModal.test.tsx`)**:
+  - Switched FFmpeg download to `reqwest` streaming with live byte-exact progress (`0..90%`, smooth asymptotic fallback when `Content-Length` is missing), cached `LIVE_STATUS` across reopen, bounded extraction (`90s`) and verification (`20s`) timeouts with `Stdio::null()` stdin, replaced slow PowerShell `Expand-Archive` with selective `.NET ZipFile` extraction of `ffmpeg.exe` / `ffprobe.exe` only, and emitted `Ready` before background temp cleanup so Windows Defender locks never stall completion.
+  - Updated `OnboardingModal` and `SettingsView` to show live `%` / `Extracting...` labels, progress bars, and inline error feedback instead of a static `"..."` spinner, and made `OnboardingModal` scrollable on compact window heights.
+- **Responsive Dashboard Default & Minimum Window Size (`dashboard.rs`, `Dashboard.tsx`)**:
+  - Replaced hardcoded `1100×720` (`min 860×580`) Dashboard dimensions with work-area-aware responsive sizing (`980×640` max, ≤86% of active monitor logical work area; `720×460` min clamped for smaller screens), centered strictly within the monitor `work_area()` (never behind the taskbar), and tightened `<main>` padding on compact viewports (`px-5 py-4 lg:px-7 lg:py-6`).
+
 ## [0.11.5] - 2026-12-24
 
 ### Added

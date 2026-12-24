@@ -109,4 +109,112 @@ describe("OnboardingModal & i18n", () => {
       expect(screen.getByText("Lối tắt hỏng")).toBeInTheDocument();
     });
   });
+
+  it("shows live FFmpeg percentage, extracting label, error state, and installed badge in Step 3", () => {
+    const baseProps = {
+      open: true,
+      theme: "light" as const,
+      islandDock: "top" as const,
+      islandShortcut: "Alt+K",
+      captureShortcut: "Alt+S",
+      onSelectTheme: vi.fn(),
+      onSelectIslandDock: vi.fn().mockResolvedValue(undefined),
+      onInstallFfmpeg: vi.fn().mockResolvedValue(undefined),
+      onDownloadExtension: vi.fn().mockResolvedValue(undefined),
+      onComplete: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const { rerender } = render(
+      <I18nProvider>
+        <OnboardingModal
+          {...baseProps}
+          ffmpeg={{
+            installed: false,
+            path: null,
+            dir: null,
+            source: null,
+            state: "downloading",
+            progress: 42.6,
+            message: "Downloading FFmpeg (43%)...",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    // Advance to Step 3
+    fireEvent.click(screen.getByTestId("onboarding-next-btn"));
+    fireEvent.click(screen.getByTestId("onboarding-next-btn"));
+
+    expect(screen.getByTestId("onboarding-ffmpeg-install-btn")).toHaveTextContent(
+      "43%",
+    );
+    expect(screen.getByTestId("onboarding-ffmpeg-install-btn")).toBeDisabled();
+    expect(
+      screen.getByRole("progressbar", { name: /FFmpeg/i }),
+    ).toHaveAttribute("aria-valuenow", "43");
+
+    rerender(
+      <I18nProvider>
+        <OnboardingModal
+          {...baseProps}
+          ffmpeg={{
+            installed: false,
+            path: null,
+            dir: null,
+            source: null,
+            state: "extracting",
+            progress: 92,
+            message: "Extracting FFmpeg binary...",
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId("onboarding-ffmpeg-install-btn")).toHaveTextContent(
+      "Extracting...",
+    );
+
+    rerender(
+      <I18nProvider>
+        <OnboardingModal
+          {...baseProps}
+          ffmpeg={{
+            installed: false,
+            path: null,
+            dir: null,
+            source: null,
+            state: "error",
+            progress: null,
+            message: "Network timeout",
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId("onboarding-ffmpeg-error")).toHaveTextContent(
+      "Network timeout",
+    );
+    expect(
+      screen.getByTestId("onboarding-ffmpeg-install-btn"),
+    ).not.toBeDisabled();
+
+    rerender(
+      <I18nProvider>
+        <OnboardingModal
+          {...baseProps}
+          ffmpeg={{
+            installed: true,
+            path: "C:\\Users\\dev\\AppData\\Local\\kestrel\\bin\\ffmpeg.exe",
+            dir: "C:\\Users\\dev\\AppData\\Local\\kestrel\\bin",
+            source: "managed",
+            state: "ready",
+            progress: 100,
+            message: "FFmpeg installed",
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.queryByTestId("onboarding-ffmpeg-install-btn"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Ready")).toBeInTheDocument();
+  });
 });
