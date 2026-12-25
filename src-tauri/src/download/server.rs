@@ -17,7 +17,9 @@ use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
 use super::manager::{DEFAULT_BRIDGE_PORT, DownloadManager, ExtensionCommandAck};
-use super::types::{AddDownloadRequest, InterceptDownloadRequest, MediaTabReport};
+use super::types::{
+    AddDownloadRequest, BrowserCompletedDownloadRequest, InterceptDownloadRequest, MediaTabReport,
+};
 use crate::capture::CaptureSessionState;
 
 #[derive(Debug, Deserialize)]
@@ -196,6 +198,30 @@ async fn intercept_download_handler(
     }
 }
 
+async fn browser_complete_handler(
+    State(manager): State<DownloadManager>,
+    headers: HeaderMap,
+    Json(payload): Json<BrowserCompletedDownloadRequest>,
+) -> Response {
+    let expected = manager.bridge_token();
+    if !is_authorized(&expected, &headers, None) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Invalid or missing Kestrel bridge token." })),
+        )
+            .into_response();
+    }
+
+    match manager.ingest_browser_download(payload).await {
+        Ok((item, moved)) => (
+            StatusCode::OK,
+            Json(json!({ "item": item, "moved": moved })),
+        )
+            .into_response(),
+        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))).into_response(),
+    }
+}
+
 async fn media_tab_handler(
     State(manager): State<DownloadManager>,
     headers: HeaderMap,
@@ -340,6 +366,7 @@ pub fn build_router(manager: DownloadManager, capture_state: CaptureSessionState
             get(list_downloads_handler).post(add_download_handler),
         )
         .route("/api/v1/intercept", post(intercept_download_handler))
+        .route("/api/v1/browser-complete", post(browser_complete_handler))
         .route("/api/v1/media-tab", post(media_tab_handler))
         .route("/api/v1/capture/frame", get(capture_frame_handler))
         .route("/ws", get(ws_handler))

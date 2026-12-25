@@ -150,6 +150,23 @@ pub fn merge_set_cookie_headers(
     )
 }
 
+/// Filters out any cookie segment containing non-ASCII or control bytes so a single bad cookie
+/// never causes `HeaderValue::from_str` to drop the entire `Cookie` header.
+pub fn sanitize_cookie_header(raw: &str) -> Option<String> {
+    let valid: Vec<&str> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|seg| {
+            !seg.is_empty() && seg.contains('=') && seg.bytes().all(|b| (0x20..=0x7E).contains(&b))
+        })
+        .collect();
+    if valid.is_empty() {
+        None
+    } else {
+        Some(valid.join("; "))
+    }
+}
+
 /// Builds request headers cleanly for both probes and segment workers.
 /// Forces `Accept-Encoding: identity` so byte offsets in `Range` requests always map 1:1 to
 /// raw file bytes without transparent gzip/br decompression skewing content length.
@@ -183,8 +200,8 @@ pub fn build_request_headers(
     {
         headers.insert(REFERER, val);
     }
-    if let Some(cookie_val) = cookies.map(str::trim).filter(|v| !v.is_empty())
-        && let Ok(val) = HeaderValue::from_str(cookie_val)
+    if let Some(cookie_val) = cookies.and_then(sanitize_cookie_header)
+        && let Ok(val) = HeaderValue::from_str(&cookie_val)
     {
         headers.insert(COOKIE, val);
     }
@@ -359,7 +376,8 @@ async fn send_with_same_site_redirects(
         if same_registrable_site(&current_url, &next_url) {
             let existing = current_headers.get(COOKIE).and_then(|v| v.to_str().ok());
             if let Some(merged) = merge_set_cookie_headers(existing, &set_cookie_refs)
-                && let Ok(val) = HeaderValue::from_str(&merged)
+                && let Some(clean) = sanitize_cookie_header(&merged)
+                && let Ok(val) = HeaderValue::from_str(&clean)
             {
                 current_headers.insert(COOKIE, val);
             }

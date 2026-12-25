@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.8] - 2026-12-25
+
+### Fixed
+- **Browser-Assisted Download Handoff for Gemini, AI Chat & `blob:` Downloads (`download/{types,manager,server}.rs`, `extension/{intercept-rules,background}.js`, `scripts/extension-intercept.test.mjs`)**:
+  - Kept single-use / browser-session-bound exports (`contribution.usercontent.google.com`, `chatgpt.com/backend-api/*`, `claude.ai/api/*`) and client-generated `blob:` files untouched inside Chrome (no `pause()` or `cancel()` at 0ms) so transfers complete cleanly without `HTTP 403 Forbidden`, while keeping `drive.usercontent.google.com` and regular downloads accelerated in Kestrel.
+  - Added `POST /api/v1/browser-complete` and `DownloadManager::ingest_browser_download()` so the instant Chrome finishes saving a tracked download (`chrome.downloads.onChanged`, persisted in `chrome.storage.session` across MV3 service-worker sleep), Kestrel automatically moves it into the right categorized folder (`Documents/`, `Compressed/`, `Images/`, etc.) with cross-drive and lock retry handling, logs it to `history.json`, surfaces the completion toast on Dynamic Island, and clears the moved entry from Chrome's download shelf.
+  - Added `sanitize_cookie_header()` in `download/native/probe.rs` to drop individual non-ASCII cookie segments instead of discarding the entire `Cookie` header.
+
 ## [0.11.7] - 2026-12-25
 
 ### Fixed

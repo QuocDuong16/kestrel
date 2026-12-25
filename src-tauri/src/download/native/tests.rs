@@ -16,7 +16,7 @@ use crate::download::types::DownloadStatus;
 
 use super::probe::{
     compute_sec_fetch_site, merge_set_cookie_headers, parse_content_disposition_filename,
-    parse_content_range_total, same_registrable_site,
+    parse_content_range_total, same_registrable_site, sanitize_cookie_header,
 };
 use super::scheduler::SegmentCoordinator;
 use super::state::{
@@ -766,6 +766,13 @@ fn computes_same_site_sec_fetch_and_merges_set_cookie_headers() {
         merged.as_deref(),
         Some("SID=new; __Secure-1PSID=keep; hop_auth=token99")
     );
+
+    // Non-ASCII cookie segments are dropped individually instead of wiping the entire Cookie header.
+    assert_eq!(
+        sanitize_cookie_header("SID=valid; BAD=xin_chào; __Secure-1PSID=ok").as_deref(),
+        Some("SID=valid; __Secure-1PSID=ok")
+    );
+    assert_eq!(sanitize_cookie_header("BAD=chào"), None);
 }
 
 #[tokio::test]

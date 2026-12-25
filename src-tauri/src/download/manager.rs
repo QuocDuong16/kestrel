@@ -20,15 +20,16 @@ use crate::{island, platform};
 use super::checksum::{DownloadChecksum, compute_file_checksums};
 use super::ffmpeg::resolve_ffmpeg_location;
 use super::history::{default_history_path, load_history, merge_and_persist_history, save_history};
+use super::native::state::allocate_non_colliding_path;
 use super::native::{NativeAddParams, NativeDownloadEngine};
 use super::routing::{
     infer_filename_from_url, is_video_platform_url, resolve_target_save_dir, sanitize_filename,
     validate_download_url,
 };
 use super::types::{
-    AddDownloadRequest, BridgeInfo, DownloadEngine, DownloadItem, DownloadStatus,
-    DownloadTransferDetails, DownloadsSnapshot, InterceptDownloadRequest, MediaTabReport,
-    PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest,
+    AddDownloadRequest, BridgeInfo, BrowserCompletedDownloadRequest, DownloadEngine, DownloadItem,
+    DownloadStatus, DownloadTransferDetails, DownloadsSnapshot, InterceptDownloadRequest,
+    MediaTabReport, PendingIntercept, PendingUrlRefresh, RefreshDownloadUrlRequest,
 };
 use super::ytdlp::{
     YtDlpTaskHandle, build_ytdlp_args, parse_ytdlp_destination_line, parse_ytdlp_phase_line,
@@ -1485,6 +1486,166 @@ impl DownloadManager {
         Ok(intercept)
     }
 
+    /// Ingests a file that Chrome finished downloading natively (for browser-session-bound or
+    /// `blob:` downloads like Gemini chat exports): moves it into Kestrel's auto-categorized
+    /// folder (`Documents/`, `Compressed/`, `Images/`, etc.), persists it to `history.json`,
+    /// and emits a snapshot update so Dynamic Island surfaces the completed toast right away.
+    pub async fn ingest_browser_download(
+        &self,
+        req: BrowserCompletedDownloadRequest,
+    ) -> Result<(DownloadItem, bool), String> {
+        let raw_path = req.file_path.trim();
+        if raw_path.is_empty() {
+            return Err("Missing downloaded file path.".to_string());
+        }
+        let src_path = PathBuf::from(raw_path);
+        if crate::uninstaller::safety::is_blocked_fs_path(&src_path.to_string_lossy()) {
+            return Err(format!(
+                "Refused to touch protected system path: {}",
+                src_path.display()
+            ));
+        }
+        if !src_path.is_file() {
+            return Err(format!(
+                "Downloaded file not found on disk: {}",
+                src_path.display()
+            ));
+        }
+
+        let raw_name = req
+            .filename
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| src_path.file_name().and_then(|n| n.to_str()))
+            .unwrap_or("download");
+        let filename = sanitize_filename(raw_name).unwrap_or_else(|| "download".to_string());
+
+        let target_dir = resolve_target_save_dir(
+            &self.default_download_dir(),
+            self.auto_categorize(),
+            &filename,
+            DownloadEngine::Aria2,
+            None,
+        );
+        std::fs::create_dir_all(&target_dir).map_err(|err| {
+            format!(
+                "Failed creating target folder {}: {err}",
+                target_dir.display()
+            )
+        })?;
+
+        let src_parent = src_path.parent().unwrap_or_else(|| Path::new(""));
+        let already_in_target = paths_refer_to_same_dir(src_parent, &target_dir);
+
+        let (final_path, moved) = if already_in_target {
+            (src_path.clone(), false)
+        } else {
+            let dest = allocate_non_colliding_path(&target_dir, &filename);
+            let src_move = src_path.clone();
+            let dst_move = dest.clone();
+            tokio::task::spawn_blocking(move || {
+                move_downloaded_file_with_retry(&src_move, &dst_move)
+            })
+            .await
+            .map_err(|err| format!("File move task failed: {err}"))??;
+            (dest, true)
+        };
+
+        let final_filename = final_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&filename)
+            .to_string();
+        let size_bytes = std::fs::metadata(&final_path)
+            .map(|m| m.len())
+            .ok()
+            .or(req.file_size_bytes.filter(|&s| s > 0))
+            .unwrap_or(0);
+
+        let now = now_ms();
+        let item = DownloadItem {
+            id: format!("browser-{}", Uuid::new_v4().simple()),
+            gid: None,
+            engine: DownloadEngine::Aria2,
+            url: req
+                .url
+                .map(|u| u.trim().to_string())
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| "chrome://downloads".to_string()),
+            filename: final_filename,
+            save_dir: target_dir.display().to_string(),
+            file_path: final_path.display().to_string(),
+            total_bytes: size_bytes,
+            completed_bytes: size_bytes,
+            speed_bytes_per_sec: 0,
+            progress: 100.0,
+            eta_seconds: None,
+            connections: 0,
+            max_connections: 0,
+            status: DownloadStatus::Complete,
+            phase: Some("complete".to_string()),
+            phase_label: Some(if moved {
+                "Organized from Chrome".to_string()
+            } else {
+                "Downloaded in Chrome".to_string()
+            }),
+            num_pieces: 0,
+            completed_pieces: 0,
+            piece_length: 0,
+            chunk_map: Vec::new(),
+            error_message: None,
+            created_at_ms: now,
+            completed_at_ms: Some(now),
+            duration_secs: Some(0),
+        };
+
+        if let Ok(mut history_map) = self.inner.history_items.write() {
+            history_map.insert(item.id.clone(), item.clone());
+            let mut ordered: Vec<DownloadItem> = history_map.values().cloned().collect();
+            ordered.sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
+            let _ = save_history(&self.inner.history_path, &ordered);
+        }
+
+        // Refresh snapshot immediately so both Dashboard and Island observe the new completed item.
+        let maybe_app = self
+            .inner
+            .app_handle
+            .read()
+            .ok()
+            .and_then(|guard| guard.as_ref().cloned());
+        if let Some(app) = maybe_app {
+            self.refresh_and_emit(&app, true).await;
+        } else {
+            let mut combined: Vec<DownloadItem> = self.inner.native.list_items();
+            if let Ok(history_map) = self.inner.history_items.read() {
+                let live_ids: std::collections::HashSet<&str> =
+                    combined.iter().map(|i| i.id.as_str()).collect();
+                let historical: Vec<DownloadItem> = history_map
+                    .values()
+                    .filter(|h| !live_ids.contains(h.id.as_str()))
+                    .cloned()
+                    .collect();
+                combined.extend(historical);
+            }
+            combined.sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
+            let snap = build_snapshot(combined, true, None);
+            if let Ok(mut slot) = self.inner.snapshot.write() {
+                *slot = snap;
+            }
+            self.inner.wake_poll.notify_one();
+        }
+
+        info!(
+            id = %item.id,
+            filename = %item.filename,
+            save_dir = %item.save_dir,
+            moved,
+            source = req.source.as_deref().unwrap_or("Chrome"),
+            "ingested browser-completed download into Kestrel"
+        );
+        Ok((item, moved))
+    }
+
     /// Records or removes an active browser media tab reported by the Chrome Extension.
     pub fn record_media_tab(&self, report: MediaTabReport) {
         if let Ok(mut tabs) = self.inner.media_tabs.write() {
@@ -1611,6 +1772,65 @@ pub fn build_snapshot(
         aria2_ready,
         aria2_error,
     }
+}
+
+fn paths_refer_to_same_dir(a: &Path, b: &Path) -> bool {
+    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return if cfg!(target_os = "windows") {
+            ca.to_string_lossy()
+                .eq_ignore_ascii_case(&cb.to_string_lossy())
+        } else {
+            ca == cb
+        };
+    }
+    if cfg!(target_os = "windows") {
+        a.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
+    } else {
+        a == b
+    }
+}
+
+/// Moves a Chrome-finished file into Kestrel's categorized folder, retrying transient file locks
+/// (Chrome/Windows Defender) and falling back to copy+remove across drives.
+fn move_downloaded_file_with_retry(src: &Path, dst: &Path) -> Result<(), String> {
+    const MAX_ATTEMPTS: usize = 5;
+    let mut last_err = String::new();
+
+    for attempt in 0..MAX_ATTEMPTS {
+        match std::fs::rename(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(rename_err) => {
+                // Attempt copy + delete fallback (handles cross-volume moves like C:\ -> D:\).
+                match std::fs::copy(src, dst) {
+                    Ok(_) => match std::fs::remove_file(src) {
+                        Ok(()) => return Ok(()),
+                        Err(rm_err) => {
+                            last_err = format!(
+                                "Copied to {} but could not remove source {}: {rm_err}",
+                                dst.display(),
+                                src.display()
+                            );
+                        }
+                    },
+                    Err(copy_err) => {
+                        let _ = std::fs::remove_file(dst);
+                        last_err = format!(
+                            "Failed moving {} to {} (rename: {rename_err}; copy: {copy_err})",
+                            src.display(),
+                            dst.display()
+                        );
+                    }
+                }
+            }
+        }
+        if attempt + 1 < MAX_ATTEMPTS {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    }
+
+    Err(last_err)
 }
 
 #[cfg(test)]
@@ -1780,5 +2000,66 @@ mod tests {
         let _ = responder.await;
         manager.unregister_extension_ws_client();
         assert!(!manager.has_extension_ws_client());
+    }
+
+    #[tokio::test]
+    async fn ingests_and_auto_categorizes_browser_completed_download() {
+        let base =
+            std::env::temp_dir().join(format!("kestrel-browser-ingest-{}", uuid::Uuid::new_v4()));
+        let chrome_dir = base.join("chrome-downloads");
+        let kestrel_dir = base.join("kestrel-downloads");
+        std::fs::create_dir_all(&chrome_dir).unwrap_or_else(|_| unreachable!());
+        std::fs::create_dir_all(&kestrel_dir).unwrap_or_else(|_| unreachable!());
+
+        let src_file = chrome_dir.join("BaoCao_Azure.docx");
+        std::fs::write(&src_file, b"docx-payload-bytes").unwrap_or_else(|_| unreachable!());
+
+        let kestrel_dir_str = kestrel_dir.display().to_string();
+        let manager = super::DownloadManager::new(Some(&kestrel_dir_str), 16, true)
+            .unwrap_or_else(|_| unreachable!());
+
+        // Refuses protected system paths (Windows path check).
+        #[cfg(target_os = "windows")]
+        assert!(
+            manager
+                .ingest_browser_download(super::BrowserCompletedDownloadRequest {
+                    file_path: r"C:\Windows\System32\kernel32.dll".to_string(),
+                    url: None,
+                    filename: None,
+                    file_size_bytes: None,
+                    source: Some("Chrome".to_string()),
+                })
+                .await
+                .is_err()
+        );
+
+        let (item, moved) = manager
+            .ingest_browser_download(super::BrowserCompletedDownloadRequest {
+                file_path: src_file.display().to_string(),
+                url: Some("https://contribution.usercontent.google.com/download?c=abc".to_string()),
+                filename: Some("BaoCao_Azure.docx".to_string()),
+                file_size_bytes: Some(18),
+                source: Some("Chrome (Session)".to_string()),
+            })
+            .await
+            .unwrap_or_else(|_| unreachable!());
+
+        assert!(moved);
+        assert!(!src_file.exists());
+        let expected_dest = kestrel_dir.join("Documents").join("BaoCao_Azure.docx");
+        assert!(expected_dest.is_file());
+        assert_eq!(item.status, DownloadStatus::Complete);
+        assert_eq!(item.progress, 100.0);
+        assert_eq!(item.file_path, expected_dest.display().to_string());
+        assert_eq!(item.total_bytes, 18);
+        assert!(
+            manager
+                .snapshot()
+                .items
+                .iter()
+                .any(|entry| entry.id == item.id)
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

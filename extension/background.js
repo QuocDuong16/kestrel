@@ -12,6 +12,7 @@ import {
   extractOrigin,
   extractRequestAuthHeaders,
   extractWebRequestCandidate,
+  isBrowserOnlyEphemeralDownload,
   isHttpUrl,
   lookupCapturedRequestHeaders,
   mergeCookieHeaders,
@@ -25,8 +26,11 @@ const HEALTH_TIMEOUT_MS = 900;
 const WS_PING_INTERVAL_MS = 20_000;
 const MAX_CANDIDATES = 60;
 const MAX_REQUEST_AUTH_ENTRIES = 80;
+const BROWSER_HANDOFF_TTL_MS = 10 * 60 * 1000;
+const MAX_BROWSER_HANDOFFS = 40;
 const SESSION_CANDIDATES_KEY = "kestrelRecentDownloadCandidates";
 const SESSION_STREAMS_KEY = "kestrelDetectedStreamsByTab";
+const SESSION_HANDOFFS_KEY = "kestrelPendingBrowserHandoffs";
 const HEALTH_ALARM_NAME = "kestrel-health-badge";
 
 let cachedSettings = null;
@@ -34,6 +38,8 @@ let recentCandidates = [];
 let sessionCandidatesLoaded = false;
 // Ephemeral in-memory ring buffer only (never persisted to chrome.storage).
 let recentRequestAuth = [];
+let pendingBrowserHandoffs = new Map();
+let sessionHandoffsLoaded = false;
 let tabStreams = new Map();
 let sessionStreamsLoaded = false;
 let badgeFlashTimer = null;
@@ -522,6 +528,67 @@ function sameRegistrableBase(urlA, urlB) {
   }
 }
 
+function persistBrowserHandoffs() {
+  if (!chrome.storage?.session) return;
+  const serialized = {};
+  for (const [id, entry] of pendingBrowserHandoffs.entries()) {
+    serialized[String(id)] = entry;
+  }
+  void chrome.storage.session
+    .set({ [SESSION_HANDOFFS_KEY]: serialized })
+    .catch(() => {});
+}
+
+async function loadBrowserHandoffs() {
+  const now = Date.now();
+  if (!sessionHandoffsLoaded && chrome.storage?.session) {
+    sessionHandoffsLoaded = true;
+    try {
+      const stored = await chrome.storage.session.get(SESSION_HANDOFFS_KEY);
+      const rawObj = stored?.[SESSION_HANDOFFS_KEY];
+      if (rawObj && typeof rawObj === "object") {
+        for (const [key, entry] of Object.entries(rawObj)) {
+          const id = Number.parseInt(key, 10);
+          if (
+            Number.isFinite(id) &&
+            entry &&
+            now - (entry.recordedAt || 0) <= BROWSER_HANDOFF_TTL_MS &&
+            !pendingBrowserHandoffs.has(id)
+          ) {
+            pendingBrowserHandoffs.set(id, entry);
+          }
+        }
+      }
+    } catch {
+      // Ignore session storage errors on older Chromium builds.
+    }
+  }
+  for (const [id, entry] of pendingBrowserHandoffs.entries()) {
+    if (!entry || now - (entry.recordedAt || 0) > BROWSER_HANDOFF_TTL_MS) {
+      pendingBrowserHandoffs.delete(id);
+    }
+  }
+  return pendingBrowserHandoffs;
+}
+
+async function trackBrowserHandoff(downloadId, entry) {
+  if (typeof downloadId !== "number" || downloadId < 0) return;
+  await loadBrowserHandoffs();
+  pendingBrowserHandoffs.set(downloadId, {
+    url: entry.url || "",
+    filename: entry.filename || undefined,
+    source: entry.source || "Chrome (Session)",
+    recordedAt: Date.now(),
+  });
+  if (pendingBrowserHandoffs.size > MAX_BROWSER_HANDOFFS) {
+    const oldestKey = pendingBrowserHandoffs.keys().next().value;
+    if (oldestKey !== undefined) {
+      pendingBrowserHandoffs.delete(oldestKey);
+    }
+  }
+  persistBrowserHandoffs();
+}
+
 function recordRequestAuth(entry) {
   const now = Date.now();
   recentRequestAuth = [
@@ -700,6 +767,25 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 
   // Hold Chrome's network transfer synchronously at 0ms when we already know Kestrel is enabled.
   const rawUrl = item.finalUrl || item.url || "";
+  if (isBrowserOnlyEphemeralDownload(rawUrl)) {
+    // Critical: do NOT pause or cancel single-use/session-bound exports (e.g. Gemini chat files);
+    // pausing closes Chrome's active stream and breaks resume as well. Let Chrome finish, then
+    // hand the saved file off to Kestrel on `chrome.downloads.onChanged` for folder sorting & toast.
+    const baseName = extractBaseFilename(item.filename) || "download";
+    finishSuggest();
+    void (async () => {
+      const settings = await getSettings();
+      if (settings.enabled && settings.token) {
+        await trackBrowserHandoff(item.id, {
+          url: rawUrl,
+          filename: extractBaseFilename(item.filename),
+          source: "Chrome (Session)",
+        });
+      }
+      await recordLastStatus(`Chrome kept session-bound download (${baseName})`);
+    })();
+    return;
+  }
   const maybeCandidateUrl =
     typeof rawUrl === "string" &&
     (rawUrl.startsWith("http://") ||
@@ -745,7 +831,23 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       } else if (decision.reason === "disabled") {
         await recordLastStatus(`Skipped (${baseName}): Interception paused`);
       } else if (decision.reason === "blob-url") {
+        if (settings.enabled && settings.token) {
+          await trackBrowserHandoff(item.id, {
+            url: rawUrl,
+            filename: extractBaseFilename(item.filename),
+            source: "Chrome (Blob)",
+          });
+        }
         await recordLastStatus(`Chrome kept browser-generated file (${baseName})`);
+      } else if (decision.reason === "browser-ephemeral") {
+        if (settings.enabled && settings.token) {
+          await trackBrowserHandoff(item.id, {
+            url: rawUrl,
+            filename: extractBaseFilename(item.filename),
+            source: "Chrome (Session)",
+          });
+        }
+        await recordLastStatus(`Chrome kept session-bound download (${baseName})`);
       } else if (decision.reason === "below-min-size") {
         await recordLastStatus(
           `Skipped (${baseName}): Below ${settings.minSizeMb} MB threshold`,
@@ -1165,6 +1267,70 @@ if (chrome.contextMenus?.onClicked) {
       } else {
         await recordLastStatus(
           `Right-click handoff failed (${res.error || "Kestrel rejected request"})`,
+        );
+      }
+    })();
+  });
+}
+
+if (chrome.downloads?.onChanged) {
+  chrome.downloads.onChanged.addListener((delta) => {
+    const nextState = delta?.state?.current;
+    if (nextState !== "complete" && nextState !== "interrupted") {
+      return;
+    }
+    void (async () => {
+      const map = await loadBrowserHandoffs();
+      const entry = map.get(delta.id);
+      if (!entry) return;
+      map.delete(delta.id);
+      persistBrowserHandoffs();
+
+      if (nextState === "interrupted") {
+        return;
+      }
+
+      const settings = await getSettings();
+      if (!settings.enabled || !settings.token) {
+        return;
+      }
+
+      const results = await chrome.downloads.search({ id: delta.id });
+      const found = Array.isArray(results) ? results[0] : null;
+      if (!found?.filename) {
+        return;
+      }
+
+      const res = await handoffToKestrel(
+        settings,
+        {
+          filePath: found.filename,
+          url: entry.url || found.finalUrl || found.url,
+          filename: extractBaseFilename(found.filename) || entry.filename,
+          fileSizeBytes: found.fileSize > 0 ? found.fileSize : undefined,
+          source: entry.source,
+        },
+        "/api/v1/browser-complete",
+      );
+
+      if (res.ok) {
+        if (res.item?.moved) {
+          try {
+            await chrome.downloads.erase({ id: delta.id });
+          } catch {
+            // Ignore if Chrome already cleared the record.
+          }
+        }
+        const finalName =
+          res.item?.item?.filename ||
+          extractBaseFilename(found.filename) ||
+          entry.filename ||
+          "download";
+        flashSuccessBadge(finalName);
+        await recordLastStatus(
+          res.item?.moved
+            ? `Organized in Kestrel: ${finalName}`
+            : `Logged in Kestrel: ${finalName}`,
         );
       }
     })();

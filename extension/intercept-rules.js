@@ -249,6 +249,41 @@ export function isHttpUrl(rawUrl) {
   }
 }
 
+/**
+ * Identifies single-use / browser-session-bound ephemeral export endpoints where Chrome has
+ * already consumed the token or holds the only valid transfer context. These must stay inside
+ * Chrome untouched (never paused, cancelled, or handed off to an external HTTP client).
+ *
+ * Intentionally does NOT match `drive.usercontent.google.com` so Google Drive downloads continue
+ * to be accelerated by Kestrel.
+ */
+export function isBrowserOnlyEphemeralDownload(rawUrl) {
+  if (!isHttpUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname;
+    if (host === "contribution.usercontent.google.com") {
+      return true;
+    }
+    if (
+      (host === "chatgpt.com" || host.endsWith(".chatgpt.com")) &&
+      path.startsWith("/backend-api/")
+    ) {
+      return true;
+    }
+    if (
+      (host === "claude.ai" || host.endsWith(".claude.ai")) &&
+      path.startsWith("/api/")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function isLoopbackUrl(rawUrl) {
   if (!isHttpUrl(rawUrl)) return false;
   try {
@@ -533,6 +568,13 @@ export function evaluateDownloadIntercept(item, rawSettings, resolvedBlobCandida
     (resolvedFromBlob ? resolvedBlobCandidate?.filename : undefined);
   const effectiveMime = normalizeMime(item?.mime) || (resolvedFromBlob ? resolvedBlobCandidate?.mime || "" : "");
   const extension = resolveDownloadExtension(downloadUrl, effectiveFilename);
+  if (isBrowserOnlyEphemeralDownload(downloadUrl)) {
+    return {
+      intercept: false,
+      reason: "browser-ephemeral",
+      extension,
+    };
+  }
   const itemSize = resolveKnownFileSize(item);
   const candidateSize =
     resolvedFromBlob && typeof resolvedBlobCandidate?.contentLength === "number" && resolvedBlobCandidate.contentLength > 0

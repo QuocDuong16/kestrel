@@ -183,6 +183,23 @@ pub struct InterceptDownloadRequest {
     pub source: Option<String>,
 }
 
+/// Notification sent by the Chrome Extension after Chrome finishes downloading a
+/// browser-session-bound or client-generated `blob:` file so Kestrel can auto-categorize it,
+/// log it in Downloads history, and surface the Dynamic Island completion toast.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserCompletedDownloadRequest {
+    pub file_path: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub file_size_bytes: Option<u64>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
 /// Sanitized pending download intercept awaiting user confirmation inside the Dynamic Island.
 /// Sensitive headers (`cookies`, `user_agent`, `referer`) remain server-side in Rust until confirmed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

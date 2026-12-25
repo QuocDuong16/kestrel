@@ -11,6 +11,7 @@ import {
   extractDetectedStream,
   extractRequestAuthHeaders,
   extractWebRequestCandidate,
+  isBrowserOnlyEphemeralDownload,
   lookupCapturedRequestHeaders,
   mergeCookieHeaders,
   mergeTabStreams,
@@ -382,5 +383,54 @@ describe("extension intercept-rules", () => {
       "SID=fresh; __Secure-1PSID=xyz789; SAPISID=keepme",
     );
     assert.equal(mergeCookieHeaders(undefined, undefined), undefined);
+  });
+
+  it("keeps browser-only ephemeral downloads (Gemini, ChatGPT, Claude) in Chrome while still catching Google Drive", () => {
+    const geminiUrl =
+      "https://contribution.usercontent.google.com/download?c=CgxiYXJkX3N0b3JhZ2USTBIJdGVtcF9kYXRh&filename=BaoCao_ThietKeWeb_AzureVietnam_DaSua.docx&opi=103135050";
+    const chatgptUrl = "https://chatgpt.com/backend-api/estuary/content?id=123";
+    const claudeUrl = "https://claude.ai/api/organizations/1/files/2/download";
+    const driveUrl = "https://drive.usercontent.google.com/download?id=abc&export=download";
+
+    assert.equal(isBrowserOnlyEphemeralDownload(geminiUrl), true);
+    assert.equal(isBrowserOnlyEphemeralDownload(chatgptUrl), true);
+    assert.equal(isBrowserOnlyEphemeralDownload(claudeUrl), true);
+    assert.equal(isBrowserOnlyEphemeralDownload(driveUrl), false);
+
+    for (const settings of [
+      CONNECTED_SETTINGS,
+      { ...CONNECTED_SETTINGS, interceptAllDownloads: true },
+    ]) {
+      const geminiDecision = evaluateDownloadIntercept(
+        {
+          url: geminiUrl,
+          filename: "BaoCao_ThietKeWeb_AzureVietnam_DaSua.docx",
+          fileSize: 2_000_000,
+        },
+        settings,
+      );
+      assert.equal(geminiDecision.intercept, false);
+      assert.equal(geminiDecision.reason, "browser-ephemeral");
+
+      const chatgptDecision = evaluateDownloadIntercept(
+        { url: chatgptUrl, filename: "export.zip", fileSize: 1_000_000 },
+        settings,
+      );
+      assert.equal(chatgptDecision.intercept, false);
+      assert.equal(chatgptDecision.reason, "browser-ephemeral");
+
+      const claudeDecision = evaluateDownloadIntercept(
+        { url: claudeUrl, filename: "report.pdf", fileSize: 1_000_000 },
+        settings,
+      );
+      assert.equal(claudeDecision.intercept, false);
+      assert.equal(claudeDecision.reason, "browser-ephemeral");
+    }
+
+    const driveDecision = evaluateDownloadIntercept(
+      { url: driveUrl, filename: "archive.zip", fileSize: 5_000_000 },
+      CONNECTED_SETTINGS,
+    );
+    assert.equal(driveDecision.intercept, true);
   });
 });
