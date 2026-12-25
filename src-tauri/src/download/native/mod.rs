@@ -390,6 +390,7 @@ impl NativeTask {
 #[derive(Clone)]
 pub struct NativeDownloadEngine {
     client: Client,
+    no_redirect_client: Client,
     tasks: Arc<RwLock<HashMap<String, Arc<NativeTask>>>>,
     wake_notify: Arc<Notify>,
     min_split_bytes: u64,
@@ -412,9 +413,17 @@ impl NativeDownloadEngine {
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .map_err(|err| format!("Failed initializing Kestrel Native HTTP client: {err}"))?;
+        let no_redirect_client = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_max_idle_per_host(32)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|err| format!("Failed initializing Kestrel Native probe client: {err}"))?;
 
         Ok(Self {
             client,
+            no_redirect_client,
             tasks: Arc::new(RwLock::new(HashMap::new())),
             wake_notify: Arc::new(Notify::new()),
             min_split_bytes,
@@ -762,6 +771,7 @@ impl NativeDownloadEngine {
 
     fn spawn_task_runner(&self, task: Arc<NativeTask>, allow_server_filename: bool) {
         let client = self.client.clone();
+        let no_redirect_client = self.no_redirect_client.clone();
         let wake_notify = Arc::clone(&self.wake_notify);
         let min_split_bytes = self.min_split_bytes;
         let limiter = Arc::clone(&self.limiter);
@@ -828,6 +838,7 @@ impl NativeDownloadEngine {
 
             let result = run_native_task(
                 &client,
+                &no_redirect_client,
                 &task,
                 allow_server_filename,
                 min_split_bytes,
@@ -898,6 +909,7 @@ enum TaskOutcome {
 
 async fn run_native_task(
     client: &Client,
+    no_redirect_client: &Client,
     task: &Arc<NativeTask>,
     allow_server_filename: bool,
     min_split_bytes: u64,
@@ -928,13 +940,14 @@ async fn run_native_task(
     }
 
     let base_headers = build_request_headers(
+        Some(&url),
         user_agent.as_deref(),
         referer.as_deref(),
         cookies.as_deref(),
     );
 
-    let probe = tokio::select! {
-        res = probe_download(client, &url, &base_headers) => res?,
+    let probe_outcome = tokio::select! {
+        res = probe_download(no_redirect_client, &url, &base_headers) => res?,
         _ = task.stop_notify.notified() => {
             return Ok(match task.control() {
                 ControlSignal::Pause => TaskOutcome::Paused,
@@ -942,6 +955,9 @@ async fn run_native_task(
             });
         }
     };
+    let probe = probe_outcome.metadata;
+    let effective_headers = probe_outcome.effective_headers;
+    let initial_stream = probe_outcome.initial_stream;
 
     // Adopt Content-Disposition filename on fresh downloads when the user didn't specify one.
     let final_path =
@@ -998,6 +1014,7 @@ async fn run_native_task(
 
     // Handle zero-byte remote files cleanly.
     if probe.total_bytes == Some(0) {
+        drop(initial_stream);
         let file = PositionalFile::open_or_create(&part_path, Some(0))?;
         file.truncate_zero()?;
         file.sync_data().await?;
@@ -1009,11 +1026,12 @@ async fn run_native_task(
     if probe.supports_ranges
         && let Some(total_bytes) = probe.total_bytes
     {
+        drop(initial_stream);
         run_ranged_download(
             client,
             task,
             &probe,
-            &base_headers,
+            &effective_headers,
             &part_path,
             &final_path,
             &state_path,
@@ -1034,7 +1052,8 @@ async fn run_native_task(
             client,
             task,
             &probe,
-            &base_headers,
+            &effective_headers,
+            initial_stream,
             &part_path,
             &final_path,
             &state_path,
@@ -1547,6 +1566,7 @@ async fn run_single_stream_download(
     task: &Arc<NativeTask>,
     probe: &ProbeMetadata,
     base_headers: &HeaderMap,
+    initial_stream: Option<reqwest::Response>,
     part_path: &Path,
     final_path: &Path,
     state_path: &Path,
@@ -1560,15 +1580,19 @@ async fn run_single_stream_download(
         guard.speed_bytes_per_sec = 0;
     }
 
-    let mut response = tokio::select! {
-        res = client.get(&probe.final_url).headers(base_headers.clone()).send() => {
-            res.map_err(|err| format!("Connection failed: {err}"))?
-        }
-        _ = task.stop_notify.notified() => {
-            return Ok(match task.control() {
-                ControlSignal::Pause => TaskOutcome::Paused,
-                _ => TaskOutcome::Cancelled,
-            });
+    let mut response = if let Some(open_resp) = initial_stream {
+        open_resp
+    } else {
+        tokio::select! {
+            res = client.get(&probe.final_url).headers(base_headers.clone()).send() => {
+                res.map_err(|err| format!("Connection failed: {err}"))?
+            }
+            _ = task.stop_notify.notified() => {
+                return Ok(match task.control() {
+                    ControlSignal::Pause => TaskOutcome::Paused,
+                    _ => TaskOutcome::Cancelled,
+                });
+            }
         }
     };
 

@@ -10,6 +10,108 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const BLOB_HINT_TTL_MS = 120_000;
+export const REQUEST_AUTH_TTL_MS = 60_000;
+
+function stripUrlHash(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  const hashIdx = rawUrl.indexOf("#");
+  return hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+}
+
+/**
+ * Extracts verified request auth headers (`Cookie`, `Referer`, `Authorization`) observed by
+ * `chrome.webRequest.onBeforeSendHeaders` so Kestrel receives the exact headers Chrome sends
+ * (including HttpOnly / CHIPS partitioned cookies on Google/Gemini downloads).
+ */
+export function extractRequestAuthHeaders(details, now = Date.now()) {
+  const url = typeof details?.url === "string" ? details.url : "";
+  if (!isHttpUrl(url) || isLoopbackUrl(url)) {
+    return null;
+  }
+  const headers = Array.isArray(details?.requestHeaders) ? details.requestHeaders : [];
+  let cookie;
+  let referer;
+  let authorization;
+
+  for (const header of headers) {
+    const name = typeof header?.name === "string" ? header.name.toLowerCase() : "";
+    const value = typeof header?.value === "string" ? header.value.trim() : "";
+    if (!value) continue;
+    if (name === "cookie") {
+      cookie = value;
+    } else if (name === "referer") {
+      referer = value;
+    } else if (name === "authorization") {
+      authorization = value;
+    }
+  }
+
+  if (!cookie && !referer && !authorization) {
+    return null;
+  }
+
+  return {
+    url: stripUrlHash(url),
+    cookie,
+    referer,
+    authorization,
+    recordedAt: now,
+  };
+}
+
+/**
+ * Finds the freshest non-expired captured request header record matching any candidate URL.
+ */
+export function lookupCapturedRequestHeaders(urls, entries, now = Date.now()) {
+  if (!Array.isArray(urls) || !Array.isArray(entries) || entries.length === 0) {
+    return null;
+  }
+  const normalizedTargets = new Set(
+    urls
+      .filter((u) => typeof u === "string" && u.length > 0)
+      .map((u) => stripUrlHash(u)),
+  );
+  if (normalizedTargets.size === 0) {
+    return null;
+  }
+
+  let best = null;
+  for (const entry of entries) {
+    if (!entry || !entry.url) continue;
+    if (now - (entry.recordedAt || 0) > REQUEST_AUTH_TTL_MS) continue;
+    if (!normalizedTargets.has(stripUrlHash(entry.url))) continue;
+    if (!best || (entry.recordedAt || 0) >= (best.recordedAt || 0)) {
+      best = entry;
+    }
+  }
+  return best;
+}
+
+/**
+ * Merges two semicolon-separated Cookie header strings, preferring `primary` on duplicate names.
+ */
+export function mergeCookieHeaders(primary, secondary) {
+  const merged = new Map();
+  const ingest = (raw) => {
+    if (!raw || typeof raw !== "string") return;
+    for (const segment of raw.split(";")) {
+      const part = segment.trim();
+      const eqIdx = part.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const name = part.slice(0, eqIdx).trim();
+      const value = part.slice(eqIdx + 1).trim();
+      if (name && !merged.has(name)) {
+        merged.set(name, value);
+      }
+    }
+  };
+  ingest(primary);
+  ingest(secondary);
+  if (merged.size === 0) return undefined;
+  return Array.from(merged.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
+}
 
 export const IGNORED_UNKNOWN_SIZE_EXTENSIONS = new Set([
   ".html",

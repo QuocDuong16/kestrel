@@ -5,10 +5,14 @@ import {
   CONTEXT_MENU_ITEM_ID,
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
+  REQUEST_AUTH_TTL_MS,
   buildSniffedStreamFilename,
   evaluateDownloadIntercept,
   extractDetectedStream,
+  extractRequestAuthHeaders,
   extractWebRequestCandidate,
+  lookupCapturedRequestHeaders,
+  mergeCookieHeaders,
   mergeTabStreams,
   parseContentDisposition,
   resolveBlobUpstreamCandidate,
@@ -312,5 +316,71 @@ describe("extension intercept-rules", () => {
       buildSniffedStreamFilename(hlsMaster, "Lesson 1: Rust Async"),
       "Lesson 1 Rust Async.mp4",
     );
+  });
+
+  it("captures and merges verified request Cookie and Referer headers for Gemini/Google downloads", () => {
+    const now = 1_000_000;
+    const geminiUrl =
+      "https://contribution.usercontent.google.com/download?c=CgxiYXJkX3N0b3JhZ2U&filename=BaoCao.docx&opi=103135050";
+
+    const extracted = extractRequestAuthHeaders(
+      {
+        url: `${geminiUrl}#frag`,
+        requestHeaders: [
+          { name: "Cookie", value: "SID=abc123; __Secure-1PSID=xyz789" },
+          { name: "Referer", value: "https://gemini.google.com/" },
+          { name: "Authorization", value: "Bearer tok" },
+        ],
+      },
+      now,
+    );
+    assert.ok(extracted);
+    assert.equal(extracted.url, geminiUrl);
+    assert.equal(extracted.referer, "https://gemini.google.com/");
+    assert.equal(extracted.cookie, "SID=abc123; __Secure-1PSID=xyz789");
+
+    // Loopback URLs and headerless requests are ignored.
+    assert.equal(
+      extractRequestAuthHeaders({
+        url: "http://127.0.0.1:47921/api/v1/intercept",
+        requestHeaders: [{ name: "Cookie", value: "a=1" }],
+      }),
+      null,
+    );
+    assert.equal(
+      extractRequestAuthHeaders({
+        url: geminiUrl,
+        requestHeaders: [{ name: "Accept", value: "*/*" }],
+      }),
+      null,
+    );
+
+    // Lookup finds freshest non-expired match ignoring URL hash.
+    const found = lookupCapturedRequestHeaders(
+      [`${geminiUrl}#other`],
+      [
+        { ...extracted, cookie: "SID=stale", recordedAt: now - 5_000 },
+        { ...extracted, recordedAt: now },
+      ],
+      now + 10_000,
+    );
+    assert.ok(found);
+    assert.equal(found.cookie, "SID=abc123; __Secure-1PSID=xyz789");
+
+    // Expired records are skipped.
+    assert.equal(
+      lookupCapturedRequestHeaders([geminiUrl], [extracted], now + REQUEST_AUTH_TTL_MS + 1),
+      null,
+    );
+
+    // Merging keeps captured primary cookies on name collision and appends missing fallback cookies.
+    assert.equal(
+      mergeCookieHeaders(
+        "SID=fresh; __Secure-1PSID=xyz789",
+        "SID=old; SAPISID=keepme",
+      ),
+      "SID=fresh; __Secure-1PSID=xyz789; SAPISID=keepme",
+    );
+    assert.equal(mergeCookieHeaders(undefined, undefined), undefined);
   });
 });

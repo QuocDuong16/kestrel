@@ -3,14 +3,18 @@ import {
   CONTEXT_MENU_ITEM_ID,
   CONTEXT_MENU_PAGE_ID,
   DEFAULT_SETTINGS,
+  REQUEST_AUTH_TTL_MS,
   STREAM_TTL_MS,
   buildSniffedStreamFilename,
   evaluateDownloadIntercept,
   extractBaseFilename,
   extractDetectedStream,
   extractOrigin,
+  extractRequestAuthHeaders,
   extractWebRequestCandidate,
   isHttpUrl,
+  lookupCapturedRequestHeaders,
+  mergeCookieHeaders,
   mergeTabStreams,
   resolveBlobUpstreamCandidate,
   resolveContextMenuTarget,
@@ -20,6 +24,7 @@ const HANDOFF_TIMEOUT_MS = 3500;
 const HEALTH_TIMEOUT_MS = 900;
 const WS_PING_INTERVAL_MS = 20_000;
 const MAX_CANDIDATES = 60;
+const MAX_REQUEST_AUTH_ENTRIES = 80;
 const SESSION_CANDIDATES_KEY = "kestrelRecentDownloadCandidates";
 const SESSION_STREAMS_KEY = "kestrelDetectedStreamsByTab";
 const HEALTH_ALARM_NAME = "kestrel-health-badge";
@@ -27,6 +32,8 @@ const HEALTH_ALARM_NAME = "kestrel-health-badge";
 let cachedSettings = null;
 let recentCandidates = [];
 let sessionCandidatesLoaded = false;
+// Ephemeral in-memory ring buffer only (never persisted to chrome.storage).
+let recentRequestAuth = [];
 let tabStreams = new Map();
 let sessionStreamsLoaded = false;
 let badgeFlashTimer = null;
@@ -515,7 +522,17 @@ function sameRegistrableBase(urlA, urlB) {
   }
 }
 
-async function collectCookiesForUrl(url) {
+function recordRequestAuth(entry) {
+  const now = Date.now();
+  recentRequestAuth = [
+    ...recentRequestAuth.filter(
+      (item) => item && now - (item.recordedAt || 0) <= REQUEST_AUTH_TTL_MS && item.url !== entry.url,
+    ),
+    entry,
+  ].slice(-MAX_REQUEST_AUTH_ENTRIES);
+}
+
+async function collectCookiesForUrl(url, topLevelSite) {
   if (!isHttpUrl(url)) return [];
   const byName = new Map();
   const addList = (list) => {
@@ -531,11 +548,14 @@ async function collectCookiesForUrl(url) {
   } catch {
     // Ignore restricted URLs.
   }
-  // Include Chrome CHIPS partitioned cookies when supported.
-  try {
-    addList(await chrome.cookies.getAll({ url, partitionKey: {} }));
-  } catch {
-    // Older Chromium without partitionKey filter.
+  // Scope CHIPS partitioned cookie queries to the real top-level site to avoid cross-site pollution.
+  if (topLevelSite && isHttpUrl(topLevelSite)) {
+    try {
+      const origin = new URL(topLevelSite).origin;
+      addList(await chrome.cookies.getAll({ url, partitionKey: { topLevelSite: origin } }));
+    } catch {
+      // Older Chromium without partitionKey filter.
+    }
   }
   return Array.from(byName.entries());
 }
@@ -543,7 +563,7 @@ async function collectCookiesForUrl(url) {
 async function buildCookieHeader(targetUrl, fallbackPageUrl) {
   try {
     const merged = new Map();
-    for (const [k, v] of await collectCookiesForUrl(targetUrl)) {
+    for (const [k, v] of await collectCookiesForUrl(targetUrl, fallbackPageUrl)) {
       merged.set(k, v);
     }
     if (
@@ -551,7 +571,7 @@ async function buildCookieHeader(targetUrl, fallbackPageUrl) {
       isHttpUrl(fallbackPageUrl) &&
       (merged.size === 0 || sameRegistrableBase(targetUrl, fallbackPageUrl))
     ) {
-      for (const [k, v] of await collectCookiesForUrl(fallbackPageUrl)) {
+      for (const [k, v] of await collectCookiesForUrl(fallbackPageUrl, fallbackPageUrl)) {
         if (!merged.has(k)) {
           merged.set(k, v);
         }
@@ -631,6 +651,28 @@ if (chrome.webRequest?.onHeadersReceived) {
       onHeadersReceived,
       { urls: ["http://*/*", "https://*/*"] },
       ["responseHeaders"],
+    );
+  }
+}
+
+if (chrome.webRequest?.onBeforeSendHeaders) {
+  const onBeforeSendHeaders = (details) => {
+    const auth = extractRequestAuthHeaders(details);
+    if (auth) {
+      recordRequestAuth(auth);
+    }
+  };
+  try {
+    chrome.webRequest.onBeforeSendHeaders.addListener(
+      onBeforeSendHeaders,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["requestHeaders", "extraHeaders"],
+    );
+  } catch {
+    chrome.webRequest.onBeforeSendHeaders.addListener(
+      onBeforeSendHeaders,
+      { urls: ["http://*/*", "https://*/*"] },
+      ["requestHeaders"],
     );
   }
 }
@@ -725,10 +767,16 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       }
     }
 
+    const captured = lookupCapturedRequestHeaders(
+      [downloadUrl, item.finalUrl, item.url],
+      recentRequestAuth,
+    );
     const referer =
       item.referrer ||
+      captured?.referer ||
       (decision.resolvedFromBlob ? extractOrigin(rawUrl) || undefined : undefined);
-    const cookies = await buildCookieHeader(downloadUrl, referer);
+    const fallbackCookies = await buildCookieHeader(downloadUrl, referer);
+    const cookies = mergeCookieHeaders(captured?.cookie, fallbackCookies);
 
     const result = await handoffToKestrel(
       settings,

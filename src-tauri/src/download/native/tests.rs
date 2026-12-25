@@ -14,7 +14,10 @@ use tokio::net::TcpListener;
 
 use crate::download::types::DownloadStatus;
 
-use super::probe::{parse_content_disposition_filename, parse_content_range_total};
+use super::probe::{
+    compute_sec_fetch_site, merge_set_cookie_headers, parse_content_disposition_filename,
+    parse_content_range_total, same_registrable_site,
+};
 use super::scheduler::SegmentCoordinator;
 use super::state::{
     ByteRange, NativeDownloadState, STATE_FILE_VERSION, allocate_non_colliding_path,
@@ -717,6 +720,209 @@ async fn bandwidth_limiter_and_max_concurrent_queue_enforce_limits() {
     assert_eq!(done2.status, DownloadStatus::Complete);
     assert_eq!(std::fs::read(dir.join("job1.bin")).unwrap(), *payload);
     assert_eq!(std::fs::read(dir.join("job2.bin")).unwrap(), *payload);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn computes_same_site_sec_fetch_and_merges_set_cookie_headers() {
+    let gemini_dl = url::Url::parse(
+        "https://contribution.usercontent.google.com/download?c=abc&filename=report.docx",
+    )
+    .unwrap();
+    let gemini_page = url::Url::parse("https://gemini.google.com/app/123").unwrap();
+    let accounts = url::Url::parse("https://accounts.google.com/ServiceLogin").unwrap();
+    let third_party = url::Url::parse("https://cdn.example.org/file.bin").unwrap();
+
+    assert!(same_registrable_site(&gemini_dl, &gemini_page));
+    assert!(same_registrable_site(&gemini_dl, &accounts));
+    assert!(!same_registrable_site(&gemini_dl, &third_party));
+
+    assert_eq!(compute_sec_fetch_site(&gemini_dl, None), "none");
+    assert_eq!(
+        compute_sec_fetch_site(&gemini_dl, Some("https://gemini.google.com/")),
+        "same-site"
+    );
+    assert_eq!(
+        compute_sec_fetch_site(
+            &gemini_dl,
+            Some("https://contribution.usercontent.google.com/")
+        ),
+        "same-origin"
+    );
+    assert_eq!(
+        compute_sec_fetch_site(&gemini_dl, Some("https://other.example/page")),
+        "cross-site"
+    );
+
+    let merged = merge_set_cookie_headers(
+        Some("SID=old; __Secure-1PSID=keep"),
+        &[
+            "SID=new; Path=/; HttpOnly; Secure",
+            "hop_auth=token99; Path=/; SameSite=Lax",
+        ],
+    );
+    assert_eq!(
+        merged.as_deref(),
+        Some("SID=new; __Secure-1PSID=keep; hop_auth=token99")
+    );
+}
+
+#[tokio::test]
+async fn range_403_and_one_time_200_url_succeeds_without_second_get() {
+    let payload = Arc::new(deterministic_payload(128 * 1024));
+    let plain_gets = Arc::new(AtomicU32::new(0));
+
+    let payload_c = Arc::clone(&payload);
+    let plain_gets_c = Arc::clone(&plain_gets);
+    let app = Router::new().route(
+        "/one-time",
+        get(move |headers: HeaderMap| {
+            let payload_inner = Arc::clone(&payload_c);
+            let gets_inner = Arc::clone(&plain_gets_c);
+            async move {
+                // Reject any Range probe with 403 (like strict signed Google download endpoints).
+                if headers.contains_key(header::RANGE) {
+                    return (StatusCode::FORBIDDEN, "range denied").into_response();
+                }
+                let hit = gets_inner.fetch_add(1, Ordering::AcqRel);
+                if hit > 0 {
+                    return (StatusCode::FORBIDDEN, "one-time token already consumed")
+                        .into_response();
+                }
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_LENGTH, payload_inner.len().to_string())
+                    .body(Body::from(payload_inner.as_ref().clone()))
+                    .unwrap()
+            }
+        }),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = std::env::temp_dir().join(format!("kestrel-native-onetime-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let engine = NativeDownloadEngine::with_min_split_bytes(32 * 1024).unwrap();
+    let created = engine
+        .add_download(NativeAddParams {
+            url: format!("http://{addr}/one-time"),
+            save_dir: dir.clone(),
+            explicit_filename: Some("BaoCao.docx".to_string()),
+            fallback_filename: "BaoCao.docx".to_string(),
+            cookies: Some("SID=abc".to_string()),
+            user_agent: None,
+            referer: Some("http://127.0.0.1/".to_string()),
+            max_connections: 4,
+            resume_existing: false,
+        })
+        .await
+        .unwrap();
+
+    let done = wait_for_terminal(&engine, &created.id, Duration::from_secs(10)).await;
+    assert_eq!(done.status, DownloadStatus::Complete);
+    assert_eq!(plain_gets.load(Ordering::Acquire), 1);
+    assert_eq!(std::fs::read(dir.join("BaoCao.docx")).unwrap(), *payload);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn redirect_merges_set_cookie_and_preserves_cookies_across_hops() {
+    let payload = Arc::new(deterministic_payload(192 * 1024));
+    let payload_c = Arc::clone(&payload);
+
+    let app = Router::new()
+        .route(
+            "/redirect-cookie",
+            get(|headers: HeaderMap| async move {
+                let has_sid = headers
+                    .get(header::COOKIE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|c| c.contains("sid=kestrel42"));
+                let has_fetch_mode =
+                    headers.get("sec-fetch-mode").and_then(|v| v.to_str().ok()) == Some("navigate");
+                if !has_sid || !has_fetch_mode {
+                    return (StatusCode::FORBIDDEN, "missing initial auth headers").into_response();
+                }
+                Response::builder()
+                    .status(StatusCode::FOUND)
+                    .header(header::LOCATION, "/cookie-protected")
+                    .header(header::SET_COOKIE, "hop_auth=token99; Path=/; HttpOnly")
+                    .body(Body::empty())
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/cookie-protected",
+            get(move |headers: HeaderMap| {
+                let payload_inner = Arc::clone(&payload_c);
+                async move {
+                    let cookie = headers
+                        .get(header::COOKIE)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if !cookie.contains("sid=kestrel42") || !cookie.contains("hop_auth=token99") {
+                        return (StatusCode::FORBIDDEN, "missing merged hop cookie")
+                            .into_response();
+                    }
+                    let total = payload_inner.len();
+                    if let Some((start, end)) = parse_range_header(&headers, total) {
+                        let slice = payload_inner[start..=end].to_vec();
+                        Response::builder()
+                            .status(StatusCode::PARTIAL_CONTENT)
+                            .header(
+                                header::CONTENT_RANGE,
+                                format!("bytes {start}-{end}/{total}"),
+                            )
+                            .header(header::CONTENT_LENGTH, slice.len().to_string())
+                            .body(Body::from(slice))
+                            .unwrap()
+                    } else {
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_LENGTH, total.to_string())
+                            .body(Body::from(payload_inner.as_ref().clone()))
+                            .unwrap()
+                    }
+                }
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir =
+        std::env::temp_dir().join(format!("kestrel-native-hopcookie-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let engine = NativeDownloadEngine::with_min_split_bytes(48 * 1024).unwrap();
+    let created = engine
+        .add_download(NativeAddParams {
+            url: format!("http://{addr}/redirect-cookie"),
+            save_dir: dir.clone(),
+            explicit_filename: Some("report.docx".to_string()),
+            fallback_filename: "report.docx".to_string(),
+            cookies: Some("sid=kestrel42".to_string()),
+            user_agent: None,
+            referer: Some(format!("http://{addr}/")),
+            max_connections: 4,
+            resume_existing: false,
+        })
+        .await
+        .unwrap();
+
+    let done = wait_for_terminal(&engine, &created.id, Duration::from_secs(10)).await;
+    assert_eq!(done.status, DownloadStatus::Complete);
+    assert_eq!(std::fs::read(dir.join("report.docx")).unwrap(), *payload);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

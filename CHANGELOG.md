@@ -4,6 +4,14 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.7] - 2026-12-25
+
+### Fixed
+- **Authenticated Google/Gemini (`contribution.usercontent.google.com`) & One-Time Download `403 Forbidden` Fix (`download/native/{probe,mod,tests}.rs`, `extension/{background,intercept-rules}.js`, `scripts/extension-intercept.test.mjs`)**:
+  - Updated the native HTTP probe to send standard browser navigation headers (`Accept`, `Sec-Fetch-Dest: document`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-User: ?1`, and target-aware `Sec-Fetch-Site`), fall back to plain `GET` when a `Range: bytes=0-0` probe returns `403 Forbidden`, and reuse open `200 OK` responses (`ProbeOutcome.initial_stream`) so single-stream / one-time signed URLs never issue a second `GET`.
+  - Added a `Policy::none()` probe client with `send_with_same_site_redirects()` to preserve and merge `Set-Cookie` headers across same-site redirect hops (e.g. `contribution.usercontent.google.com` ↔ `accounts.google.com`) while stripping `Cookie` on cross-site redirects.
+  - Added an ephemeral in-memory `chrome.webRequest.onBeforeSendHeaders` ring buffer (TTL 60s, never persisted to `chrome.storage`) in the Chrome Extension to forward verified `Cookie`/`Referer`/`Authorization` headers, and scoped CHIPS `partitionKey` cookie queries to the real `topLevelSite` origin instead of `partitionKey: {}`.
+
 ## [0.11.6] - 2026-12-24
 
 ### Fixed
