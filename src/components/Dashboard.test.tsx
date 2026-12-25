@@ -784,4 +784,75 @@ describe("Dashboard", () => {
       await screen.findByRole("heading", { name: "Uninstall Discord?" }),
     ).toBeInTheDocument();
   });
+
+  it("opens delete confirmation modal on completed download trash click with optional disk removal", async () => {
+    const cancelSpy = vi
+      .spyOn(tauriBridge, "cancelDownload")
+      .mockResolvedValue();
+    const deleteFileSpy = vi
+      .spyOn(tauriBridge, "deleteDownloadedFile")
+      .mockResolvedValue(true);
+
+    vi.spyOn(tauriBridge, "getDownloadsSnapshot").mockResolvedValue({
+      items: [
+        {
+          id: "gid-done-doc",
+          gid: "gid-done-doc",
+          engine: "aria2",
+          url: "https://example.com/report.docx",
+          filename: "report.docx",
+          saveDir: "C:/Users/dev/Downloads/Documents",
+          filePath: "C:/Users/dev/Downloads/Documents/report.docx",
+          totalBytes: 2 * 1024 * 1024,
+          completedBytes: 2 * 1024 * 1024,
+          speedBytesPerSec: 0,
+          progress: 100,
+          etaSeconds: null,
+          connections: 1,
+          status: "complete",
+          errorMessage: null,
+          createdAtMs: 2_000,
+          completedAtMs: 5_000,
+          durationSecs: 3,
+        },
+      ],
+      activeCount: 0,
+      totalSpeedBytesPerSec: 0,
+      overallProgress: 0,
+      primaryItem: null,
+      aria2Ready: true,
+      aria2Error: null,
+    });
+
+    render(<Dashboard initialTab="downloads" />);
+
+    const trashBtn = await screen.findByRole("button", {
+      name: "Cancel or remove report.docx",
+    });
+
+    // 1. Default unchecked: removes from list only (calls cancelDownload, NOT deleteDownloadedFile).
+    fireEvent.click(trashBtn);
+    const modal = await screen.findByTestId("download-delete-confirm-modal");
+    expect(modal).toHaveTextContent("C:/Users/dev/Downloads/Documents/report.docx");
+    expect(
+      screen.getByTestId("download-delete-disk-checkbox"),
+    ).not.toBeChecked();
+
+    fireEvent.click(screen.getByTestId("download-delete-confirm-btn"));
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith("gid-done-doc");
+      expect(deleteFileSpy).not.toHaveBeenCalled();
+    });
+
+    // 2. Checked: moves file to Recycle Bin AND removes from list (calls deleteDownloadedFile).
+    fireEvent.click(trashBtn);
+    const checkbox = await screen.findByTestId("download-delete-disk-checkbox");
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+
+    fireEvent.click(screen.getByTestId("download-delete-confirm-btn"));
+    await waitFor(() => {
+      expect(deleteFileSpy).toHaveBeenCalledWith("gid-done-doc");
+    });
+  });
 });

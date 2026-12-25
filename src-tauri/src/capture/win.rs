@@ -9,14 +9,16 @@ use windows::Win32::Foundation::{
     COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
-    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DwmFlush, DwmSetWindowAttribute,
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmFlush,
+    DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CAPTUREBLT, CreateCompatibleDC,
-    CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, FillRect,
-    FrameRect, GetDC, HALFTONE, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject,
-    SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+    CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint,
+    EnumDisplayMonitors, FillRect, FrameRect, GetDC, GetMonitorInfoW, HALFTONE, HDC, HMONITOR,
+    InvalidateRect, MONITORINFO, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBrushOrgEx,
+    SetStretchBltMode, StretchDIBits,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::DataExchange::{
@@ -32,21 +34,24 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_USERDATA, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HTCAPTION, HWND_TOPMOST, IDC_SIZEALL, LWA_ALPHA,
-    LWA_COLORKEY, LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK,
+    EnumWindows, GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW, GetForegroundWindow, GetMessageW,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    HTCAPTION, HWND_TOPMOST, IDC_SIZEALL, IsIconic, IsWindowVisible, LWA_ALPHA, LWA_COLORKEY,
+    LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCLBUTTONDBLCLK,
     WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{BOOL, w};
 
 use super::bmp::rgba_to_cf_dib;
-use super::types::RawScreenCapture;
+use super::types::{
+    CaptureMonitorRect, CaptureWindowRect, RawScreenCapture, clip_rect_to_virtual_screen,
+};
 
 /// Excludes Dynamic Island from Windows screen capture (`WDA_EXCLUDEFROMCAPTURE`), hides it
 /// synchronously, and flushes DWM twice so `BitBlt` never captures a ghost frame of the Island.
@@ -821,4 +826,225 @@ pub fn close_recording_border(raw_hwnd: isize) {
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
     }
+}
+
+const MAX_ENUMERATED_WINDOWS: usize = 64;
+const MONITORINFOF_PRIMARY: u32 = 1;
+
+fn is_ignored_capture_window_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Progman"
+            | "WorkerW"
+            | "ApplicationManager_DesktopShellWindow"
+            | "EdgeUiInputTopWndClass"
+            | "Shell_Dim"
+            | "TaskListThumbnailWnd"
+    )
+}
+
+struct WindowEnumContext<'a> {
+    virtual_x: i32,
+    virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+    exclude_hwnds: &'a [isize],
+    out: Vec<CaptureWindowRect>,
+}
+
+unsafe extern "system" fn collect_visible_capture_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    if lparam.0 == 0 {
+        return BOOL(0);
+    }
+    // SAFETY: `lparam.0` points to a stack-pinned `WindowEnumContext` valid for the synchronous `EnumWindows`.
+    let ctx = unsafe { &mut *(lparam.0 as *mut WindowEnumContext<'_>) };
+    if ctx.out.len() >= MAX_ENUMERATED_WINDOWS {
+        return BOOL(0);
+    }
+    if ctx.exclude_hwnds.contains(&(hwnd.0 as isize)) {
+        return BOOL(1);
+    }
+
+    // SAFETY: Querying standard Win32 metadata on an enumerated top-level HWND.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return BOOL(1);
+        }
+
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex_style & WS_EX_TOOLWINDOW.0 != 0 {
+            return BOOL(1);
+        }
+
+        let mut cloaked: u32 = 0;
+        let cloaked_ok = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            std::ptr::from_mut(&mut cloaked).cast(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
+        )
+        .is_ok();
+        if cloaked_ok && cloaked != 0 {
+            return BOOL(1);
+        }
+
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        let class_name = if class_len > 0 {
+            String::from_utf16_lossy(&class_buf[..class_len as usize])
+        } else {
+            String::new()
+        };
+        if is_ignored_capture_window_class(&class_name) {
+            return BOOL(1);
+        }
+
+        let title = if class_name == "Shell_TrayWnd" {
+            "Taskbar".to_string()
+        } else {
+            let mut title_buf = [0u16; 256];
+            let title_len = GetWindowTextW(hwnd, &mut title_buf);
+            let raw_title = if title_len > 0 {
+                String::from_utf16_lossy(&title_buf[..title_len as usize])
+            } else {
+                String::new()
+            };
+            let trimmed = raw_title.trim();
+            if trimmed.is_empty() {
+                return BOOL(1);
+            }
+            trimmed.to_string()
+        };
+
+        let mut rect = RECT::default();
+        let dwm_ok = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            std::ptr::from_mut(&mut rect).cast(),
+            u32::try_from(size_of::<RECT>()).unwrap_or(16),
+        )
+        .is_ok();
+        if !dwm_ok && GetWindowRect(hwnd, &mut rect).is_err() {
+            return BOOL(1);
+        }
+
+        if let Some((x, y, width, height)) = clip_rect_to_virtual_screen(
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.bottom,
+            ctx.virtual_x,
+            ctx.virtual_y,
+            ctx.virtual_width,
+            ctx.virtual_height,
+            32,
+        ) {
+            ctx.out.push(CaptureWindowRect {
+                x,
+                y,
+                width,
+                height,
+                title,
+            });
+        }
+    }
+
+    BOOL(1)
+}
+
+/// Enumerates visible, non-minimized, non-cloaked top-level windows in front-to-back Z-order,
+/// clipped to the captured virtual screen and expressed relative to `(virtual_x, virtual_y)`.
+pub fn enumerate_visible_windows(
+    virtual_x: i32,
+    virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+    exclude_hwnds: &[isize],
+) -> Vec<CaptureWindowRect> {
+    let mut ctx = WindowEnumContext {
+        virtual_x,
+        virtual_y,
+        virtual_width,
+        virtual_height,
+        exclude_hwnds,
+        out: Vec::new(),
+    };
+    let lparam = LPARAM(std::ptr::from_mut(&mut ctx) as isize);
+    // SAFETY: `ctx` stays pinned on this stack frame for the entire synchronous `EnumWindows` call.
+    unsafe {
+        let _ = EnumWindows(Some(collect_visible_capture_window), lparam);
+    }
+    ctx.out
+}
+
+struct MonitorEnumContext {
+    virtual_x: i32,
+    virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+    out: Vec<CaptureMonitorRect>,
+}
+
+unsafe extern "system" fn collect_capture_monitor(
+    hmonitor: HMONITOR,
+    _hdc: HDC,
+    _rect: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
+    if lparam.0 == 0 {
+        return BOOL(0);
+    }
+    // SAFETY: `lparam.0` points to a stack-pinned `MonitorEnumContext` valid for the synchronous `EnumDisplayMonitors`.
+    let ctx = unsafe { &mut *(lparam.0 as *mut MonitorEnumContext) };
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).unwrap_or(40),
+        ..Default::default()
+    };
+    // SAFETY: `info.cbSize` is initialized and `hmonitor` is provided by `EnumDisplayMonitors`.
+    if unsafe { GetMonitorInfoW(hmonitor, &mut info).as_bool() } {
+        let rc = info.rcMonitor;
+        if let Some((x, y, width, height)) = clip_rect_to_virtual_screen(
+            rc.left,
+            rc.top,
+            rc.right,
+            rc.bottom,
+            ctx.virtual_x,
+            ctx.virtual_y,
+            ctx.virtual_width,
+            ctx.virtual_height,
+            1,
+        ) {
+            ctx.out.push(CaptureMonitorRect {
+                x,
+                y,
+                width,
+                height,
+                is_primary: (info.dwFlags & MONITORINFOF_PRIMARY) != 0,
+            });
+        }
+    }
+    BOOL(1)
+}
+
+/// Enumerates connected monitors clipped to the captured virtual screen and expressed relative
+/// to `(virtual_x, virtual_y)`.
+pub fn enumerate_monitors(
+    virtual_x: i32,
+    virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+) -> Vec<CaptureMonitorRect> {
+    let mut ctx = MonitorEnumContext {
+        virtual_x,
+        virtual_y,
+        virtual_width,
+        virtual_height,
+        out: Vec::new(),
+    };
+    let lparam = LPARAM(std::ptr::from_mut(&mut ctx) as isize);
+    // SAFETY: `ctx` stays pinned on this stack frame for the entire synchronous `EnumDisplayMonitors` call.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(collect_capture_monitor), lparam);
+    }
+    ctx.out
 }

@@ -1,3 +1,5 @@
+export type CaptureMode = "rectangle" | "window" | "fullscreen" | "freeform";
+
 export type CaptureTool =
   | "select"
   | "pen"

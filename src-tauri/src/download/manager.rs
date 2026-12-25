@@ -126,6 +126,7 @@ struct ManagerInner {
     bridge_port: RwLock<u16>,
     ytdlp_items: RwLock<HashMap<String, DownloadItem>>,
     ytdlp_tasks: Mutex<HashMap<String, YtDlpTaskHandle>>,
+    ytdlp_destinations: Mutex<HashMap<String, Vec<PathBuf>>>,
     media_tabs: RwLock<HashMap<i64, TrackedMediaTab>>,
     pending_url_refresh: RwLock<Option<PendingUrlRefresh>>,
     post_action: RwLock<PostDownloadAction>,
@@ -255,6 +256,7 @@ impl DownloadManager {
                 bridge_port: RwLock::new(DEFAULT_BRIDGE_PORT),
                 ytdlp_items: RwLock::new(HashMap::new()),
                 ytdlp_tasks: Mutex::new(HashMap::new()),
+                ytdlp_destinations: Mutex::new(HashMap::new()),
                 media_tabs: RwLock::new(HashMap::new()),
                 pending_url_refresh: RwLock::new(None),
                 post_action: RwLock::new(PostDownloadAction::None),
@@ -919,13 +921,21 @@ impl DownloadManager {
                         item.progress = item.progress.max(99.0);
                     }
                 }
-                if let Some(dest) = parse_ytdlp_destination_line(line)
-                    && let Ok(mut map) = inner_for_line.ytdlp_items.write()
-                    && let Some(item) = map.get_mut(&id_for_line)
-                {
-                    item.file_path = dest.clone();
-                    if let Some(name) = Path::new(&dest).file_name().and_then(|n| n.to_str()) {
-                        item.filename = name.to_string();
+                if let Some(dest) = parse_ytdlp_destination_line(line) {
+                    let dest_path = PathBuf::from(&dest);
+                    if let Ok(mut dests) = inner_for_line.ytdlp_destinations.lock() {
+                        let list = dests.entry(id_for_line.clone()).or_default();
+                        if !list.contains(&dest_path) {
+                            list.push(dest_path);
+                        }
+                    }
+                    if let Ok(mut map) = inner_for_line.ytdlp_items.write()
+                        && let Some(item) = map.get_mut(&id_for_line)
+                    {
+                        item.file_path = dest.clone();
+                        if let Some(name) = Path::new(&dest).file_name().and_then(|n| n.to_str()) {
+                            item.filename = name.to_string();
+                        }
                     }
                 }
                 if let Some(prog) = parse_ytdlp_progress_line(line)
@@ -960,6 +970,9 @@ impl DownloadManager {
                     item.eta_seconds = None;
                     match outcome {
                         Ok(()) => {
+                            if let Ok(mut dests) = inner_for_done.ytdlp_destinations.lock() {
+                                dests.remove(&id_for_done);
+                            }
                             let done_ms = now_ms();
                             item.status = DownloadStatus::Complete;
                             item.progress = 100.0;
@@ -1128,6 +1141,27 @@ impl DownloadManager {
     }
 
     pub async fn cancel_download(&self, id: &str) -> Result<(), String> {
+        // Snapshot metadata BEFORE removing from live/history maps so we can clean fragments cleanly.
+        let existing_item = if id.starts_with("ytdlp-") {
+            self.inner
+                .ytdlp_items
+                .read()
+                .ok()
+                .and_then(|map| map.get(id).cloned())
+        } else {
+            self.inner
+                .history_items
+                .read()
+                .ok()
+                .and_then(|map| map.get(id).cloned())
+        }
+        .or_else(|| {
+            self.snapshot()
+                .items
+                .into_iter()
+                .find(|entry| entry.id == id)
+        });
+
         if id.starts_with("ytdlp-") {
             if let Ok(mut tasks) = self.inner.ytdlp_tasks.lock()
                 && let Some(mut handle) = tasks.remove(id)
@@ -1137,8 +1171,50 @@ impl DownloadManager {
             if let Ok(mut map) = self.inner.ytdlp_items.write() {
                 map.remove(id);
             }
+            let mut tracked_paths = self
+                .inner
+                .ytdlp_destinations
+                .lock()
+                .ok()
+                .and_then(|mut map| map.remove(id))
+                .unwrap_or_default();
+
+            if let Some(item) = existing_item.as_ref()
+                && item.status != DownloadStatus::Complete
+            {
+                if !item.file_path.trim().is_empty() {
+                    let p = PathBuf::from(&item.file_path);
+                    if !tracked_paths.contains(&p) {
+                        tracked_paths.push(p);
+                    }
+                }
+                let save_dir = if !item.save_dir.trim().is_empty() {
+                    PathBuf::from(&item.save_dir)
+                } else {
+                    self.default_download_dir()
+                };
+                if !tracked_paths.is_empty() {
+                    // Wait briefly for yt-dlp/ffmpeg child process to release Windows file handles.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        cleanup_ytdlp_cancel_artifacts(&save_dir, &tracked_paths);
+                    })
+                    .await;
+                }
+            }
         } else {
             self.inner.native.remove(id, true).await;
+            // Clean orphaned `.kestrel.part`/`.kestrel.state` for historical paused/errored items.
+            if let Some(item) = existing_item.as_ref()
+                && item.status != DownloadStatus::Complete
+                && !item.file_path.trim().is_empty()
+            {
+                let path = PathBuf::from(&item.file_path);
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::download::native::remove_partial_artifacts_with_retry(&path);
+                })
+                .await;
+            }
         }
 
         if let Ok(mut history) = self.inner.history_items.write()
@@ -1774,6 +1850,162 @@ pub fn build_snapshot(
     }
 }
 
+/// Extracts the base media stem from a `yt-dlp` output/temp path, stripping `.part`, `.ytdl`,
+/// `.temp`, the media extension, and any trailing `.f<digits>` format selector (e.g.
+/// `My Video.f137.mp4.part` -> `Some("My Video")`).
+fn extract_ytdlp_base_stem(path: &Path) -> Option<String> {
+    let mut name = path.file_name()?.to_str()?.trim().to_string();
+    for _ in 0..3 {
+        let lower = name.to_ascii_lowercase();
+        if let Some(stripped_len) = [".part", ".ytdl", ".temp"]
+            .iter()
+            .find(|ext| lower.ends_with(*ext))
+            .map(|ext| name.len() - ext.len())
+        {
+            name.truncate(stripped_len);
+        } else {
+            break;
+        }
+    }
+
+    if let Some((stem, ext)) = name.rsplit_once('.') {
+        let ext_lower = ext.to_ascii_lowercase();
+        if matches!(
+            ext_lower.as_str(),
+            "mp4"
+                | "mkv"
+                | "webm"
+                | "m4a"
+                | "mp3"
+                | "opus"
+                | "ogg"
+                | "flac"
+                | "wav"
+                | "mov"
+                | "avi"
+                | "flv"
+        ) {
+            name = stem.to_string();
+        }
+    }
+
+    if let Some((stem, suffix)) = name.rsplit_once('.')
+        && let Some(digits) = suffix
+            .strip_prefix('f')
+            .or_else(|| suffix.strip_prefix('F'))
+        && !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+    {
+        name = stem.to_string();
+    }
+
+    let trimmed = name.trim();
+    if trimmed.len() < 2 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(lower.as_str(), "video" | "download" | "media" | "audio") {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Returns `true` when `filename` is a `yt-dlp` partial/format/temp artifact belonging to `stem`.
+fn is_ytdlp_fragment_for_stem(filename: &str, stem: &str) -> bool {
+    let name_lower = filename.to_ascii_lowercase();
+    let stem_lower = stem.to_ascii_lowercase();
+    let Some(rest) = name_lower.strip_prefix(&stem_lower) else {
+        return false;
+    };
+    if rest.is_empty() || !rest.starts_with('.') {
+        return false;
+    }
+    if rest == ".part"
+        || rest == ".ytdl"
+        || rest.ends_with(".part")
+        || rest.ends_with(".ytdl")
+        || rest.contains(".part-frag")
+        || rest.starts_with(".temp.")
+    {
+        return true;
+    }
+    // Format-specific temp files like `<stem>.f137.mp4` or `<stem>.f251.webm`.
+    if let Some(after_dot) = rest.strip_prefix('.')
+        && let Some((fmt_seg, _)) = after_dot.split_once('.')
+        && let Some(digits) = fmt_seg.strip_prefix('f')
+        && !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+    {
+        return true;
+    }
+    false
+}
+
+/// Removes tracked `yt-dlp` temp paths and matching `.part`/`.ytdl`/`.temp`/`.f<id>.*` fragments
+/// inside `save_dir` (non-recursive), retrying transient Windows file locks.
+fn cleanup_ytdlp_cancel_artifacts(save_dir: &Path, tracked_paths: &[PathBuf]) {
+    let stems: Vec<String> = tracked_paths
+        .iter()
+        .filter_map(|p| extract_ytdlp_base_stem(p))
+        .collect();
+
+    let mut targets: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |candidate: PathBuf| {
+        if !crate::uninstaller::safety::is_blocked_fs_path(&candidate.to_string_lossy())
+            && !targets.contains(&candidate)
+        {
+            targets.push(candidate);
+        }
+    };
+
+    for path in tracked_paths {
+        push_unique(path.clone());
+        let text = path.to_string_lossy();
+        push_unique(PathBuf::from(format!("{text}.part")));
+        push_unique(PathBuf::from(format!("{text}.ytdl")));
+    }
+
+    if !stems.is_empty()
+        && let Ok(entries) = std::fs::read_dir(save_dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if let Some(fname) = path.file_name().and_then(|n| n.to_str())
+                && stems
+                    .iter()
+                    .any(|stem| is_ytdlp_fragment_for_stem(fname, stem))
+            {
+                push_unique(path);
+            }
+        }
+    }
+
+    for target in targets {
+        for attempt in 0..6 {
+            if !target.exists() {
+                break;
+            }
+            match std::fs::remove_file(&target) {
+                Ok(()) => break,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+                Err(_) if attempt + 1 < 6 => {
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                Err(err) => {
+                    warn!(
+                        path = %target.display(),
+                        error = %err,
+                        "could not remove yt-dlp fragment artifact on cancel"
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn paths_refer_to_same_dir(a: &Path, b: &Path) -> bool {
     if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         return if cfg!(target_os = "windows") {
@@ -2061,5 +2293,74 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cleans_up_ytdlp_fragment_files_without_touching_unrelated_files() {
+        let dir =
+            std::env::temp_dir().join(format!("kestrel-ytdlp-clean-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|_| unreachable!());
+
+        let tracked = dir.join("My Demo Clip.f137.mp4");
+        let fragments = [
+            dir.join("My Demo Clip.f137.mp4.part"),
+            dir.join("My Demo Clip.f137.mp4.ytdl"),
+            dir.join("My Demo Clip.f251.webm.part"),
+            dir.join("My Demo Clip.mp4.part-Frag3"),
+            dir.join("My Demo Clip.temp.mp4"),
+            dir.join("My Demo Clip.f251.webm"),
+        ];
+        for path in &fragments {
+            std::fs::write(path, b"fragment").unwrap_or_else(|_| unreachable!());
+        }
+        let unrelated = dir.join("Other Video.mp4");
+        std::fs::write(&unrelated, b"keep-me").unwrap_or_else(|_| unreachable!());
+
+        super::cleanup_ytdlp_cancel_artifacts(&dir, &[tracked]);
+
+        for path in &fragments {
+            assert!(
+                !path.exists(),
+                "expected fragment removed: {}",
+                path.display()
+            );
+        }
+        assert!(unrelated.is_file(), "unrelated file must be preserved");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cancelling_historical_paused_download_removes_orphaned_part_and_state() {
+        let dir =
+            std::env::temp_dir().join(format!("kestrel-hist-cancel-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|_| unreachable!());
+
+        let target = dir.join("installer.exe");
+        let part = crate::download::native::state::part_path_for(&target);
+        let state = crate::download::native::state::state_path_for(&target);
+        std::fs::write(&part, b"partial-bytes").unwrap_or_else(|_| unreachable!());
+        std::fs::write(&state, b"{}").unwrap_or_else(|_| unreachable!());
+
+        let dir_str = dir.display().to_string();
+        let manager = super::DownloadManager::new(Some(&dir_str), 16, true)
+            .unwrap_or_else(|_| unreachable!());
+
+        let mut paused = sample_item("hist-paused-1", DownloadStatus::Paused, 1024, 512, 0);
+        paused.file_path = target.display().to_string();
+        paused.save_dir = dir_str;
+        if let Ok(mut history) = manager.inner.history_items.write() {
+            history.insert(paused.id.clone(), paused);
+        }
+
+        manager
+            .cancel_download("hist-paused-1")
+            .await
+            .unwrap_or_else(|_| unreachable!());
+
+        assert!(!part.exists(), ".kestrel.part must be deleted on cancel");
+        assert!(!state.exists(), ".kestrel.state must be deleted on cancel");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

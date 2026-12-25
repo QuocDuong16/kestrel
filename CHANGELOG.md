@@ -4,6 +4,21 @@ All notable changes to **Kestrel** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.9] - 2026-12-25
+
+### Added
+- **Windows Snipping Tool-Style 4 Capture Modes (`capture/{types,win,mock,mod}.rs`, `lib/tauri.ts`, `components/capture/{types,renderer,ScreenshotOverlay}.ts(x)`, `ScreenshotOverlay.test.tsx`)**:
+  - Added a bilingual top-center capture mode bar (`1`–`4` shortcuts) in **Alt+S Kestrel Capture**: **Rectangle**, **Window**, **Fullscreen**, and **Freeform**.
+  - **Window mode**: Enumerates visible, non-minimized, non-cloaked top-level windows in front-to-back Z-order via Win32 `EnumWindows` + `DwmGetWindowAttribute(DWMWA_CLOAKED / DWMWA_EXTENDED_FRAME_BOUNDS)` (with Linux mock windows for dev/CI), highlights the hovered window with its title and dimensions, and snaps selection on a single click.
+  - **Fullscreen mode**: Selects the full virtual screen in one click and exposes a compact per-display picker (`All screens`, `Display 1`, `Display 2`, ...) on multi-monitor setups via `EnumDisplayMonitors`.
+  - **Freeform mode**: Draws a smooth freehand lasso polygon with an `evenodd` scrim cutout, computes tight bounding dimensions, supports moving/resizing the polygon symmetrically, and clips exported PNG/RGBA output cleanly with transparent alpha outside the drawn shape for Copy, Save, Save As, File Shelf, and Pin to Screen.
+- **Completed Download Delete Confirmation Modal (`DownloadsView.tsx`, `Dashboard.test.tsx`)**:
+  - Clicking Trash on a completed download now opens a confirmation modal letting users choose between removing the entry from history only (default) or also moving the downloaded file on disk to the Recycle Bin.
+
+### Fixed
+- **Clean Fragment Removal on Cancelled Downloads (`download/native/{mod,tests}.rs`, `download/manager.rs`)**:
+  - Ensures cancelling active, paused, or historical downloads removes leftover partial artifacts cleanly — including Native `.kestrel.part`/`.kestrel.state` files (awaiting checkpoint shutdown and dropping open file/response handles before unlinking) and `yt-dlp` `.part`/`.ytdl`/`.part-Frag*`/`.temp.*`/`.f<id>.*` fragments.
+
 ## [0.11.8] - 2026-12-25
 
 ### Fixed

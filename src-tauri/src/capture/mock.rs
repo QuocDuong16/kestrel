@@ -1,7 +1,9 @@
 use tauri::{PhysicalPosition, PhysicalSize, Size, WebviewWindow};
 use tracing::debug;
 
-use super::types::RawScreenCapture;
+use super::types::{
+    CaptureMonitorRect, CaptureWindowRect, RawScreenCapture, clip_rect_to_virtual_screen,
+};
 
 pub fn hide_window_for_capture(window: &WebviewWindow) {
     let _ = window.hide();
@@ -145,4 +147,56 @@ pub fn pin_rgba_to_screen(
         "capture/mock: simulated native pinned screenshot window on non-Windows host"
     );
     Ok(())
+}
+
+pub fn enumerate_visible_windows(
+    virtual_x: i32,
+    virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+    _exclude_hwnds: &[isize],
+) -> Vec<CaptureWindowRect> {
+    // Ordered front-to-back in Z-order matching the mock desktop artwork.
+    let candidates = [
+        (580, 180, 1040, 440, "Notes"),
+        (180, 110, 1100, 610, "Kestrel Preview Window"),
+    ];
+    candidates
+        .into_iter()
+        .filter_map(|(left, top, right, bottom, title)| {
+            clip_rect_to_virtual_screen(
+                left,
+                top,
+                right,
+                bottom,
+                virtual_x,
+                virtual_y,
+                virtual_width,
+                virtual_height,
+                32,
+            )
+            .map(|(x, y, width, height)| CaptureWindowRect {
+                x,
+                y,
+                width,
+                height,
+                title: title.to_string(),
+            })
+        })
+        .collect()
+}
+
+pub fn enumerate_monitors(
+    _virtual_x: i32,
+    _virtual_y: i32,
+    virtual_width: u32,
+    virtual_height: u32,
+) -> Vec<CaptureMonitorRect> {
+    vec![CaptureMonitorRect {
+        x: 0,
+        y: 0,
+        width: virtual_width,
+        height: virtual_height,
+        is_primary: true,
+    }]
 }

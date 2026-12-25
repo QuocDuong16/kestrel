@@ -234,6 +234,51 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         .display()
         .to_string();
 
+    #[cfg(target_os = "windows")]
+    let mut exclude_hwnds: Vec<isize> = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(island_win) = app.get_webview_window(ISLAND_LABEL)
+            && let Ok(raw_hwnd) = island_win.hwnd()
+        {
+            exclude_hwnds.push(raw_hwnd.0 as isize);
+        }
+        if let Some(shot_win) = app.get_webview_window(SCREENSHOT_WINDOW_LABEL)
+            && let Ok(raw_hwnd) = shot_win.hwnd()
+        {
+            exclude_hwnds.push(raw_hwnd.0 as isize);
+        }
+    }
+
+    let (windows, monitors) = {
+        #[cfg(target_os = "windows")]
+        {
+            (
+                win::enumerate_visible_windows(
+                    raw.virtual_x,
+                    raw.virtual_y,
+                    raw.width,
+                    raw.height,
+                    &exclude_hwnds,
+                ),
+                win::enumerate_monitors(raw.virtual_x, raw.virtual_y, raw.width, raw.height),
+            )
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            (
+                mock::enumerate_visible_windows(
+                    raw.virtual_x,
+                    raw.virtual_y,
+                    raw.width,
+                    raw.height,
+                    &[],
+                ),
+                mock::enumerate_monitors(raw.virtual_x, raw.virtual_y, raw.width, raw.height),
+            )
+        }
+    };
+
     let meta = CaptureFrameMeta {
         id: frame_id,
         width: raw.width,
@@ -242,6 +287,8 @@ pub fn start_screen_capture(app: &AppHandle) -> Result<CaptureFrameMeta, String>
         virtual_y: raw.virtual_y,
         frame_url,
         default_save_dir,
+        windows,
+        monitors,
     };
 
     app.state::<CaptureSessionState>()
@@ -856,6 +903,7 @@ pub fn open_capture_file_location(path: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::types::clip_rect_to_virtual_screen;
     use super::{
         ActiveCaptureFrame, CaptureFrameMeta, CaptureSessionState, civil_from_days,
         generate_capture_filename,
@@ -883,6 +931,8 @@ mod tests {
             virtual_y: 0,
             frame_url: "http://127.0.0.1:47921/api/v1/capture/frame?id=cap-123&token=t".to_string(),
             default_save_dir: "/tmp/screenshots".to_string(),
+            windows: Vec::new(),
+            monitors: Vec::new(),
         };
         store.store(ActiveCaptureFrame {
             meta,
@@ -900,5 +950,34 @@ mod tests {
         assert!(cleared.is_some());
         assert!(store.current_meta().is_none());
         assert!(store.frame_bmp_if_id("cap-123").is_none());
+    }
+
+    #[test]
+    fn clips_window_and_monitor_rects_to_virtual_screen() {
+        // Normal rect inside primary screen.
+        assert_eq!(
+            clip_rect_to_virtual_screen(100, 50, 900, 650, 0, 0, 1920, 1080, 32),
+            Some((100, 50, 800, 600))
+        );
+        // Negative virtual origin (monitor left of primary).
+        assert_eq!(
+            clip_rect_to_virtual_screen(-1920, 0, -920, 1080, -1920, 0, 3840, 1080, 32),
+            Some((0, 0, 1000, 1080))
+        );
+        // Partial clip extending past desktop bounds.
+        assert_eq!(
+            clip_rect_to_virtual_screen(-20, 200, 400, 1200, 0, 0, 1920, 1080, 32),
+            Some((0, 200, 400, 880))
+        );
+        // Completely off-screen rect rejected.
+        assert_eq!(
+            clip_rect_to_virtual_screen(2000, 100, 2600, 700, 0, 0, 1920, 1080, 32),
+            None
+        );
+        // Too small below min_extent rejected.
+        assert_eq!(
+            clip_rect_to_virtual_screen(10, 10, 40, 200, 0, 0, 1920, 1080, 32),
+            None
+        );
     }
 }

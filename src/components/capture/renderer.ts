@@ -28,6 +28,51 @@ export function clampSelection(
   return { x, y, w, h };
 }
 
+export function polygonBounds(
+  points: Point[],
+  maxWidth: number,
+  maxHeight: number,
+): SelectionRect | null {
+  if (points.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const pt of points) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+  return clampSelection(normalizeRect(minX, minY, maxX, maxY), maxWidth, maxHeight);
+}
+
+export function translatePolygon(
+  points: Point[],
+  dx: number,
+  dy: number,
+  maxWidth: number,
+  maxHeight: number,
+): Point[] {
+  return points.map((pt) => ({
+    x: Math.max(0, Math.min(pt.x + dx, maxWidth)),
+    y: Math.max(0, Math.min(pt.y + dy, maxHeight)),
+  }));
+}
+
+export function scalePolygon(
+  points: Point[],
+  from: SelectionRect,
+  to: SelectionRect,
+): Point[] {
+  const fromW = Math.max(1, from.w);
+  const fromH = Math.max(1, from.h);
+  return points.map((pt) => ({
+    x: to.x + ((pt.x - from.x) / fromW) * to.w,
+    y: to.y + ((pt.y - from.y) / fromH) * to.h,
+  }));
+}
+
 function drawSmoothStroke(
   ctx: CanvasRenderingContext2D,
   points: Point[],
@@ -308,6 +353,7 @@ export function exportAnnotatedSelection(
   displayHeight: number,
   nativeWidth: number,
   nativeHeight: number,
+  clipPolygon?: Point[] | null,
 ): ExportedCapturePayload {
   const safeDisplayW = Math.max(1, displayWidth);
   const safeDisplayH = Math.max(1, displayHeight);
@@ -329,6 +375,20 @@ export function exportAnnotatedSelection(
       rgbaBase64: "",
       pngBase64: "",
     };
+  }
+
+  const hasClipPolygon = Array.isArray(clipPolygon) && clipPolygon.length >= 3;
+  ctx.save();
+  if (hasClipPolygon) {
+    ctx.beginPath();
+    const first = clipPolygon[0];
+    ctx.moveTo((first.x - selection.x) * scaleX, (first.y - selection.y) * scaleY);
+    for (let i = 1; i < clipPolygon.length; i++) {
+      const pt = clipPolygon[i];
+      ctx.lineTo((pt.x - selection.x) * scaleX, (pt.y - selection.y) * scaleY);
+    }
+    ctx.closePath();
+    ctx.clip();
   }
 
   if (sourceImage) {
@@ -356,6 +416,8 @@ export function exportAnnotatedSelection(
     imgToDisplayScaleX: scaleX,
     imgToDisplayScaleY: scaleY,
   });
+
+  ctx.restore();
 
   const imgData = ctx.getImageData(0, 0, outWidth, outHeight);
   const rgbaBase64 = bytesToBase64(new Uint8Array(imgData.data.buffer));

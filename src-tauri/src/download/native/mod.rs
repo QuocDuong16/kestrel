@@ -386,6 +386,42 @@ impl NativeTask {
     }
 }
 
+/// Removes `.kestrel.part` and `.kestrel.state` fragments for `final_path`, retrying transient
+/// file-lock errors on Windows so cancelling an active or historical download leaves no debris.
+pub(crate) fn remove_partial_artifacts_with_retry(final_path: &Path) {
+    let targets = [part_path_for(final_path), state_path_for(final_path)];
+    for target in targets {
+        if crate::uninstaller::safety::is_blocked_fs_path(&target.to_string_lossy()) {
+            continue;
+        }
+        for attempt in 0..8 {
+            if !target.exists() {
+                break;
+            }
+            match std::fs::remove_file(&target) {
+                Ok(()) => break,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+                Err(err) if attempt + 1 < 8 => {
+                    debug!(
+                        path = %target.display(),
+                        attempt,
+                        error = %err,
+                        "retrying partial artifact removal after transient lock"
+                    );
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(err) => {
+                    warn!(
+                        path = %target.display(),
+                        error = %err,
+                        "could not remove partial download artifact on cancel"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Pure-Rust multi-segment HTTP/HTTPS download engine replacing external `aria2c`.
 #[derive(Clone)]
 pub struct NativeDownloadEngine {
@@ -704,7 +740,7 @@ impl NativeDownloadEngine {
     pub async fn remove(&self, id: &str, delete_partial_files: bool) {
         let maybe_task = self.tasks.write().ok().and_then(|mut map| map.remove(id));
         if let Some(task) = maybe_task {
-            let final_path = {
+            let initial_path = {
                 if let Ok(mut guard) = task.inner.write() {
                     guard.control = ControlSignal::Cancel;
                     guard.status = DownloadStatus::Removed;
@@ -714,15 +750,32 @@ impl NativeDownloadEngine {
                 }
             };
             task.stop_notify.notify_waiters();
-            for _ in 0..40 {
+            for _ in 0..120 {
                 if !task.is_running.load(Ordering::Acquire) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
-            if delete_partial_files && let Some(path) = final_path {
-                let _ = std::fs::remove_file(part_path_for(&path));
-                let _ = std::fs::remove_file(state_path_for(&path));
+            if delete_partial_files {
+                // Re-read after workers exit in case Content-Disposition updated final_path mid-probe.
+                let latest_path = task.inner.read().ok().map(|guard| guard.final_path.clone());
+                let mut paths = Vec::new();
+                if let Some(p) = latest_path {
+                    paths.push(p);
+                }
+                if let Some(p) = initial_path
+                    && !paths.contains(&p)
+                {
+                    paths.push(p);
+                }
+                if !paths.is_empty() {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for path in paths {
+                            remove_partial_artifacts_with_retry(&path);
+                        }
+                    })
+                    .await;
+                }
             }
         }
         self.wake_notify.notify_one();
@@ -878,21 +931,46 @@ impl NativeDownloadEngine {
                     info!(id = %task.id, "Kestrel Native download paused");
                 }
                 Ok(TaskOutcome::Cancelled) => {
-                    info!(id = %task.id, "Kestrel Native download cancelled");
+                    let cancel_path = task.inner.read().ok().map(|guard| guard.final_path.clone());
+                    if let Some(path) = cancel_path {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            remove_partial_artifacts_with_retry(&path);
+                        })
+                        .await;
+                    }
+                    info!(id = %task.id, "Kestrel Native download cancelled and cleaned up");
                 }
                 Err(err) => {
-                    warn!(id = %task.id, error = %err, "Kestrel Native download failed");
-                    if let Ok(mut guard) = task.inner.write()
-                        && guard.control == ControlSignal::Running
-                    {
-                        guard.status = DownloadStatus::Error;
-                        guard.phase = "error".to_string();
-                        guard.phase_label = "Download failed".to_string();
-                        guard.speed_bytes_per_sec = 0;
-                        guard.error_message = Some(err);
-                        guard.single_stream_server = None;
+                    let (was_cancelled, final_path) = match task.inner.write() {
+                        Ok(mut guard) => {
+                            if guard.control == ControlSignal::Cancel {
+                                (true, Some(guard.final_path.clone()))
+                            } else {
+                                if guard.control == ControlSignal::Running {
+                                    guard.status = DownloadStatus::Error;
+                                    guard.phase = "error".to_string();
+                                    guard.phase_label = "Download failed".to_string();
+                                    guard.speed_bytes_per_sec = 0;
+                                    guard.error_message = Some(err.clone());
+                                    guard.single_stream_server = None;
+                                }
+                                (false, None)
+                            }
+                        }
+                        Err(_) => (false, None),
+                    };
+                    if was_cancelled {
+                        if let Some(path) = final_path {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                remove_partial_artifacts_with_retry(&path);
+                            })
+                            .await;
+                        }
+                        info!(id = %task.id, "Kestrel Native download cancelled mid-error; artifacts cleaned");
+                    } else {
+                        warn!(id = %task.id, error = %err, "Kestrel Native download failed");
+                        task.persist_state_now();
                     }
-                    task.persist_state_now();
                 }
             }
 
@@ -1186,8 +1264,10 @@ async fn run_ranged_download(
 
     checkpoint_stop.store(true, Ordering::Relaxed);
     checkpoint_handle.abort();
+    let _ = checkpoint_handle.await;
 
     if task.control() == ControlSignal::Cancel {
+        drop(file);
         return Ok(TaskOutcome::Cancelled);
     }
     if task.control() == ControlSignal::Pause {
@@ -1692,6 +1772,8 @@ async fn run_single_stream_download(
     }
 
     if task.control() == ControlSignal::Cancel {
+        drop(response);
+        drop(file);
         return Ok(TaskOutcome::Cancelled);
     }
     if task.control() == ControlSignal::Pause {

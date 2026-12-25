@@ -933,3 +933,59 @@ async fn redirect_merges_set_cookie_and_preserves_cookies_across_hops() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn cancelling_active_native_download_cleans_up_part_and_state_files() {
+    let payload = Arc::new(deterministic_payload(2 * 1024 * 1024));
+    let st = Arc::new(MockServerState {
+        payload: Arc::clone(&payload),
+        slow_first_range: false,
+        throttle_ms: 80,
+        hold_second_half: AtomicBool::new(false),
+        transient_failures_left: AtomicU32::new(0),
+        expired_after_half: AtomicBool::new(false),
+        range_requests_seen: AtomicU32::new(0),
+    });
+    let base = spawn_test_server(st).await;
+    let dir = std::env::temp_dir().join(format!("kestrel-native-cancel-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let engine = NativeDownloadEngine::with_min_split_bytes(128 * 1024).unwrap();
+    let created = engine
+        .add_download(NativeAddParams {
+            url: format!("{base}/ranged"),
+            save_dir: dir.clone(),
+            explicit_filename: Some("big-archive.zip".to_string()),
+            fallback_filename: "big-archive.zip".to_string(),
+            cookies: None,
+            user_agent: None,
+            referer: None,
+            max_connections: 4,
+            resume_existing: false,
+        })
+        .await
+        .unwrap();
+
+    let final_path = dir.join("big-archive.zip");
+    let part = part_path_for(&final_path);
+    let state = state_path_for(&final_path);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !part.exists() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(part.exists(), "expected partial file to be created");
+
+    engine.remove(&created.id, true).await;
+
+    assert!(
+        !part.exists(),
+        "expected .kestrel.part to be deleted on cancel"
+    );
+    assert!(
+        !state.exists(),
+        "expected .kestrel.state to be deleted on cancel"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

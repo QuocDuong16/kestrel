@@ -20,6 +20,7 @@ function mockCanvas2dContext() {
     rect: vi.fn(),
     roundRect: vi.fn(),
     clip: vi.fn(),
+    setLineDash: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     quadraticCurveTo: vi.fn(),
@@ -62,6 +63,25 @@ describe("ScreenshotOverlay (Kestrel Capture)", () => {
       virtualY: 0,
       frameUrl: "",
       defaultSaveDir: "/Pictures/Kestrel Screenshots",
+      windows: [
+        { x: 220, y: 140, width: 320, height: 220, title: "Notes" },
+        {
+          x: 100,
+          y: 80,
+          width: 720,
+          height: 500,
+          title: "Kestrel Preview Window",
+        },
+      ],
+      monitors: [
+        {
+          x: 0,
+          y: 0,
+          width: window.innerWidth || 1280,
+          height: window.innerHeight || 720,
+          isPrimary: true,
+        },
+      ],
     });
   });
 
@@ -265,5 +285,95 @@ describe("ScreenshotOverlay (Kestrel Capture)", () => {
     fireEvent.contextMenu(overlay, { clientX: 400, clientY: 260 });
     fireEvent.click(await screen.findByTestId("capture-ctx-exit"));
     expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders all 4 capture modes and snaps in Window mode and Fullscreen mode", async () => {
+    render(<ScreenshotOverlay />);
+
+    expect(screen.getByTestId("capture-mode-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("capture-mode-rectangle")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("capture-mode-window")).toBeInTheDocument();
+    expect(screen.getByTestId("capture-mode-fullscreen")).toBeInTheDocument();
+    expect(screen.getByTestId("capture-mode-freeform")).toBeInTheDocument();
+
+    // Wait for mock frameMeta (windows list) to load.
+    await waitFor(() => {
+      expect(tauriBridge.getActiveCaptureFrame).toHaveBeenCalled();
+    });
+
+    // Switch to Window mode, hover topmost window "Notes", and click to snap selection.
+    fireEvent.click(screen.getByTestId("capture-mode-window"));
+    expect(screen.getByTestId("capture-mode-window")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const canvas = screen.getByTestId("screenshot-canvas");
+    fireEvent.mouseMove(canvas, { clientX: 300, clientY: 200 });
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 300, clientY: 200 });
+    fireEvent.mouseUp(canvas);
+
+    expect(await screen.findByTestId("capture-dimensions-badge")).toHaveTextContent(
+      "320 × 220",
+    );
+    expect(screen.getByTestId("capture-action-toolbar")).toBeInTheDocument();
+
+    // 1-click Fullscreen selects entire viewport immediately.
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    fireEvent.click(screen.getByTestId("capture-mode-fullscreen"));
+    expect(screen.getByTestId("capture-mode-fullscreen")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await screen.findByTestId("capture-dimensions-badge")).toHaveTextContent(
+      `${vw} × ${vh}`,
+    );
+    expect(screen.getByTestId("capture-action-toolbar")).toBeInTheDocument();
+  });
+
+  it("draws a Freeform lasso polygon, computes bounds, clips export canvas, and copies", async () => {
+    const ctxMock = mockCanvas2dContext();
+    const copySpy = vi
+      .spyOn(tauriBridge, "copyCaptureToClipboard")
+      .mockResolvedValue({
+        action: "copy",
+        width: 200,
+        height: 150,
+        filePath: null,
+        message: "Copied screenshot (200×150)",
+      });
+
+    render(<ScreenshotOverlay />);
+
+    fireEvent.click(screen.getByTestId("capture-mode-freeform"));
+    expect(screen.getByTestId("capture-mode-freeform")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const canvas = screen.getByTestId("screenshot-canvas");
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(canvas, { clientX: 300, clientY: 120 });
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 250 });
+    fireEvent.mouseMove(canvas, { clientX: 120, clientY: 230 });
+    fireEvent.mouseUp(canvas);
+
+    expect(await screen.findByTestId("capture-dimensions-badge")).toHaveTextContent(
+      "200 × 150",
+    );
+    expect(screen.getByTestId("capture-action-toolbar")).toBeInTheDocument();
+
+    ctxMock.clip.mockClear();
+    fireEvent.click(screen.getByTestId("capture-copy-btn"));
+    await waitFor(() => {
+      expect(copySpy).toHaveBeenCalledTimes(1);
+    });
+    expect(copySpy.mock.calls[0][0]).toBe(200);
+    expect(copySpy.mock.calls[0][1]).toBe(150);
+    expect(ctxMock.clip).toHaveBeenCalled();
   });
 });

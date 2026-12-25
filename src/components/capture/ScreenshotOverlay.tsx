@@ -1,3 +1,4 @@
+import { AppWindow, Lasso, Monitor, Selection } from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -33,11 +34,15 @@ import {
   drawAnnotations,
   exportAnnotatedSelection,
   normalizeRect,
+  polygonBounds,
+  scalePolygon,
+  translatePolygon,
 } from "./renderer";
 import {
   CAPTURE_COLORS,
   STROKE_PRESETS,
   type CaptureAnnotation,
+  type CaptureMode,
   type CaptureTool,
   type Point,
   type ResizeHandle,
@@ -46,13 +51,69 @@ import {
 
 const MIN_SELECTION_PX = 8;
 const HANDLE_HIT_PX = 10;
+const FREEFORM_MIN_POINT_DIST = 3;
+
+const CAPTURE_MODES: {
+  id: CaptureMode;
+  label: string;
+  labelVi: string;
+  shortcut: string;
+  Icon: typeof Selection;
+}[] = [
+  {
+    id: "rectangle",
+    label: "Rectangle",
+    labelVi: "Khung chữ nhật",
+    shortcut: "1",
+    Icon: Selection,
+  },
+  {
+    id: "window",
+    label: "Window",
+    labelVi: "Cửa sổ",
+    shortcut: "2",
+    Icon: AppWindow,
+  },
+  {
+    id: "fullscreen",
+    label: "Fullscreen",
+    labelVi: "Toàn màn hình",
+    shortcut: "3",
+    Icon: Monitor,
+  },
+  {
+    id: "freeform",
+    label: "Freeform",
+    labelVi: "Vẽ tự do",
+    shortcut: "4",
+    Icon: Lasso,
+  },
+];
 
 interface DragSession {
-  mode: "create-selection" | "resize-selection" | "draw-annotation";
+  mode:
+    | "create-selection"
+    | "create-freeform"
+    | "resize-selection"
+    | "draw-annotation";
   handle?: ResizeHandle;
   origin: Point;
   initialRect?: SelectionRect;
+  initialPolygon?: Point[];
   draftAnnotation?: CaptureAnnotation;
+}
+
+interface HoveredWindowHighlight {
+  rect: SelectionRect;
+  title: string;
+}
+
+function tracePolygonPath(ctx: CanvasRenderingContext2D, points: Point[]) {
+  if (points.length === 0) return;
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
 }
 
 interface PendingTextEditor {
@@ -130,7 +191,9 @@ export function ScreenshotOverlay() {
     w: typeof window !== "undefined" ? window.innerWidth : 1280,
     h: typeof window !== "undefined" ? window.innerHeight : 720,
   }));
+  const [captureMode, setCaptureMode] = useState<CaptureMode>("rectangle");
   const [selection, setSelection] = useState<SelectionRect | null>(null);
+  const [freeformPath, setFreeformPath] = useState<Point[] | null>(null);
   const [isDraggingSelection, setIsDraggingSelection] = useState(false);
   const [activeTool, setActiveTool] = useState<CaptureTool>("select");
   const [activeColor, setActiveColor] = useState<string>(CAPTURE_COLORS[0].hex);
@@ -163,9 +226,13 @@ export function ScreenshotOverlay() {
 
   // Live refs for zero-React-rerender 120/144fps canvas painting during drag.
   const liveSelectionRef = useRef<SelectionRect | null>(null);
+  const liveFreeformRef = useRef<Point[] | null>(null);
+  const hoveredWindowRef = useRef<HoveredWindowHighlight | null>(null);
+  const isDraggingRef = useRef(false);
   const liveDraftRef = useRef<CaptureAnnotation | null>(null);
   const annotationsRef = useRef<CaptureAnnotation[]>([]);
   const activeToolRef = useRef<CaptureTool>("select");
+  const captureModeRef = useRef<CaptureMode>("rectangle");
   const frameMetaRef = useRef<CaptureFrameMeta | null>(null);
   const viewportRef = useRef(viewport);
   const rafIdRef = useRef<number | null>(null);
@@ -179,6 +246,10 @@ export function ScreenshotOverlay() {
   }, [activeTool]);
 
   useEffect(() => {
+    captureModeRef.current = captureMode;
+  }, [captureMode]);
+
+  useEffect(() => {
     frameMetaRef.current = frameMeta;
   }, [frameMeta]);
 
@@ -189,6 +260,14 @@ export function ScreenshotOverlay() {
   useEffect(() => {
     liveSelectionRef.current = selection;
   }, [selection]);
+
+  useEffect(() => {
+    liveFreeformRef.current = freeformPath;
+  }, [freeformPath]);
+
+  useEffect(() => {
+    isDraggingRef.current = isDraggingSelection;
+  }, [isDraggingSelection]);
 
   useEffect(() => {
     const onResize = () => {
@@ -221,22 +300,166 @@ export function ScreenshotOverlay() {
     const { w: vw, h: vh } = viewportRef.current;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const sel = liveSelectionRef.current;
+    const poly = liveFreeformRef.current;
+    const hoveredWin = hoveredWindowRef.current;
     const draft = liveDraftRef.current;
     const anns = annotationsRef.current;
     const tool = activeToolRef.current;
+    const mode = captureModeRef.current;
     const meta = frameMetaRef.current;
     const img = imageRef.current;
+    const nativeW = meta?.width ?? vw;
+    const nativeH = meta?.height ?? vh;
+    const hasFreeform = poly !== null && poly.length >= 2;
+    const hasSel = sel !== null && sel.w >= 2 && sel.h >= 2;
+
+    const drawResizeHandles = (rect: SelectionRect) => {
+      if (tool !== "select") return;
+      const pts: Point[] = [
+        { x: rect.x, y: rect.y },
+        { x: rect.x + rect.w / 2, y: rect.y },
+        { x: rect.x + rect.w, y: rect.y },
+        { x: rect.x + rect.w, y: rect.y + rect.h / 2 },
+        { x: rect.x + rect.w, y: rect.y + rect.h },
+        { x: rect.x + rect.w / 2, y: rect.y + rect.h },
+        { x: rect.x, y: rect.y + rect.h },
+        { x: rect.x, y: rect.y + rect.h / 2 },
+      ];
+      for (const pt of pts) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#8DB9F0";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.stroke();
+      }
+    };
+
+    const syncDimBadge = (rect: SelectionRect, titlePrefix?: string) => {
+      const badge = dimBadgeRef.current;
+      if (!badge) return;
+      const dispW = Math.max(1, Math.round((rect.w * nativeW) / Math.max(1, vw)));
+      const dispH = Math.max(1, Math.round((rect.h * nativeH) / Math.max(1, vh)));
+      const label = titlePrefix
+        ? `${titlePrefix} · ${dispW} × ${dispH}`
+        : `${dispW} × ${dispH}`;
+      badge.textContent = label;
+      const visible = rect.w >= MIN_SELECTION_PX && rect.h >= MIN_SELECTION_PX;
+      badge.style.display = visible ? "block" : "none";
+      const maxBadgeLeft = Math.max(8, vw - (titlePrefix ? 260 : 110));
+      badge.style.left = `${Math.max(8, Math.min(rect.x, maxBadgeLeft))}px`;
+      badge.style.top = `${rect.y >= 34 ? rect.y - 28 : rect.y + 8}px`;
+    };
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
 
-    const hasSel = sel !== null && sel.w >= 2 && sel.h >= 2;
     ctx.fillStyle =
       tool === "eyedropper" ? "rgba(10, 11, 22, 0.08)" : "rgba(10, 11, 22, 0.48)";
 
-    if (!hasSel) {
+    if (hasFreeform) {
+      if (poly.length >= 3) {
+        ctx.beginPath();
+        ctx.rect(0, 0, vw, vh);
+        tracePolygonPath(ctx, poly);
+        ctx.closePath();
+        ctx.fill("evenodd");
+      } else {
+        ctx.fillRect(0, 0, vw, vh);
+      }
+
+      // Render vector annotations clipped cleanly inside the freeform polygon.
+      const totalAnns = draft ? [...anns, draft] : anns;
+      if (totalAnns.length > 0 && poly.length >= 3) {
+        ctx.save();
+        ctx.beginPath();
+        tracePolygonPath(ctx, poly);
+        ctx.closePath();
+        ctx.clip();
+        drawAnnotations(ctx, img, totalAnns, {
+          offsetX: 0,
+          offsetY: 0,
+          scaleX: 1,
+          scaleY: 1,
+          imgToDisplayScaleX: nativeW / Math.max(1, vw),
+          imgToDisplayScaleY: nativeH / Math.max(1, vh),
+        });
+        ctx.restore();
+      }
+
+      // Crisp Sky Blue lasso contour.
+      ctx.beginPath();
+      tracePolygonPath(ctx, poly);
+      if (poly.length >= 3 && !isDraggingRef.current) {
+        ctx.closePath();
+      }
+      ctx.strokeStyle = "#8DB9F0";
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      // Subtle dashed closing line while actively drawing.
+      if (poly.length >= 3 && isDraggingRef.current) {
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(141, 185, 240, 0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(poly[poly.length - 1].x, poly[poly.length - 1].y);
+        ctx.lineTo(poly[0].x, poly[0].y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (hasSel && !isDraggingRef.current) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(141, 185, 240, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(
+          sel.x + 0.5,
+          sel.y + 0.5,
+          Math.max(0, sel.w - 1),
+          Math.max(0, sel.h - 1),
+        );
+        ctx.restore();
+        drawResizeHandles(sel);
+      }
+
+      if (hasSel) {
+        syncDimBadge(sel);
+      } else if (dimBadgeRef.current) {
+        dimBadgeRef.current.style.display = "none";
+      }
+    } else if (!hasSel && mode === "window" && hoveredWin) {
+      const hr = hoveredWin.rect;
+      const sx = Math.max(0, hr.x);
+      const sy = Math.max(0, hr.y);
+      const sr = Math.min(vw, hr.x + hr.w);
+      const sb = Math.min(vh, hr.y + hr.h);
+
+      if (sy > 0) ctx.fillRect(0, 0, vw, sy);
+      if (sb < vh) ctx.fillRect(0, sb, vw, vh - sb);
+      if (sx > 0) ctx.fillRect(0, sy, sx, Math.max(0, sb - sy));
+      if (sr < vw) ctx.fillRect(sr, sy, vw - sr, Math.max(0, sb - sy));
+
+      ctx.strokeStyle = "#8DB9F0";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        hr.x + 1,
+        hr.y + 1,
+        Math.max(0, hr.w - 2),
+        Math.max(0, hr.h - 2),
+      );
+      syncDimBadge(hr, hoveredWin.title || undefined);
+    } else if (!hasSel) {
       ctx.fillRect(0, 0, vw, vh);
+      if (dimBadgeRef.current) {
+        dimBadgeRef.current.style.display = "none";
+      }
     } else {
       // Paint 4 lightweight scrim rectangles around the selection so the static frozen
       // desktop image underneath shines through at 100% sharpness with 0 drawImage cost!
@@ -253,8 +476,6 @@ export function ScreenshotOverlay() {
       // Render vector annotations clipped cleanly inside selection.
       const totalAnns = draft ? [...anns, draft] : anns;
       if (totalAnns.length > 0) {
-        const nativeW = meta?.width ?? vw;
-        const nativeH = meta?.height ?? vh;
         ctx.save();
         ctx.beginPath();
         ctx.rect(sel.x, sel.y, sel.w, sel.h);
@@ -280,46 +501,8 @@ export function ScreenshotOverlay() {
         Math.max(0, sel.h - 1),
       );
 
-      // Draw 8 clean resize handles when in select mode.
-      if (tool === "select") {
-        const pts: Point[] = [
-          { x: sel.x, y: sel.y },
-          { x: sel.x + sel.w / 2, y: sel.y },
-          { x: sel.x + sel.w, y: sel.y },
-          { x: sel.x + sel.w, y: sel.y + sel.h / 2 },
-          { x: sel.x + sel.w, y: sel.y + sel.h },
-          { x: sel.x + sel.w / 2, y: sel.y + sel.h },
-          { x: sel.x, y: sel.y + sel.h },
-          { x: sel.x, y: sel.y + sel.h / 2 },
-        ];
-        for (const pt of pts) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-          ctx.fillStyle = "#8DB9F0";
-          ctx.fill();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = "#FFFFFF";
-          ctx.stroke();
-        }
-      }
-
-      // Imperatively sync the live W × H badge without triggering a React render.
-      const badge = dimBadgeRef.current;
-      if (badge) {
-        const nativeW = meta?.width ?? vw;
-        const nativeH = meta?.height ?? vh;
-        const dispW = Math.max(1, Math.round((sel.w * nativeW) / Math.max(1, vw)));
-        const dispH = Math.max(1, Math.round((sel.h * nativeH) / Math.max(1, vh)));
-        badge.textContent = `${dispW} × ${dispH}`;
-        badge.style.display =
-          sel.w >= MIN_SELECTION_PX && sel.h >= MIN_SELECTION_PX ? "block" : "none";
-        badge.style.left = `${Math.max(8, Math.min(sel.x, vw - 110))}px`;
-        badge.style.top = `${sel.y >= 34 ? sel.y - 28 : sel.y + 8}px`;
-      }
-    }
-
-    if (!hasSel && dimBadgeRef.current) {
-      dimBadgeRef.current.style.display = "none";
+      drawResizeHandles(sel);
+      syncDimBadge(sel);
     }
 
     ctx.restore();
@@ -488,6 +671,7 @@ export function ScreenshotOverlay() {
       const finalAnns = extraTextAnnotation
         ? [...annotations, extraTextAnnotation]
         : annotations;
+      const clipPoly = liveFreeformRef.current ?? freeformPath;
       return exportAnnotatedSelection(
         imageRef.current,
         sel,
@@ -496,9 +680,10 @@ export function ScreenshotOverlay() {
         viewport.h,
         nativeW,
         nativeH,
+        clipPoly,
       );
     },
-    [annotations, frameMeta, selection, viewport],
+    [annotations, frameMeta, freeformPath, selection, viewport],
   );
 
   const flushPendingTextForExport = useCallback((): CaptureAnnotation | undefined => {
@@ -755,18 +940,113 @@ export function ScreenshotOverlay() {
     });
   }, []);
 
+  const hitTestWindow = useCallback((pt: Point): HoveredWindowHighlight | null => {
+    const meta = frameMetaRef.current;
+    const windows = meta?.windows;
+    if (!meta || !windows || windows.length === 0) return null;
+    const { w: vw, h: vh } = viewportRef.current;
+    const scaleX = vw / Math.max(1, meta.width);
+    const scaleY = vh / Math.max(1, meta.height);
+
+    for (const win of windows) {
+      const rect = clampSelection(
+        {
+          x: Math.round(win.x * scaleX),
+          y: Math.round(win.y * scaleY),
+          w: Math.round(win.width * scaleX),
+          h: Math.round(win.height * scaleY),
+        },
+        vw,
+        vh,
+      );
+      if (
+        rect.w >= MIN_SELECTION_PX &&
+        rect.h >= MIN_SELECTION_PX &&
+        pt.x >= rect.x &&
+        pt.x <= rect.x + rect.w &&
+        pt.y >= rect.y &&
+        pt.y <= rect.y + rect.h
+      ) {
+        return { rect, title: win.title };
+      }
+    }
+    return null;
+  }, []);
+
   const handleSelectFullScreen = useCallback(() => {
     setContextMenu(null);
+    hoveredWindowRef.current = null;
+    liveFreeformRef.current = null;
+    setFreeformPath(null);
     const full = { x: 0, y: 0, w: viewport.w, h: viewport.h };
     liveSelectionRef.current = full;
     setSelection(full);
   }, [viewport]);
+
+  const handleSelectMonitor = useCallback(
+    (mon: { x: number; y: number; width: number; height: number }) => {
+      const meta = frameMetaRef.current;
+      const nativeW = meta?.width ?? viewport.w;
+      const nativeH = meta?.height ?? viewport.h;
+      const scaleX = viewport.w / Math.max(1, nativeW);
+      const scaleY = viewport.h / Math.max(1, nativeH);
+      const rect = clampSelection(
+        {
+          x: Math.round(mon.x * scaleX),
+          y: Math.round(mon.y * scaleY),
+          w: Math.round(mon.width * scaleX),
+          h: Math.round(mon.height * scaleY),
+        },
+        viewport.w,
+        viewport.h,
+      );
+      hoveredWindowRef.current = null;
+      liveFreeformRef.current = null;
+      setFreeformPath(null);
+      setAnnotations([]);
+      setRedoStack([]);
+      setActiveTool("select");
+      liveSelectionRef.current = rect;
+      setSelection(rect);
+    },
+    [viewport],
+  );
+
+  const handleSwitchMode = useCallback(
+    (nextMode: CaptureMode) => {
+      setContextMenu(null);
+      setPendingText(null);
+      liveDraftRef.current = null;
+      hoveredWindowRef.current = null;
+      liveFreeformRef.current = null;
+      setFreeformPath(null);
+      setAnnotations([]);
+      setRedoStack([]);
+      setActiveTool("select");
+      captureModeRef.current = nextMode;
+      setCaptureMode(nextMode);
+
+      if (nextMode === "fullscreen") {
+        const full = { x: 0, y: 0, w: viewport.w, h: viewport.h };
+        liveSelectionRef.current = full;
+        setSelection(full);
+      } else {
+        liveSelectionRef.current = null;
+        setSelection(null);
+      }
+      schedulePaint();
+    },
+    [schedulePaint, viewport],
+  );
 
   const handleClearSelection = useCallback(() => {
     setContextMenu(null);
     setPendingText(null);
     liveDraftRef.current = null;
     liveSelectionRef.current = null;
+    liveFreeformRef.current = null;
+    hoveredWindowRef.current = null;
+    setFreeformPath(null);
     setAnnotations([]);
     setRedoStack([]);
     setSelection(null);
@@ -823,6 +1103,11 @@ export function ScreenshotOverlay() {
 
       if (mod && lower === "a") {
         event.preventDefault();
+        hoveredWindowRef.current = null;
+        liveFreeformRef.current = null;
+        setFreeformPath(null);
+        captureModeRef.current = "fullscreen";
+        setCaptureMode("fullscreen");
         const full = { x: 0, y: 0, w: viewport.w, h: viewport.h };
         liveSelectionRef.current = full;
         setSelection(full);
@@ -866,6 +1151,18 @@ export function ScreenshotOverlay() {
       if (event.key === "Enter" && selection) {
         event.preventDefault();
         void handleCopy();
+        return;
+      }
+
+      if (!mod && (event.key === "1" || event.key === "2" || event.key === "3" || event.key === "4")) {
+        event.preventDefault();
+        const modeMap: Record<string, CaptureMode> = {
+          "1": "rectangle",
+          "2": "window",
+          "3": "fullscreen",
+          "4": "freeform",
+        };
+        handleSwitchMode(modeMap[event.key]);
         return;
       }
 
@@ -925,6 +1222,7 @@ export function ScreenshotOverlay() {
     handleSave,
     handleSaveAs,
     handleStartRecord,
+    handleSwitchMode,
     handleUndo,
     pendingText,
     selection,
@@ -953,10 +1251,38 @@ export function ScreenshotOverlay() {
       return;
     }
 
-    // No selection yet -> start dragging a fresh selection rectangle (imperative 144fps).
+    // No selection yet -> branch on active CaptureMode.
     if (!selection) {
+      if (captureMode === "window") {
+        const hitWin = hoveredWindowRef.current ?? hitTestWindow(pt);
+        hoveredWindowRef.current = null;
+        liveFreeformRef.current = null;
+        setFreeformPath(null);
+        const picked = hitWin?.rect ?? {
+          x: 0,
+          y: 0,
+          w: viewport.w,
+          h: viewport.h,
+        };
+        liveSelectionRef.current = picked;
+        setSelection(picked);
+        paintOverlay();
+        return;
+      }
+
+      if (captureMode === "freeform") {
+        liveFreeformRef.current = [pt];
+        liveSelectionRef.current = { x: pt.x, y: pt.y, w: 0, h: 0 };
+        dragRef.current = { mode: "create-freeform", origin: pt };
+        isDraggingRef.current = true;
+        setIsDraggingSelection(true);
+        schedulePaint();
+        return;
+      }
+
       dragRef.current = { mode: "create-selection", origin: pt };
       liveSelectionRef.current = { x: pt.x, y: pt.y, w: 0, h: 0 };
+      isDraggingRef.current = true;
       setIsDraggingSelection(true);
       schedulePaint();
       return;
@@ -971,14 +1297,45 @@ export function ScreenshotOverlay() {
           handle: hit,
           origin: pt,
           initialRect: selection,
+          initialPolygon: liveFreeformRef.current ?? freeformPath ?? undefined,
         };
+        isDraggingRef.current = true;
         setIsDraggingSelection(true);
       } else {
         setAnnotations([]);
         setRedoStack([]);
+        if (captureMode === "window") {
+          const hitWin = hitTestWindow(pt);
+          hoveredWindowRef.current = null;
+          liveFreeformRef.current = null;
+          setFreeformPath(null);
+          if (hitWin) {
+            liveSelectionRef.current = hitWin.rect;
+            setSelection(hitWin.rect);
+          } else {
+            liveSelectionRef.current = null;
+            setSelection(null);
+          }
+          schedulePaint();
+          return;
+        }
+        if (captureMode === "freeform") {
+          liveFreeformRef.current = [pt];
+          liveSelectionRef.current = { x: pt.x, y: pt.y, w: 0, h: 0 };
+          setFreeformPath(null);
+          setSelection(null);
+          dragRef.current = { mode: "create-freeform", origin: pt };
+          isDraggingRef.current = true;
+          setIsDraggingSelection(true);
+          schedulePaint();
+          return;
+        }
+        liveFreeformRef.current = null;
+        setFreeformPath(null);
         dragRef.current = { mode: "create-selection", origin: pt };
         liveSelectionRef.current = { x: pt.x, y: pt.y, w: 0, h: 0 };
         setSelection(null);
+        isDraggingRef.current = true;
         setIsDraggingSelection(true);
         schedulePaint();
       }
@@ -1040,6 +1397,21 @@ export function ScreenshotOverlay() {
     const session = dragRef.current;
 
     if (!session) {
+      if (!selection && captureMode === "window") {
+        const hitWin = hitTestWindow(pt);
+        const prev = hoveredWindowRef.current;
+        const changed =
+          hitWin?.title !== prev?.title ||
+          hitWin?.rect.x !== prev?.rect.x ||
+          hitWin?.rect.y !== prev?.rect.y ||
+          hitWin?.rect.w !== prev?.rect.w ||
+          hitWin?.rect.h !== prev?.rect.h;
+        if (changed) {
+          hoveredWindowRef.current = hitWin;
+          schedulePaint();
+        }
+        return;
+      }
       if (selection && activeTool === "select") {
         const nextHandle = hitTestHandle(pt, selection);
         if (nextHandle !== hoverHandle) {
@@ -1047,6 +1419,21 @@ export function ScreenshotOverlay() {
         }
       } else if (hoverHandle !== null) {
         setHoverHandle(null);
+      }
+      return;
+    }
+
+    if (session.mode === "create-freeform") {
+      const current = liveFreeformRef.current ?? [];
+      const last = current[current.length - 1];
+      if (
+        !last ||
+        Math.hypot(pt.x - last.x, pt.y - last.y) >= FREEFORM_MIN_POINT_DIST
+      ) {
+        const nextPoly = [...current, pt];
+        liveFreeformRef.current = nextPoly;
+        liveSelectionRef.current = polygonBounds(nextPoly, viewport.w, viewport.h);
+        schedulePaint();
       }
       return;
     }
@@ -1068,7 +1455,7 @@ export function ScreenshotOverlay() {
     ) {
       const dx = pt.x - session.origin.x;
       const dy = pt.y - session.origin.y;
-      liveSelectionRef.current = applyResize(
+      const nextRect = applyResize(
         session.initialRect,
         session.handle,
         dx,
@@ -1076,6 +1463,19 @@ export function ScreenshotOverlay() {
         viewport.w,
         viewport.h,
       );
+      liveSelectionRef.current = nextRect;
+      if (session.initialPolygon && session.initialPolygon.length >= 3) {
+        liveFreeformRef.current =
+          session.handle === "move"
+            ? translatePolygon(
+                session.initialPolygon,
+                nextRect.x - session.initialRect.x,
+                nextRect.y - session.initialRect.y,
+                viewport.w,
+                viewport.h,
+              )
+            : scalePolygon(session.initialPolygon, session.initialRect, nextRect);
+      }
       schedulePaint();
       return;
     }
@@ -1105,7 +1505,35 @@ export function ScreenshotOverlay() {
     if (!session) return;
     dragRef.current = null;
 
+    if (session.mode === "create-freeform") {
+      isDraggingRef.current = false;
+      setIsDraggingSelection(false);
+      const poly = liveFreeformRef.current;
+      const bounds =
+        poly && poly.length >= 3
+          ? polygonBounds(poly, viewport.w, viewport.h)
+          : null;
+      if (
+        poly &&
+        bounds &&
+        bounds.w >= MIN_SELECTION_PX &&
+        bounds.h >= MIN_SELECTION_PX
+      ) {
+        liveSelectionRef.current = bounds;
+        setFreeformPath(poly);
+        setSelection(bounds);
+      } else {
+        liveFreeformRef.current = null;
+        liveSelectionRef.current = null;
+        setFreeformPath(null);
+        setSelection(null);
+      }
+      paintOverlay();
+      return;
+    }
+
     if (session.mode === "create-selection" || session.mode === "resize-selection") {
+      isDraggingRef.current = false;
       setIsDraggingSelection(false);
       const finalRect = liveSelectionRef.current;
       if (
@@ -1114,8 +1542,13 @@ export function ScreenshotOverlay() {
         finalRect.h >= MIN_SELECTION_PX
       ) {
         setSelection(finalRect);
+        if (session.mode === "resize-selection" && session.initialPolygon) {
+          setFreeformPath(liveFreeformRef.current);
+        }
       } else {
         liveSelectionRef.current = null;
+        liveFreeformRef.current = null;
+        setFreeformPath(null);
         setSelection(null);
       }
       paintOverlay();
@@ -1185,36 +1618,127 @@ export function ScreenshotOverlay() {
         className="fixed inset-0 z-10 block h-full w-full"
       />
 
-      {/* Initial guidance pill before user drags a selection */}
-      {!hasValidSelection && !isDraggingSelection && (
+      {/* Top-center Windows Snipping Tool-style Capture Mode Bar */}
+      {!isDraggingSelection && !pendingText && (
         <div
-          data-testid="capture-hint-pill"
-          className="pointer-events-none fixed top-5 left-1/2 z-20 -translate-x-1/2 rounded-full border border-[#2E314A] bg-[#131422]/94 px-4 py-1.5 text-xs font-medium text-[#E9E8F8] shadow-xl backdrop-blur-xl"
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed top-4 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5"
         >
-          {activeTool === "eyedropper" ? (
-            <>
-              <span className="text-amber-300">
-                {tx("Color Picker (8× Loupe)", "Hút màu (Kính lúp 8×)")}
-              </span>{" "}
-              · {tx("Click to copy", "Bấm để chép")}{" "}
-              <span className="text-[#8DB9F0]">#HEX</span> · Shift+Click{" "}
-              <span className="text-[#8DB9F0]">RGB</span> ·{" "}
-              <span className="text-[#F5B69E]">I / Esc</span>{" "}
-              {tx("back", "quay lại")}
-            </>
-          ) : (
-            <>
-              {tx("Drag to select", "Kéo chọn vùng")} ·{" "}
-              <span className="text-amber-300">I</span>{" "}
-              {tx("color picker", "hút màu")} ·{" "}
-              <span className="text-[#8DB9F0]">Ctrl+A</span>{" "}
-              {tx("full screen", "toàn màn hình")} ·{" "}
-              <span className="text-[#E9E8F8]">
-                {tx("Right-click", "Chuột phải")}
-              </span>{" "}
-              menu · <span className="text-[#F5B69E]">Esc</span>{" "}
-              {tx("exit", "thoát")}
-            </>
+          <div
+            data-testid="capture-mode-bar"
+            role="toolbar"
+            aria-label={tx("Capture mode", "Chế độ chụp")}
+            className="flex items-center gap-1 rounded-2xl border border-[#2E314A] bg-[#131422]/96 p-1 text-[#E9E8F8] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+          >
+            {CAPTURE_MODES.map(({ id, label, labelVi, shortcut, Icon }) => {
+              const active = captureMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`capture-mode-${id}`}
+                  aria-pressed={active}
+                  title={`${tx(label, labelVi)} (${shortcut})`}
+                  onClick={() => handleSwitchMode(id)}
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? "bg-[#8DB9F0] text-[#11182B]"
+                      : "text-[#B6B8D6] hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8]"
+                  }`}
+                >
+                  <Icon
+                    className="h-3.5 w-3.5 shrink-0"
+                    weight={active ? "bold" : "regular"}
+                  />
+                  <span>{tx(label, labelVi)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Multi-monitor quick selector when Fullscreen mode is active */}
+          {captureMode === "fullscreen" &&
+            (frameMeta?.monitors?.length ?? 0) > 1 && (
+              <div
+                data-testid="capture-monitor-bar"
+                className="flex items-center gap-1 rounded-xl border border-[#2E314A] bg-[#131422]/94 p-1 shadow-xl backdrop-blur-xl"
+              >
+                <button
+                  type="button"
+                  data-testid="capture-monitor-all"
+                  onClick={handleSelectFullScreen}
+                  className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-[#E9E8F8] transition-colors hover:bg-[#E9E8F8]/10"
+                >
+                  {tx("All screens", "Tất cả màn hình")}
+                </button>
+                {(frameMeta?.monitors ?? []).map((mon, idx) => (
+                  <button
+                    key={`${mon.x}-${mon.y}-${idx}`}
+                    type="button"
+                    data-testid={`capture-monitor-${idx}`}
+                    onClick={() => handleSelectMonitor(mon)}
+                    className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium text-[#B6B8D6] tabular-nums transition-colors hover:bg-[#E9E8F8]/10 hover:text-[#E9E8F8]"
+                  >
+                    {tx(`Display ${idx + 1}`, `Màn ${idx + 1}`)}
+                    {mon.isPrimary ? " ★" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+
+          {/* Initial guidance pill before user locks a selection */}
+          {!hasValidSelection && (
+            <div
+              data-testid="capture-hint-pill"
+              className="pointer-events-none rounded-full border border-[#2E314A] bg-[#131422]/94 px-4 py-1.5 text-[11px] font-medium text-[#E9E8F8] shadow-xl backdrop-blur-xl"
+            >
+              {activeTool === "eyedropper" ? (
+                <>
+                  <span className="text-amber-300">
+                    {tx("Color Picker (8× Loupe)", "Hút màu (Kính lúp 8×)")}
+                  </span>{" "}
+                  · {tx("Click to copy", "Bấm để chép")}{" "}
+                  <span className="text-[#8DB9F0]">#HEX</span> · Shift+Click{" "}
+                  <span className="text-[#8DB9F0]">RGB</span> ·{" "}
+                  <span className="text-[#F5B69E]">I / Esc</span>{" "}
+                  {tx("back", "quay lại")}
+                </>
+              ) : captureMode === "window" ? (
+                <>
+                  {tx(
+                    "Hover & click a window to capture",
+                    "Di chuột & bấm vào cửa sổ để chụp",
+                  )}{" "}
+                  · <span className="text-[#8DB9F0]">1–4</span>{" "}
+                  {tx("modes", "chế độ")} ·{" "}
+                  <span className="text-[#F5B69E]">Esc</span>{" "}
+                  {tx("exit", "thoát")}
+                </>
+              ) : captureMode === "freeform" ? (
+                <>
+                  {tx(
+                    "Draw a freehand loop to clip",
+                    "Vẽ vòng tự do để cắt vùng",
+                  )}{" "}
+                  · <span className="text-[#8DB9F0]">1–4</span>{" "}
+                  {tx("modes", "chế độ")} ·{" "}
+                  <span className="text-[#F5B69E]">Esc</span>{" "}
+                  {tx("exit", "thoát")}
+                </>
+              ) : (
+                <>
+                  {tx("Drag to select", "Kéo chọn vùng")} ·{" "}
+                  <span className="text-[#8DB9F0]">1–4</span>{" "}
+                  {tx("modes", "chế độ")} ·{" "}
+                  <span className="text-amber-300">I</span>{" "}
+                  {tx("color picker", "hút màu")} ·{" "}
+                  <span className="text-[#8DB9F0]">Ctrl+A</span>{" "}
+                  {tx("full screen", "toàn màn hình")} ·{" "}
+                  <span className="text-[#F5B69E]">Esc</span>{" "}
+                  {tx("exit", "thoát")}
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1243,7 +1767,7 @@ export function ScreenshotOverlay() {
               : selection.y + 8
             : 8,
         }}
-        className="pointer-events-none fixed z-20 rounded-lg border border-[#2E314A] bg-[#131422]/94 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#E9E8F8] shadow-lg backdrop-blur-md"
+        className="pointer-events-none fixed z-20 max-w-[260px] truncate rounded-lg border border-[#2E314A] bg-[#131422]/94 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#E9E8F8] shadow-lg backdrop-blur-md"
       >
         {displaySelW} × {displaySelH}
       </div>

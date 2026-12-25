@@ -93,6 +93,22 @@ export interface DownloadChecksum {
   durationMs: number;
 }
 
+export interface CaptureWindowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+}
+
+export interface CaptureMonitorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+}
+
 export interface CaptureFrameMeta {
   id: string;
   width: number;
@@ -101,6 +117,8 @@ export interface CaptureFrameMeta {
   virtualY: number;
   frameUrl: string;
   defaultSaveDir: string;
+  windows?: CaptureWindowRect[];
+  monitors?: CaptureMonitorRect[];
 }
 
 export interface CaptureNoticePayload {
@@ -741,6 +759,17 @@ export async function startScreenCapture(): Promise<CaptureFrameMeta> {
       virtualY: 0,
       frameUrl: "",
       defaultSaveDir: "/Pictures/Kestrel Screenshots",
+      windows: [
+        { x: 580, y: 180, width: 460, height: 260, title: "Notes" },
+        {
+          x: 180,
+          y: 110,
+          width: 920,
+          height: 500,
+          title: "Kestrel Preview Window",
+        },
+      ],
+      monitors: [{ x: 0, y: 0, width: 1280, height: 720, isPrimary: true }],
     };
   }
   return invoke<CaptureFrameMeta>("start_screen_capture");
@@ -756,6 +785,17 @@ export async function getActiveCaptureFrame(): Promise<CaptureFrameMeta | null> 
       virtualY: 0,
       frameUrl: "",
       defaultSaveDir: "/Pictures/Kestrel Screenshots",
+      windows: [
+        { x: 580, y: 180, width: 460, height: 260, title: "Notes" },
+        {
+          x: 180,
+          y: 110,
+          width: 920,
+          height: 500,
+          title: "Kestrel Preview Window",
+        },
+      ],
+      monitors: [{ x: 0, y: 0, width: 1280, height: 720, isPrimary: true }],
     };
   }
   return invoke<CaptureFrameMeta | null>("get_active_capture_frame");
